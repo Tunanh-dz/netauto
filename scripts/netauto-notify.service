@@ -1,0 +1,22 @@
+[Unit]
+Description=Netauto notify (day thong bao su co ve dien thoai qua ntfy)
+After=netauto-monitor.service network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/netauto
+Environment=PYTHONPATH=%h/netauto/src
+Environment=PYTHONUNBUFFERED=1
+# Topic (va token neu co) nam trong file nay, KHONG nam trong git. Dau "-" = thieu file thi bo qua.
+EnvironmentFile=-%h/netauto/notify.env
+ExecStart=/usr/bin/python3 -m netauto.notify --loop --interval 5
+# Dung mem: SIGINT chi dat co, vong dang gui duoc lam xong
+KillSignal=SIGINT
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=10
+# Thieu cau hinh (ma 2) thi dung han, khong lap lai vo ich
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=default.target
