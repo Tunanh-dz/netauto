@@ -1,0 +1,95 @@
+diff --git a/src/netauto/injections.py b/src/netauto/injections.py
+index 4c7997b..2c516ec 100644
+--- a/src/netauto/injections.py
++++ b/src/netauto/injections.py
+@@ -55,6 +55,26 @@ FAULTS = {f.name: f for f in [
+     Fault("r1-uplink-down", "r1", ("ip", "link", "set", "eth2", "down"),
+           ("ip", "link", "set", "eth2", "up"), "router.uplink",
+           "r1 tắt cổng uplink eth2 (liên kết r1-r2)"),
++    # Ngày 35: một lỗi cho mỗi loại mới trong danh sách tự sửa (chưa đo trước đó).
++    Fault("r1-subif-addr-del", "r1", ("ip", "addr", "del", "192.168.10.1/24", "dev", "eth1.10"),
++          ("ip", "addr", "add", "192.168.10.1/24", "dev", "eth1.10"), "router.subinterface",
++          "r1 mất địa chỉ gateway 192.168.10.1/24 của VLAN 10"),
++    Fault("r1-uplink-addr-del", "r1", ("ip", "addr", "del", "10.0.12.1/30", "dev", "eth2"),
++          ("ip", "addr", "add", "10.0.12.1/30", "dev", "eth2"), "router.uplink",
++          "r1 mất địa chỉ 10.0.12.1/30 của cổng uplink eth2"),
++    Fault("sw1-access-vlan-del", "sw1", ("bridge", "vlan", "del", "dev", "eth2", "vid", "10"),
++          ("bridge", "vlan", "add", "dev", "eth2", "vid", "10", "pvid", "untagged"),
++          "switch.access", "sw1 mất VLAN 10 trên cổng access eth2 (h-sales)"),
++    Fault("sw1-trunk-vlan-del", "sw1", ("bridge", "vlan", "del", "dev", "eth1", "vid", "30"),
++          ("bridge", "vlan", "add", "dev", "eth1", "vid", "30"), "switch.trunk",
++          "sw1 mất VLAN 30 trên cổng trunk eth1"),
++    # tắt cổng làm kernel xóa default route, nên khôi phục phải đặt lại cả đường mặc định
++    Fault("h-sales-eth1-down", "h-sales", ("ip", "link", "set", "eth1", "down"),
++          ("sh", "-c", "ip link set eth1 up && ip route replace default via 192.168.10.1"),
++          "host.interface", "h-sales tắt cổng eth1"),
++    Fault("h-sales-gw-del", "h-sales", ("ip", "route", "del", "default"),
++          ("ip", "route", "replace", "default", "via", "192.168.10.1"), "host.gateway",
++          "h-sales mất đường mặc định (gateway 192.168.10.1)"),
+ ]}
+ 
+ 
+diff --git a/src/netauto/remediation.py b/src/netauto/remediation.py
+index 1af6651..aab42e5 100644
+--- a/src/netauto/remediation.py
++++ b/src/netauto/remediation.py
+@@ -35,13 +35,44 @@ CREATE TABLE IF NOT EXISTS remediations (
+ """
+ NEW_COLUMNS = {"audit_id": "INTEGER"}      # CSDL cũ được nâng cấp tại chỗ
+ 
+-# Chỉ những lỗi đã được kiểm chứng là `plan` thấy và `apply` sửa được (TN18, Ngày 25).
+-# Mở rộng từng bước, mỗi bước đo trước. "wrong" cố ý KHÔNG có: sửa sai địa chỉ cần gỡ
+-# địa chỉ cũ, tức --prune, mà tự động thì không được gỡ.
++# Danh sách trắng: những cặp (kiểm tra, kiểu lỗi) mà bộ tự sửa được phép xử lý. Điều kiện để
++# một cặp vào đây (Ngày 35, có test khóa trong test_remediation_scope.py):
++#   1. check báo được cặp đó;
++#   2. plan cho ra ít nhất một bước THÊM mà apply chạy được KHÔNG cần --prune;
++#   3. apply không bị chặn do hạ tầng (cổng vật lý không mất).
++# Vì vậy mọi kiểu "extra" (gỡ thứ thừa) không bao giờ có ở đây: gỡ luôn cần người.
++# Cặp ĐÃ ĐO (65 lần gây lỗi): router.subinterface/down, router.uplink/down. Các cặp còn lại
++# được thêm ở Ngày 35 và có lỗi riêng trong injections.FAULTS để đo trước khi tin dùng.
++# Lưu ý kiểu "wrong" của router/host nghĩa là THIẾU địa chỉ mong muốn (không phải địa chỉ thừa):
++# sửa bằng cách thêm địa chỉ; nếu còn địa chỉ lạ thì nó vẫn ở đó (gỡ cần --prune).
+ REMEDIABLE = frozenset({
+     ("router.subinterface", "down"), ("router.subinterface", "missing"),
+-    ("router.uplink", "down"), ("router.uplink", "missing"),
++    ("router.subinterface", "wrong"),
++    ("router.uplink", "down"), ("router.uplink", "wrong"),
++    ("switch.trunk", "missing"),
++    ("switch.access", "missing"), ("switch.access", "wrong"),
++    ("host.interface", "down"), ("host.interface", "wrong"),
++    ("host.gateway", "wrong"),
+ })
++
++# Các cặp mà check.py/perf.py có thể báo nhưng KHÔNG tự sửa, kèm lý do (hiện trong lý do bỏ qua
++# ở tab Tự sửa). Test bắt buộc mỗi cặp nằm đúng một nơi: ở đây hoặc trong REMEDIABLE.
++NOT_REMEDIABLE = {
++    ("router.uplink", "missing"): "cổng vật lý bị mất: lỗi hạ tầng, apply từ chối, cần dựng lại lab",
++    ("router.route", "missing"): "triệu chứng học qua OSPF, nguồn lỗi ở router khác nên apply "
++                                 "trên router này không sửa được",
++    ("router.ospf", "missing"): "cả hai router cùng báo, chưa biết sửa ở router nào; chưa đo",
++    ("switch.trunk", "extra"): "gỡ VLAN thừa cần apply --prune, không tự động gỡ",
++    ("switch.access", "extra"): "gỡ VLAN thừa cần apply --prune, không tự động gỡ",
++    ("switch.trunk", "wrong"): "apply chưa phân biệt cờ PVID/untagged trên trunk nên không sửa được",
++    ("host.interface", "missing"): "thiếu cổng vật lý eth1: lỗi hạ tầng, cần dựng lại lab",
++    ("device.reachable", "missing"): "không tới được thiết bị thì apply cũng không chạy được",
++    ("device.reachable", "down"): "không tới được thiết bị thì apply cũng không chạy được, "
++                                  "cần người khởi động lại",
++    ("device.unknown", "extra"): "thiết bị không có trong intent, cần người quyết định",
++    ("perf.flow", "down"): "là triệu chứng, được gắn vào sự cố gốc, không sửa riêng",
++    ("perf.flow", "degraded"): "là triệu chứng, được gắn vào sự cố gốc, không sửa riêng",
++}
+ FAILURES = frozenset({"failed", "rolled_back", "refused", "ineffective"})
+ STALE_RUNNING_S = 300      # lần sửa "đang chạy" quá 5 phút coi như đã chết, không chặn mãi
+ ACTOR = "netauto-remediation"   # ghi vào nhật ký kiểm toán: phân biệt máy sửa với người sửa
+@@ -136,7 +167,9 @@ def decide(open_rows, history, now: str, policy: Policy = POLICY,
+             return Decision(r["id"], node, code, action, why)
+ 
+         if (code, kind) not in REMEDIABLE:
+-            out.append(d("skip", f"không thuộc danh sách tự sửa ({code}/{kind})"))
++            reason = NOT_REMEDIABLE.get((code, kind))
++            out.append(d("skip", f"không thuộc danh sách tự sửa ({code}/{kind})"
++                                 + (f": {reason}" if reason else "")))
+         elif breaker:
+             out.append(d("skip", "cầu chì đang ngắt, chờ người xem (--reset-breaker)"))
+         elif busy:

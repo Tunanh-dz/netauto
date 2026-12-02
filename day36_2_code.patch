@@ -1,0 +1,417 @@
+diff --git a/src/netauto/fixadvice.py b/src/netauto/fixadvice.py
+new file mode 100644
+index 0000000..b0097d6
+--- /dev/null
++++ b/src/netauto/fixadvice.py
+@@ -0,0 +1,109 @@
++"""Ngày 36: "Cách khắc phục" cho từng sự cố (hàm thuần: không đụng DB, không chạy lệnh).
++
++Mỗi cặp (mã kiểm tra, kiểu lỗi) có đúng một nhãn xử lý:
++  - auto    (Tự sửa):     thuộc danh sách trắng của bộ tự sửa; người không cần làm gì.
++  - approve (Cần duyệt):  hệ thống biết sửa, nhưng việc sửa là XÓA cấu hình (apply --prune), nên người quyết.
++  - symptom (Triệu chứng): hệ quả của một lỗi khác; sửa gốc thì tự đóng.
++  - human   (Cần người):  không sửa được bằng lệnh cấu hình (hạ tầng, thiết bị, OSPF, thiếu khả năng của apply).
++
++Nhãn Tự sửa lấy thẳng từ remediation.REMEDIABLE để không có hai nguồn sự thật. Các bước chỉ là GỢI Ý
++kèm lệnh để người chép: trang web không tự chạy lệnh nào từ đây.
++"""
++from netauto import remediation
++from netauto.transport import container_name
++
++LABELS = {"auto": "Tự sửa", "approve": "Cần duyệt", "human": "Cần người", "symptom": "Triệu chứng"}
++APPROVE = frozenset({("switch.trunk", "extra"), ("switch.access", "extra")})
++SYMPTOM_CODES = frozenset({"router.route", "perf.flow"})
++LAB_FILE = "lab/topology.clab.yml"
++MIN_AGE_S = remediation.POLICY.min_age_s
++
++SUMMARY = {
++    "auto": "Hệ thống tự sửa loại lỗi này: bộ tự sửa chạy lại lệnh áp dụng cho đúng thiết bị.",
++    "approve": "Hệ thống biết cách sửa, nhưng việc sửa là gỡ bỏ cấu hình. Máy không biết phần thừa là do "
++               "nhầm hay do ai đó cố ý thêm, nên người phải duyệt.",
++    "symptom": "Đây là hệ quả của một lỗi khác (lỗi gốc). Sửa lỗi gốc thì sự cố này tự đóng.",
++    "human": "Lỗi này không sửa được bằng lệnh cấu hình tự động; cần người kiểm tra.",
++}
++
++
++def classify(code, kind) -> str:
++    if (code, kind) in remediation.REMEDIABLE:
++        return "auto"
++    if (code, kind) in APPROVE:
++        return "approve"
++    if code in SYMPTOM_CODES:
++        return "symptom"
++    return "human"
++
++
++def _step(text, cmd=None) -> dict:
++    return {"text": text, "cmd": cmd}
++
++
++def _vlans(scope) -> list:
++    return [int(x) for x in str(scope or "").split(",") if x.strip().isdigit()]
++
++
++def _human_steps(node, code, kind, scope, intent) -> list:
++    box = container_name(node)
++    if (code, kind) in (("router.uplink", "missing"), ("host.interface", "missing")):
++        return [_step("Cổng mạng vật lý không còn (thường do máy chủ khởi động lại làm mất dây nối ảo). "
++                      "Dựng lại lab:", f"sudo containerlab redeploy -t {LAB_FILE}"),
++                _step("Rồi đưa cấu hình về đúng ý định (xem trước, rồi áp dụng):", "python3 -m netauto.apply"),
++                _step("Nếu xem trước đúng như mong đợi:", "python3 -m netauto.apply --yes")]
++    if code == "device.reachable":
++        return [_step("Kiểm tra container của thiết bị còn chạy không:",
++                      f"docker ps -a --filter name={box}"),
++                _step("Nếu đã dừng, khởi động lại:", f"docker start {box}"),
++                _step("Rồi xem trước và áp dụng lại cấu hình cho thiết bị:", f"python3 -m netauto.apply --node {node}")]
++    if code == "router.ospf":
++        return [_step("Xem bảng láng giềng OSPF ở router này (làm tương tự ở router đầu kia):",
++                      f'docker exec {box} vtysh -c "show ip ospf neighbor"'),
++                _step("Cả hai router cùng báo nên chưa biết lỗi ở đầu nào. Xem trước cấu hình lệch của router này:",
++                      f"python3 -m netauto.plan --node {node}"),
++                _step("Nếu xem trước có mục cần thêm (cổng uplink, cấu hình OSPF), áp dụng:",
++                      f"python3 -m netauto.apply --node {node} --yes")]
++    if (code, kind) == ("switch.trunk", "wrong"):
++        port = intent.get("switches", {}).get(node, {}).get("trunk", {}).get("port", "eth1")
++        steps = [_step("Lệnh áp dụng chưa sửa được cờ PVID/untagged trên trunk. Sửa tay: gỡ VLAN rồi thêm lại "
++                       "dạng có thẻ (không kèm pvid, untagged).")]
++        for vid in _vlans(scope) or [0]:
++            steps.append(_step(f"VLAN {vid}:" if vid else "Thay <vid> bằng số VLAN trong thông báo:",
++                               f"docker exec {box} sh -c \"bridge vlan del dev {port} vid {vid or '<vid>'} && "
++                               f"bridge vlan add dev {port} vid {vid or '<vid>'}\""))
++        return steps
++    if code == "device.unknown":
++        return [_step("Có thiết bị không được khai báo trong ý định. Nếu là thiết bị mới hợp lệ: khai báo vào "
++                      "intent/network.yml. Nếu không: gỡ nó khỏi lab."),
++                _step("Xem thiết bị đó đang chạy:", f"docker ps --filter name={box}")]
++    return [_step("Chưa có hướng dẫn riêng cho loại lỗi này. Xem trước để biết thiết bị lệch ý định ở đâu "
++                  "(lệnh này chỉ đọc):", f"python3 -m netauto.plan --node {node}")]
++
++
++def advice(incident: dict, intent: dict, decision: dict | None = None) -> dict:
++    """incident: dict có node, check_code, kind, scope. decision: quyết định hiện tại của bộ tự sửa
++    cho sự cố này ({"action": "fix"|"skip", "why"}) hoặc None nếu không có (đã đóng, là triệu chứng)."""
++    node, code, kind = incident["node"], incident["check_code"], incident["kind"]
++    label = classify(code, kind)
++    if label == "auto":
++        steps = [_step(f"Không cần làm gì: khi sự cố đã mở đủ {MIN_AGE_S:.0f} giây, bộ tự sửa chạy lại lệnh "
++                       f"áp dụng cho {node}, rồi kiểm chứng."),
++                 _step("Nếu sự cố vẫn mở (bộ tự sửa hết lượt thử, cầu chì ngắt, hoặc đang bảo trì), sửa tay. "
++                       "Xem trước (chỉ đọc):", f"python3 -m netauto.apply --node {node}"),
++                 _step("Nếu xem trước đúng như mong đợi, áp dụng:", f"python3 -m netauto.apply --node {node} --yes")]
++    elif label == "approve":
++        steps = [_step("Kiểm tra phần thừa có phải do ai đó cố ý thêm không (tab Kiểm toán). Nếu cố ý và cần giữ: "
++                       "khai báo nó vào intent/network.yml thay vì gỡ."),
++                 _step("Nếu cần gỡ, xem trước. Danh sách chỉ được có việc gỡ phần thừa:",
++                       f"python3 -m netauto.apply --node {node} --prune"),
++                 _step("Duyệt và gỡ:", f"python3 -m netauto.apply --node {node} --prune --yes")]
++    elif label == "symptom":
++        steps = [_step("Tìm sự cố gốc cùng VLAN trong danh sách đang diễn ra và xử lý nó trước."),
++                 _step("Nếu không có sự cố gốc nào mà lỗi vẫn còn, có thể nguyên nhân nằm ở phần giám sát chưa "
++                       "theo dõi (ví dụ router tắt chuyển tiếp gói, cấu hình OSPF bị sửa). Xem trước để tìm:",
++                       f"python3 -m netauto.plan --node {node}")]
++    else:
++        steps = _human_steps(node, code, kind, incident.get("scope"), intent)
++    return {"label": label, "label_text": LABELS[label], "summary": SUMMARY[label],
++            "why": remediation.NOT_REMEDIABLE.get((code, kind)), "decision": decision, "steps": steps}
+diff --git a/src/netauto/static/index.html b/src/netauto/static/index.html
+index b170db2..ac377dd 100644
+--- a/src/netauto/static/index.html
++++ b/src/netauto/static/index.html
+@@ -366,6 +366,32 @@
+   svg.ring text.ringnum { fill: var(--ink); font: 700 24px system-ui, sans-serif; }
+   .ringcard { text-align: center; }
+   .notice { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
++  /* Ngày 36: cảnh báo sự cố ở mọi tab và "Cách khắc phục" */
++  a.pill.alertpill { text-decoration: none; animation: alertpulse 2s ease-in-out 3; }
++  @keyframes alertpulse { 50% { box-shadow: 0 0 0 4px rgba(208, 59, 59, .35); } }
++  @media (prefers-reduced-motion: reduce) { a.pill.alertpill { animation: none; } }
++  .navbadge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; font-size: 11px;
++              line-height: 18px; text-align: center; color: #fff; background: var(--st-critical); }
++  .navbadge.warn { background: var(--st-warning); color: #1f2328; }
++  .toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: min(420px, calc(100vw - 32px));
++           padding: 12px 14px; border-radius: 10px; background: var(--card); color: var(--ink); border: 1px solid var(--line);
++           border-left: 6px solid var(--c, var(--st-critical)); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
++  .toast.warn { --c: var(--st-warning); }
++  .toast .ttitle { font-weight: 700; margin-bottom: 4px; } .toast .tmsg { font-size: 14px; }
++  .toast .tact { display: flex; gap: 12px; margin-top: 8px; font-size: 14px; }
++  .toast .tact a { color: var(--accent); font-weight: 600; }
++  .toast .tact button { font: inherit; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; }
++  .tag.lb { font-weight: 700; }
++  .tag.lb-auto { background: var(--ok-bg); color: var(--ok); } .tag.lb-approve { background: var(--warn-bg); color: var(--warn); }
++  .tag.lb-human { background: var(--bad-bg); color: var(--bad); } .tag.lb-symptom { background: var(--idle-bg); color: var(--idle); }
++  .advice { margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); font-size: 14px; }
++  .advice p { margin: 0 0 6px; } .advice ol { margin: 6px 0 4px; padding-left: 20px; } .advice li { margin-bottom: 6px; }
++  .advice .adec { font-weight: 600; }
++  .cmdline { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
++  .cmdline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 6px; background: var(--idle-bg);
++                  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
++  .cmdline button { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line);
++                    background: var(--card); color: var(--ink); cursor: pointer; white-space: nowrap; }
+ </style>
+ </head>
+ <body>
+@@ -375,7 +401,7 @@
+     <a href="#overview" data-tab="overview">Tổng quan</a>
+     <a href="#map" data-tab="map">Sơ đồ</a>
+     <a href="#charts" data-tab="charts">Biểu đồ</a>
+-    <a href="#incidents" data-tab="incidents">Sự cố</a>
++    <a href="#incidents" data-tab="incidents">Sự cố<span id="nav-badge" class="navbadge" hidden></span></a>
+     <a href="#fixes" data-tab="fixes">Tự sửa</a>
+     <a href="#measure" data-tab="measure">Đo lường</a>
+     <a href="#audit" data-tab="audit">Kiểm toán</a>
+@@ -383,6 +409,7 @@
+     <a href="#actions" data-tab="actions">Thao tác</a>
+   </nav>
+   <div class="hright">
++  <a id="alert" class="pill bad alertpill" href="#incidents" hidden title="Xem các sự cố đang diễn ra"></a>
+   <span id="monitor" class="pill">Monitor: ...</span>
+   <span id="maint" class="pill warn" hidden>Bảo trì</span>
+   <span id="breaker" class="pill bad" hidden>Tự sửa đã ngắt</span>
+@@ -399,6 +426,7 @@
+   </div>
+   </div>
+ </header>
++<div id="toast" class="toast" role="alert" aria-live="assertive" hidden></div>
+ <main id="app">
+   <div id="banner">Mất kết nối tới API. Đang thử lại...</div>
+ 
+@@ -848,6 +876,44 @@ function renderHero(h) {
+   if (go) { var a = el("a", "hgo", go); a.href = "#incidents"; box.appendChild(a); }
+ }
+ 
++// Ngày 36: sự cố mới phải thấy được ở MỌI tab, không chỉ Tổng quan và Sự cố.
++// refreshOverview chạy ở mọi lần làm mới (kể cả tab Thao tác), nên cảnh báo được cập nhật ở mọi nơi.
++var BASE_TITLE = document.title;
++var alertState = {seen: null, timer: null};
++function renderAlert(status) {
++  var h = status.headline || {}, n = h.open || 0, tone = h.critical ? "bad" : "warn";
++  var a = $("alert"), b = $("nav-badge");
++  a.hidden = !n; b.hidden = !n;
++  if (n) {
++    a.textContent = "⚠ " + n + " sự cố đang mở";
++    a.className = "pill alertpill " + tone;
++    b.textContent = String(n);
++    b.className = "navbadge " + tone;
++  }
++  document.title = (n ? "(" + n + ") " : "") + BASE_TITLE;
++  var latest = status.latest_open;
++  if (alertState.seen === null) { alertState.seen = latest ? latest.id : 0; return; }   // lần đầu mở trang: không báo lại cái cũ
++  if (latest && latest.id > alertState.seen) {
++    alertState.seen = latest.id;
++    if (currentTab() !== "incidents") showToast(latest);
++  }
++}
++function showToast(inc) {
++  var box = $("toast"); clear(box);
++  box.className = "toast " + (inc.severity === "critical" ? "" : "warn");
++  box.appendChild(el("div", "ttitle", (inc.severity === "critical" ? "Sự cố nghiêm trọng mới" : "Cảnh báo mới") + " trên " + inc.node));
++  box.appendChild(el("div", "tmsg", inc.message));
++  var act = el("div", "tact");
++  var go = el("a", "", "Xem và cách khắc phục"); go.href = "#incidents";
++  go.addEventListener("click", function () { evState.advice[inc.id] = true; loadAdvice(inc.id); box.hidden = true; });
++  var close = el("button", "", "Đóng"); close.type = "button";
++  close.addEventListener("click", function () { box.hidden = true; });
++  act.appendChild(go); act.appendChild(close); box.appendChild(act);
++  box.hidden = false;
++  if (alertState.timer) clearTimeout(alertState.timer);
++  alertState.timer = setTimeout(function () { box.hidden = true; }, 20000);
++}
++
+ function refreshOverview() {
+   return Promise.all([
+     getJSON("/api/status"),
+@@ -863,6 +929,7 @@ function refreshOverview() {
+     renderHealth(status.health, hist.items);
+     $("maint").hidden = !status.maintenance_active;
+     $("breaker").hidden = !status.breaker_open;
++    renderAlert(status);
+     $("updated").textContent = "Cập nhật lúc " + clock(status.generated_at);
+   });
+ }
+@@ -875,7 +942,8 @@ var CLOSE_REASON = {resolved: "đã hết", escalated: "nâng mức", deescalate
+ 
+ var CATEGORY_NAME = {interface: "Giao diện", link: "Liên kết", routing: "Định tuyến", vlan: "VLAN",
+                      flow: "Luồng", device: "Thiết bị", host: "Máy trạm", other: "Khác"};
+-var evState = {data: null, view: "open", sev: "all", cat: "all", node: "all", how: "all", expanded: {}};
++var evState = {data: null, view: "open", sev: "all", cat: "all", node: "all", how: "all", expanded: {},
++               advice: {}, adviceData: {}};   // advice: thẻ nào đang mở "Cách khắc phục"; adviceData: dữ liệu đã tải
+ 
+ function impactText(imp) {
+   if (!imp || !imp.vlans.length) return "Ảnh hưởng: chưa xác định";
+@@ -945,6 +1013,7 @@ function eventCard(e) {
+   tags.appendChild(el("span", "tag sev", e.severity === "critical" ? "Nghiêm trọng" : "Cảnh báo"));
+   tags.appendChild(el("span", "tag", CATEGORY_NAME[e.category] || e.category));
+   if (e.infra) tags.appendChild(el("span", "tag infra", "Hạ tầng"));
++  if (e.label && LABEL_NAME[e.label]) tags.appendChild(el("span", "tag lb lb-" + e.label, LABEL_NAME[e.label]));
+   tags.appendChild(el("span", "tag", e.node));
+   tags.appendChild(el("span", "tag", "#" + e.id));
+   if (e.fix && e.fix.outcome === "fixed") tags.appendChild(el("span", "tag fix", "Tự sửa " + (e.fix.took_s === null ? "" : Math.round(e.fix.took_s) + " s")));
+@@ -970,8 +1039,71 @@ function eventCard(e) {
+       card.appendChild(ul);
+     }
+   }
++  var showFix = !!evState.advice[e.id];
++  var fb = el("button", "evtoggle", (showFix ? "▾ " : "▸ ") + "Cách khắc phục");
++  fb.type = "button"; fb.setAttribute("aria-expanded", String(showFix));
++  fb.addEventListener("click", function () {
++    evState.advice[e.id] = !showFix;
++    if (!showFix) loadAdvice(e.id);
++    renderEvents();
++  });
++  card.appendChild(el("div", "", "")).appendChild(fb);
++  if (showFix) {
++    var panel = el("div", "advice");
++    var got = evState.adviceData[e.id];
++    if (!got) panel.appendChild(el("div", "muted", "Đang tải cách khắc phục..."));
++    else if (got.error) panel.appendChild(el("div", "muted", "Không tải được: " + got.error));
++    else renderAdvice(panel, got);
++    card.appendChild(panel);
++  }
+   return card;
+ }
++// Ngày 36: "Cách khắc phục". Chỉ HIỂN THỊ gợi ý và lệnh để chép; trang không tự chạy lệnh nào ở đây.
++var LABEL_NAME = {auto: "Tự sửa", approve: "Cần duyệt", human: "Cần người", symptom: "Triệu chứng"};
++function loadAdvice(id) {
++  return getJSON("/api/incidents/" + id + "/advice").then(function (d) {
++    evState.adviceData[id] = d; renderEvents();
++  }).catch(function (err) {
++    evState.adviceData[id] = {error: err.message}; renderEvents();
++  });
++}
++function copyButton(text) {
++  var b = el("button", "", "Chép"); b.type = "button"; b.setAttribute("aria-label", "Chép lệnh: " + text);
++  b.addEventListener("click", function () {
++    var done = function () { b.textContent = "Đã chép"; setTimeout(function () { b.textContent = "Chép"; }, 1500); };
++    if (navigator.clipboard && navigator.clipboard.writeText) {
++      navigator.clipboard.writeText(text).then(done).catch(function () { b.textContent = "Hãy chép tay"; });
++    } else { b.textContent = "Hãy chép tay"; }
++  });
++  return b;
++}
++function renderAdvice(box, a) {
++  var head = el("p", "");
++  head.appendChild(el("span", "tag lb lb-" + a.label, a.label_text));
++  head.appendChild(document.createTextNode(" " + a.summary));
++  box.appendChild(head);
++  var dec;
++  if (a.decision) dec = "Bộ tự sửa lúc này: " + (a.decision.action === "fix" ? "sẽ sửa ở vòng kế tiếp." : "bỏ qua, vì " + a.decision.why + ".");
++  else if (!a.incident.open) dec = "Sự cố đã đóng.";
++  else if (a.incident.root_id) dec = "Bộ tự sửa không xét riêng triệu chứng; nó xử lý sự cố gốc #" + a.incident.root_id + ".";
++  if (a.paused && a.incident.open) dec = "Bộ tự sửa lúc này: không chạy, vì " + a.paused + ".";
++  if (dec) box.appendChild(el("p", "adec", dec));
++  if (a.why && !(a.decision && a.decision.action === "skip")) box.appendChild(el("p", "", "Vì sao không tự sửa: " + a.why + "."));
++  var ol = el("ol");
++  a.steps.forEach(function (s) {
++    var li = el("li", "", s.text);
++    if (s.cmd) {
++      var line = el("div", "cmdline");
++      line.appendChild(el("code", "", s.cmd));
++      line.appendChild(copyButton(s.cmd));
++      li.appendChild(line);
++    }
++    ol.appendChild(li);
++  });
++  box.appendChild(ol);
++  box.appendChild(el("div", "muted", "Trang này chỉ gợi ý, không tự chạy lệnh. Chạy lệnh trong thư mục dự án (cd ~/netauto); "
++    + "lệnh không có --yes chỉ xem trước."));
++}
+ function renderDiagnosis(dg) {
+   var box = $("ev-diag"); clear(box);
+   if (!dg) return;
+@@ -1066,6 +1198,7 @@ function refreshIncidents() {
+   return getJSON("/api/events?limit=" + (history ? 200 : 100) + "&state=" + (history ? "closed" : "open")).then(function (d) {
+     if (view !== evState.view) return;               // người dùng đã chuyển sang phần khác trong lúc chờ
+     evState.data = d; renderEvents();
++    Object.keys(evState.advice).forEach(function (id) { if (evState.advice[id]) loadAdvice(id); });   // giữ "Bộ tự sửa lúc này" luôn mới
+   });
+ }
+ 
+diff --git a/src/netauto/web.py b/src/netauto/web.py
+index 6e986cf..56546f3 100644
+--- a/src/netauto/web.py
++++ b/src/netauto/web.py
+@@ -203,6 +203,14 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
+         except ValueError as exc:
+             raise HTTPException(400, str(exc)) from None
+ 
++    @app.get("/api/incidents/{incident_id}/advice")
++    def incident_advice(incident_id: int):
++        """Ngày 36: cách khắc phục một sự cố (chỉ đọc, không chạy lệnh nào)."""
++        got = query(webdata.incident_advice, incident_id, intent_path=intent_path)
++        if got is None:
++            raise HTTPException(status_code=404, detail="không có sự cố này")
++        return got
++
+     @app.get("/api/health")
+     def health_history(limit: int | None = None):
+         return query(webdata.health_history, limit)
+diff --git a/src/netauto/webdata.py b/src/netauto/webdata.py
+index f6ee48d..0a1d85d 100644
+--- a/src/netauto/webdata.py
++++ b/src/netauto/webdata.py
+@@ -14,7 +14,7 @@ from types import SimpleNamespace
+ import yaml
+ 
+ from netauto import intent as intent_mod
+-from netauto import (audit, db, diagnosis, health, incidents, injections, maintenance, probe,
++from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, maintenance, probe,
+                      remediation, runs, service)
+ 
+ DEFAULT_LIMIT = 50
+@@ -63,9 +63,13 @@ def overview(conn, now: str | None = None) -> dict:
+     try:
+         open_rows = [dict(r) for r in conn.execute(
+             "SELECT node, check_code, kind, severity FROM incidents WHERE closed_at IS NULL")]
++        # sự cố gốc đang mở mới nhất: trang web dùng để hiện thông báo "có sự cố mới" ở mọi tab
++        newest = conn.execute(f"SELECT id, node, check_code, kind, severity, message, opened_at FROM incidents "
++                              f"WHERE {_IS_ROOT} AND closed_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+     finally:
+         conn.row_factory = old
+     return {
++        "latest_open": dict(newest) if newest else None,
+         "generated_at": now,
+         "monitor": monitor,
+         "health": _health_row(latest[0]) if latest else None,
+@@ -581,6 +585,7 @@ def _event(root, symptoms, fix_row, intent_vlans) -> dict:
+     return {
+         "id": root["id"], "node": root["node"], "severity": root["severity"], "kind": root["kind"],
+         "check_code": root["check_code"], "category": category_of(root["check_code"]),
++        "label": fixadvice.classify(root["check_code"], root["kind"]),
+         "infra": diagnosis.is_infra(root["check_code"], root["kind"]),
+         "message": root["message"], "opened_at": root["opened_at"], "closed_at": closed,
+         "close_reason": root["close_reason"], "duration_s": duration,
+@@ -625,3 +630,34 @@ def _event_summary(conn, now: str) -> dict:
+         "fix_success_pct": round(100.0 * ok / len(tried), 1) if tried else None,
+         "by_category": by_category, "by_node": by_node,
+     }
++
++
++def incident_advice(conn, incident_id: int, now: str | None = None, intent_path: str | None = None):
++    """Ngày 36: "Cách khắc phục" cho một sự cố: nhãn xử lý, các bước kèm lệnh gợi ý, và quyết định hiện tại
++    của bộ tự sửa (tính lại bằng đúng hàm decide của nó). Chỉ đọc; None nếu không có sự cố này."""
++    now = now or runs.now()
++    old = conn.row_factory
++    conn.row_factory = sqlite3.Row
++    try:
++        row = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
++    finally:
++        conn.row_factory = old
++    if row is None:
++        return None
++    inc = dict(row)
++    decision = None
++    if inc["closed_at"] is None:
++        history = remediation.list_history(conn)
++        frozen = remediation.frozen_nodes(maintenance.windows_at(conn, now))
++        for x in remediation.decide(incidents.open_incidents(conn), history, now, frozen=frozen):
++            if x.incident_id == incident_id:
++                decision = {"action": x.action, "why": x.why}
++    intent = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
++    out = fixadvice.advice(inc, intent, decision)
++    # bộ tự sửa không làm gì khi giám sát không chạy (chốt an toàn trong remediation.cycle): nói rõ điều đó
++    state = service.status(conn, now)["state"]
++    out["paused"] = None if state == "alive" else "giám sát không chạy nên bộ tự sửa đang tạm dừng"
++    out["incident"] = {"id": inc["id"], "node": inc["node"], "check_code": inc["check_code"], "kind": inc["kind"],
++                       "severity": inc["severity"], "message": inc["message"], "opened_at": inc["opened_at"],
++                       "open": inc["closed_at"] is None, "root_id": inc["root_id"]}
++    return out

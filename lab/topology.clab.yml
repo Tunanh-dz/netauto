@@ -21,6 +21,7 @@ topology:
     h-guest: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     h-eng:   { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     h-mgmt:  { image: nicolaka/netshoot:latest, cmd: sleep infinity }
+    h-ke-toan: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
 
   links:
     - endpoints: ["r1:eth2",  "r2:eth2"]
@@ -30,3 +31,4 @@ topology:
     - endpoints: ["r2:eth1",  "sw2:eth1"]
     - endpoints: ["sw2:eth2", "h-eng:eth1"]
     - endpoints: ["sw2:eth3", "h-mgmt:eth1"]
+    - endpoints: ["sw1:eth4", "h-ke-toan:eth1"]

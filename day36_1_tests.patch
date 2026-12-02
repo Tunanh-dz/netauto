@@ -1,0 +1,396 @@
+diff --git a/tests/test_alertpage.py b/tests/test_alertpage.py
+new file mode 100644
+index 0000000..223b472
+--- /dev/null
++++ b/tests/test_alertpage.py
+@@ -0,0 +1,77 @@
++"""Ngày 36: trên giao diện, sự cố mới phải thấy được ở MỌI tab, và mỗi sự cố có nút "Cách khắc phục".
++Kiểm tra những gì kiểm tra được mà không cần trình duyệt (giống các test trang khác)."""
++import unittest
++from pathlib import Path
++
++PAGE = Path(__file__).resolve().parent.parent / "src" / "netauto" / "static" / "index.html"
++
++
++class TestAlertOnEveryTab(unittest.TestCase):
++    def setUp(self):
++        self.html = PAGE.read_text(encoding="utf-8")
++
++    def test_header_has_an_alert_pill_linking_to_incidents(self):
++        start = self.html.index('id="alert"')
++        tag = self.html[self.html.rindex("<", 0, start):self.html.index(">", start)]
++        self.assertIn('href="#incidents"', tag)
++
++    def test_nav_has_a_counter_on_the_incidents_tab(self):
++        self.assertIn('id="nav-badge"', self.html)
++
++    def test_toast_is_announced_to_screen_readers(self):
++        start = self.html.index('id="toast"')
++        tag = self.html[self.html.rindex("<", 0, start):self.html.index(">", start)]
++        self.assertIn('role="alert"', tag)
++
++    def test_alert_is_updated_by_the_refresh_that_runs_on_every_tab(self):
++        start = self.html.index("function refreshOverview")
++        self.assertIn("renderAlert(", self.html[start:start + 1500])
++        start = self.html.index("function refresh()")
++        self.assertIn("refreshOverview()", self.html[start:start + 400])
++
++    def test_new_incident_uses_latest_open_and_title_shows_the_count(self):
++        start = self.html.index("function renderAlert")
++        body = self.html[start:start + 2500]
++        self.assertIn("latest_open", body)
++        self.assertIn("document.title", body)
++        self.assertIn("showToast(", body)
++
++
++class TestFixAdvicePanel(unittest.TestCase):
++    def setUp(self):
++        self.html = PAGE.read_text(encoding="utf-8")
++
++    def test_each_event_card_has_a_button_to_show_how_to_fix(self):
++        start = self.html.index("function eventCard")
++        body = self.html[start:start + 4000]
++        self.assertIn("Cách khắc phục", body)
++        self.assertIn("aria-expanded", body)
++
++    def test_panel_reads_the_advice_api(self):
++        self.assertIn("/advice", self.html)
++        start = self.html.index("function loadAdvice")
++        self.assertIn("/api/incidents/", self.html[start:start + 600])
++
++    def test_four_labels_are_shown_with_words_not_only_colour(self):
++        for name in ("Tự sửa", "Cần duyệt", "Cần người", "Triệu chứng"):
++            self.assertIn(name, self.html)
++        for css in ("lb-auto", "lb-approve", "lb-human", "lb-symptom"):
++            self.assertIn(css, self.html)
++
++    def test_commands_can_be_copied(self):
++        start = self.html.index("function renderAdvice")
++        self.assertIn("copyButton(", self.html[start:start + 3000])
++        start = self.html.index("function copyButton")
++        body = self.html[start:start + 1000]
++        self.assertIn("clipboard", body)
++        self.assertIn("Chép", body)
++
++    def test_panel_never_runs_anything_itself(self):
++        start = self.html.index("function renderAdvice")
++        body = self.html[start:start + 3000]
++        self.assertNotIn("/api/apply", body)
++        self.assertNotIn("postJSON", body)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_fixadvice.py b/tests/test_fixadvice.py
+new file mode 100644
+index 0000000..c9be078
+--- /dev/null
++++ b/tests/test_fixadvice.py
+@@ -0,0 +1,134 @@
++"""Ngày 36: "Cách khắc phục" cho từng sự cố (hàm thuần, không đụng DB hay thiết bị).
++
++Ràng buộc được khóa bằng test:
++  1. Mỗi cặp (mã kiểm tra, kiểu lỗi) có đúng một nhãn: Tự sửa, Cần duyệt, Cần người, Triệu chứng.
++     Nhãn Tự sửa trùng khớp danh sách trắng của bộ tự sửa (không có hai nguồn sự thật).
++  2. Mỗi nhãn có các bước cụ thể, có lệnh chép được, đúng thiết bị của sự cố.
++  3. Chỉ nhãn Cần duyệt mới gợi ý --prune (gỡ cấu hình luôn cần người quyết).
++"""
++import unittest
++from pathlib import Path
++
++from netauto import fixadvice as fa
++from netauto import remediation as rem
++from netauto.intent import load_intent
++
++INTENT = load_intent(str(Path(__file__).resolve().parent / "fixtures" / "network_base.yml"))
++
++
++def incident(node, code, kind, message="m", scope="10"):
++    return {"id": 7, "node": node, "check_code": code, "kind": kind, "message": message, "scope": scope}
++
++
++def cmds(adv):
++    return [s["cmd"] for s in adv["steps"] if s.get("cmd")]
++
++
++ALL_PAIRS = set(rem.REMEDIABLE) | set(rem.NOT_REMEDIABLE)
++
++
++class TestClassify(unittest.TestCase):
++    def test_whitelist_is_exactly_the_auto_label(self):
++        auto = {p for p in ALL_PAIRS if fa.classify(*p) == "auto"}
++        self.assertEqual(auto, set(rem.REMEDIABLE))
++
++    def test_every_known_pair_has_one_of_four_labels(self):
++        for p in ALL_PAIRS:
++            self.assertIn(fa.classify(*p), fa.LABELS, p)
++
++    def test_removing_extra_vlans_needs_approval(self):
++        self.assertEqual(fa.classify("switch.trunk", "extra"), "approve")
++        self.assertEqual(fa.classify("switch.access", "extra"), "approve")
++
++    def test_routes_and_ping_flows_are_symptoms(self):
++        self.assertEqual(fa.classify("router.route", "missing"), "symptom")
++        self.assertEqual(fa.classify("perf.flow", "down"), "symptom")
++        self.assertEqual(fa.classify("perf.flow", "degraded"), "symptom")
++
++    def test_infrastructure_and_unknown_devices_need_a_person(self):
++        for p in [("router.uplink", "missing"), ("host.interface", "missing"), ("device.reachable", "down"),
++                  ("device.reachable", "missing"), ("device.unknown", "extra"), ("router.ospf", "missing"),
++                  ("switch.trunk", "wrong")]:
++            self.assertEqual(fa.classify(*p), "human", p)
++
++    def test_unknown_pair_falls_back_to_a_person(self):
++        self.assertEqual(fa.classify("something.new", "odd"), "human")
++
++    def test_labels_have_vietnamese_names(self):
++        self.assertEqual(fa.LABELS, {"auto": "Tự sửa", "approve": "Cần duyệt",
++                                     "human": "Cần người", "symptom": "Triệu chứng"})
++
++
++class TestAdvice(unittest.TestCase):
++    def test_every_pair_gives_summary_and_at_least_one_step(self):
++        for code, kind in ALL_PAIRS:
++            adv = fa.advice(incident("sw1", code, kind), INTENT)
++            self.assertTrue(adv["summary"], (code, kind))
++            self.assertTrue(adv["steps"], (code, kind))
++            for s in adv["steps"]:
++                self.assertTrue(s["text"], (code, kind))
++            self.assertEqual(adv["label"], fa.classify(code, kind))
++            self.assertEqual(adv["label_text"], fa.LABELS[adv["label"]])
++
++    def test_only_approval_suggests_prune(self):
++        for code, kind in ALL_PAIRS:
++            adv = fa.advice(incident("sw1", code, kind), INTENT)
++            has_prune = any("--prune" in c for c in cmds(adv))
++            self.assertEqual(has_prune, adv["label"] == "approve", (code, kind))
++
++    def test_approval_previews_before_applying(self):
++        adv = fa.advice(incident("sw1", "switch.trunk", "extra", "trunk eth1 có VLAN 50 thừa", "50"), INTENT)
++        c = cmds(adv)
++        self.assertIn("python3 -m netauto.apply --node sw1 --prune", c)
++        self.assertIn("python3 -m netauto.apply --node sw1 --prune --yes", c)
++        self.assertLess(c.index("python3 -m netauto.apply --node sw1 --prune"),
++                        c.index("python3 -m netauto.apply --node sw1 --prune --yes"))
++
++    def test_auto_fix_explains_waiting_and_gives_manual_fallback(self):
++        adv = fa.advice(incident("r1", "router.subinterface", "down"), INTENT)
++        self.assertIn("15 giây", " ".join(s["text"] for s in adv["steps"]))
++        self.assertIn("python3 -m netauto.apply --node r1", cmds(adv))
++        self.assertIn("python3 -m netauto.apply --node r1 --yes", cmds(adv))
++
++    def test_refusal_reason_comes_from_remediation(self):
++        adv = fa.advice(incident("sw1", "switch.trunk", "extra"), INTENT)
++        self.assertEqual(adv["why"], rem.NOT_REMEDIABLE[("switch.trunk", "extra")])
++        self.assertIsNone(fa.advice(incident("r1", "router.subinterface", "down"), INTENT)["why"])
++
++    def test_missing_physical_port_means_redeploying_the_lab(self):
++        adv = fa.advice(incident("h-sales", "host.interface", "missing"), INTENT)
++        self.assertTrue(any("containerlab redeploy" in c for c in cmds(adv)))
++
++    def test_unreachable_device_points_at_its_container(self):
++        adv = fa.advice(incident("r2", "device.reachable", "down"), INTENT)
++        self.assertTrue(any("clab-entlab-r2" in c for c in cmds(adv)))
++
++    def test_ospf_checks_the_neighbour_table(self):
++        adv = fa.advice(incident("r1", "router.ospf", "missing"), INTENT)
++        self.assertTrue(any("show ip ospf neighbor" in c and "clab-entlab-r1" in c for c in cmds(adv)))
++
++    def test_trunk_flags_use_the_trunk_port_of_the_intent_and_the_vlan_in_scope(self):
++        adv = fa.advice(incident("sw1", "switch.trunk", "wrong", scope="30"), INTENT)
++        joined = " ".join(cmds(adv))
++        self.assertIn("bridge vlan del dev eth1 vid 30", joined)
++        self.assertIn("bridge vlan add dev eth1 vid 30", joined)
++        self.assertNotIn("pvid", joined)
++
++    def test_symptom_points_to_the_root_cause(self):
++        adv = fa.advice(incident("r2", "router.route", "missing"), INTENT)
++        self.assertIn("gốc", adv["summary"])
++        self.assertIn("python3 -m netauto.plan --node r2", cmds(adv))
++
++    def test_decision_of_the_remediation_service_is_passed_through(self):
++        d = {"action": "skip", "why": "đang bảo trì, không can thiệp"}
++        adv = fa.advice(incident("r1", "router.subinterface", "down"), INTENT, decision=d)
++        self.assertEqual(adv["decision"], d)
++        self.assertIsNone(fa.advice(incident("r1", "router.subinterface", "down"), INTENT)["decision"])
++
++    def test_unknown_pair_still_gives_a_safe_preview(self):
++        adv = fa.advice(incident("r1", "something.new", "odd"), INTENT)
++        self.assertEqual(cmds(adv), ["python3 -m netauto.plan --node r1"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_webadvice.py b/tests/test_webadvice.py
+new file mode 100644
+index 0000000..851f443
+--- /dev/null
++++ b/tests/test_webadvice.py
+@@ -0,0 +1,167 @@
++"""Ngày 36: dữ liệu web cho "Cách khắc phục" và cảnh báo sự cố mới trên mọi tab (chỉ đọc)."""
++import json
++import os
++import sqlite3
++import tempfile
++import unittest
++from datetime import datetime, timedelta
++from pathlib import Path
++
++try:
++    from fastapi.testclient import TestClient
++    HAVE = True
++except ImportError:
++    HAVE = False
++
++from netauto import db, service, webdata
++
++NOW = "2026-01-02T12:00:00+07:00"
++T_NOW = datetime.fromisoformat(NOW)
++FIXTURE = str(Path(__file__).resolve().parent / "fixtures" / "network_base.yml")
++
++
++def ago(seconds):
++    return (T_NOW - timedelta(seconds=seconds)).isoformat(timespec="seconds")
++
++
++def make_conn():
++    conn = sqlite3.connect(":memory:")
++    conn.execute("CREATE TABLE snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, taken_at TEXT, "
++                 "devices INTEGER, reachable INTEGER, errors INTEGER, data TEXT)")
++    webdata.ensure_all(conn)
++    return conn
++
++
++def add(conn, node, check, kind, opened_ago=100, closed_ago=None, severity="critical", message="m",
++        scope="10", root_id=None):
++    cur = conn.execute(
++        "INSERT INTO incidents (node, check_code, severity, kind, message, opened_at, opened_snapshot, "
++        "closed_at, close_reason, scope, root_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
++        (node, check, severity, kind, message, ago(opened_ago),
++         None if closed_ago is None else ago(closed_ago), None if closed_ago is None else "resolved",
++         scope, root_id))
++    conn.commit()
++    return cur.lastrowid
++
++
++def advice(conn, incident_id):
++    return webdata.incident_advice(conn, incident_id, now=NOW, intent_path=FIXTURE)
++
++
++class TestIncidentAdvice(unittest.TestCase):
++    def test_unknown_incident_gives_none(self):
++        self.assertIsNone(advice(make_conn(), 999))
++
++    def test_open_extra_vlan_needs_approval_and_says_why_it_was_skipped(self):
++        conn = make_conn()
++        i = add(conn, "sw1", "switch.trunk", "extra", severity="warning",
++                message="trunk eth1 có VLAN 50 thừa", scope="50")
++        a = advice(conn, i)
++        self.assertEqual(a["incident"]["id"], i)
++        self.assertEqual(a["incident"]["node"], "sw1")
++        self.assertEqual(a["label"], "approve")
++        self.assertEqual(a["decision"]["action"], "skip")
++        self.assertIn("danh sách tự sửa", a["decision"]["why"])
++        self.assertTrue(any("--prune" in (s.get("cmd") or "") for s in a["steps"]))
++
++    def test_open_whitelisted_incident_old_enough_will_be_fixed(self):
++        conn = make_conn()
++        i = add(conn, "r1", "router.subinterface", "down", opened_ago=100)
++        a = advice(conn, i)
++        self.assertEqual(a["label"], "auto")
++        self.assertEqual(a["decision"]["action"], "fix")
++
++    def test_closed_incident_has_advice_but_no_live_decision(self):
++        conn = make_conn()
++        i = add(conn, "r1", "router.subinterface", "down", opened_ago=100, closed_ago=50)
++        a = advice(conn, i)
++        self.assertEqual(a["label"], "auto")
++        self.assertIsNone(a["decision"])
++        self.assertFalse(a["incident"]["open"])
++
++    def test_symptom_has_no_decision_of_its_own(self):
++        conn = make_conn()
++        root = add(conn, "r1", "router.subinterface", "down")
++        s = add(conn, "r2", "router.route", "missing", root_id=root)
++        a = advice(conn, s)
++        self.assertEqual(a["label"], "symptom")
++        self.assertIsNone(a["decision"])
++        self.assertEqual(a["incident"]["root_id"], root)
++
++    def test_says_the_fixer_is_paused_when_the_monitor_is_not_running(self):
++        conn = make_conn()                                  # chưa có heartbeat: giám sát chưa từng chạy
++        a = advice(conn, add(conn, "r1", "router.subinterface", "down"))
++        self.assertIn("giám sát", a["paused"])
++
++    def test_not_paused_while_the_monitor_beats(self):
++        conn = make_conn()
++        service.beat(conn, 1, ago(3), 5)
++        a = advice(conn, add(conn, "r1", "router.subinterface", "down"))
++        self.assertIsNone(a["paused"])
++
++    def test_json_ready(self):
++        conn = make_conn()
++        json.dumps(advice(conn, add(conn, "sw1", "switch.access", "extra", scope="50")))
++
++
++class TestEventLabel(unittest.TestCase):
++    def test_each_event_card_carries_its_label(self):
++        conn = make_conn()
++        add(conn, "sw1", "switch.trunk", "extra", scope="50")
++        add(conn, "r1", "router.subinterface", "down")
++        events = webdata.incident_events(conn, now=NOW, intent_path=FIXTURE)["events"]
++        self.assertEqual({e["check_code"]: e["label"] for e in events},
++                         {"switch.trunk": "approve", "router.subinterface": "auto"})
++
++
++class TestLatestOpen(unittest.TestCase):
++    def test_no_open_incident(self):
++        conn = make_conn()
++        add(conn, "r1", "router.subinterface", "down", closed_ago=10)
++        self.assertIsNone(webdata.overview(conn, NOW)["latest_open"])
++
++    def test_newest_open_root_for_the_alert_on_every_tab(self):
++        conn = make_conn()
++        old = add(conn, "r1", "router.subinterface", "down", opened_ago=300)
++        new = add(conn, "sw1", "switch.trunk", "extra", opened_ago=20, severity="warning",
++                  message="trunk eth1 có VLAN 50 thừa", scope="50")
++        add(conn, "r2", "router.route", "missing", opened_ago=5, root_id=old)      # triệu chứng: không tính
++        got = webdata.overview(conn, NOW)["latest_open"]
++        self.assertEqual(got["id"], new)
++        self.assertEqual((got["node"], got["severity"], got["message"]),
++                         ("sw1", "warning", "trunk eth1 có VLAN 50 thừa"))
++
++
++@unittest.skipUnless(HAVE, "cần: pip install fastapi uvicorn httpx")
++class TestAdviceApi(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        path = os.path.join(self.tmp.name, "t.db")
++        conn = db.connect(path)
++        conn.execute("CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, taken_at TEXT, "
++                     "devices INTEGER, reachable INTEGER, errors INTEGER, data TEXT)")
++        webdata.ensure_all(conn)
++        self.id = add(conn, "sw1", "switch.trunk", "extra", scope="50")
++        conn.close()
++        from netauto import web
++        self.client = TestClient(web.create_app(path, intent_path=FIXTURE))
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def test_answers_with_label_and_steps(self):
++        r = self.client.get(f"/api/incidents/{self.id}/advice")
++        self.assertEqual(r.status_code, 200)
++        body = r.json()
++        self.assertEqual(body["label"], "approve")
++        self.assertTrue(body["steps"])
++
++    def test_unknown_incident_is_404(self):
++        self.assertEqual(self.client.get("/api/incidents/99999/advice").status_code, 404)
++
++    def test_read_only(self):
++        self.assertEqual(self.client.post(f"/api/incidents/{self.id}/advice").status_code, 405)
++
++
++if __name__ == "__main__":
++    unittest.main()
