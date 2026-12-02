@@ -203,6 +203,14 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
 
+    @app.get("/api/incidents/{incident_id}/advice")
+    def incident_advice(incident_id: int):
+        """Ngày 36: cách khắc phục một sự cố (chỉ đọc, không chạy lệnh nào)."""
+        got = query(webdata.incident_advice, incident_id, intent_path=intent_path)
+        if got is None:
+            raise HTTPException(status_code=404, detail="không có sự cố này")
+        return got
+
     @app.get("/api/health")
     def health_history(limit: int | None = None):
         return query(webdata.health_history, limit)

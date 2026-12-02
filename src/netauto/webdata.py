@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import yaml
 
 from netauto import intent as intent_mod
-from netauto import (audit, db, diagnosis, health, incidents, injections, maintenance, probe,
+from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, maintenance, probe,
                      remediation, runs, service)
 
 DEFAULT_LIMIT = 50
@@ -63,9 +63,13 @@ def overview(conn, now: str | None = None) -> dict:
     try:
         open_rows = [dict(r) for r in conn.execute(
             "SELECT node, check_code, kind, severity FROM incidents WHERE closed_at IS NULL")]
+        # sự cố gốc đang mở mới nhất: trang web dùng để hiện thông báo "có sự cố mới" ở mọi tab
+        newest = conn.execute(f"SELECT id, node, check_code, kind, severity, message, opened_at FROM incidents "
+                              f"WHERE {_IS_ROOT} AND closed_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
     finally:
         conn.row_factory = old
     return {
+        "latest_open": dict(newest) if newest else None,
         "generated_at": now,
         "monitor": monitor,
         "health": _health_row(latest[0]) if latest else None,
@@ -581,6 +585,7 @@ def _event(root, symptoms, fix_row, intent_vlans) -> dict:
     return {
         "id": root["id"], "node": root["node"], "severity": root["severity"], "kind": root["kind"],
         "check_code": root["check_code"], "category": category_of(root["check_code"]),
+        "label": fixadvice.classify(root["check_code"], root["kind"]),
         "infra": diagnosis.is_infra(root["check_code"], root["kind"]),
         "message": root["message"], "opened_at": root["opened_at"], "closed_at": closed,
         "close_reason": root["close_reason"], "duration_s": duration,
@@ -625,3 +630,34 @@ def _event_summary(conn, now: str) -> dict:
         "fix_success_pct": round(100.0 * ok / len(tried), 1) if tried else None,
         "by_category": by_category, "by_node": by_node,
     }
+
+
+def incident_advice(conn, incident_id: int, now: str | None = None, intent_path: str | None = None):
+    """Ngày 36: "Cách khắc phục" cho một sự cố: nhãn xử lý, các bước kèm lệnh gợi ý, và quyết định hiện tại
+    của bộ tự sửa (tính lại bằng đúng hàm decide của nó). Chỉ đọc; None nếu không có sự cố này."""
+    now = now or runs.now()
+    old = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+    finally:
+        conn.row_factory = old
+    if row is None:
+        return None
+    inc = dict(row)
+    decision = None
+    if inc["closed_at"] is None:
+        history = remediation.list_history(conn)
+        frozen = remediation.frozen_nodes(maintenance.windows_at(conn, now))
+        for x in remediation.decide(incidents.open_incidents(conn), history, now, frozen=frozen):
+            if x.incident_id == incident_id:
+                decision = {"action": x.action, "why": x.why}
+    intent = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
+    out = fixadvice.advice(inc, intent, decision)
+    # bộ tự sửa không làm gì khi giám sát không chạy (chốt an toàn trong remediation.cycle): nói rõ điều đó
+    state = service.status(conn, now)["state"]
+    out["paused"] = None if state == "alive" else "giám sát không chạy nên bộ tự sửa đang tạm dừng"
+    out["incident"] = {"id": inc["id"], "node": inc["node"], "check_code": inc["check_code"], "kind": inc["kind"],
+                       "severity": inc["severity"], "message": inc["message"], "opened_at": inc["opened_at"],
+                       "open": inc["closed_at"] is None, "root_id": inc["root_id"]}
+    return out

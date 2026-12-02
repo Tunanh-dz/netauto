@@ -366,6 +366,32 @@
   svg.ring text.ringnum { fill: var(--ink); font: 700 24px system-ui, sans-serif; }
   .ringcard { text-align: center; }
   .notice { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  /* Ngày 36: cảnh báo sự cố ở mọi tab và "Cách khắc phục" */
+  a.pill.alertpill { text-decoration: none; animation: alertpulse 2s ease-in-out 3; }
+  @keyframes alertpulse { 50% { box-shadow: 0 0 0 4px rgba(208, 59, 59, .35); } }
+  @media (prefers-reduced-motion: reduce) { a.pill.alertpill { animation: none; } }
+  .navbadge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; font-size: 11px;
+              line-height: 18px; text-align: center; color: #fff; background: var(--st-critical); }
+  .navbadge.warn { background: var(--st-warning); color: #1f2328; }
+  .toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: min(420px, calc(100vw - 32px));
+           padding: 12px 14px; border-radius: 10px; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+           border-left: 6px solid var(--c, var(--st-critical)); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  .toast.warn { --c: var(--st-warning); }
+  .toast .ttitle { font-weight: 700; margin-bottom: 4px; } .toast .tmsg { font-size: 14px; }
+  .toast .tact { display: flex; gap: 12px; margin-top: 8px; font-size: 14px; }
+  .toast .tact a { color: var(--accent); font-weight: 600; }
+  .toast .tact button { font: inherit; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; }
+  .tag.lb { font-weight: 700; }
+  .tag.lb-auto { background: var(--ok-bg); color: var(--ok); } .tag.lb-approve { background: var(--warn-bg); color: var(--warn); }
+  .tag.lb-human { background: var(--bad-bg); color: var(--bad); } .tag.lb-symptom { background: var(--idle-bg); color: var(--idle); }
+  .advice { margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); font-size: 14px; }
+  .advice p { margin: 0 0 6px; } .advice ol { margin: 6px 0 4px; padding-left: 20px; } .advice li { margin-bottom: 6px; }
+  .advice .adec { font-weight: 600; }
+  .cmdline { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
+  .cmdline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 6px; background: var(--idle-bg);
+                  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .cmdline button { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line);
+                    background: var(--card); color: var(--ink); cursor: pointer; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -375,7 +401,7 @@
     <a href="#overview" data-tab="overview">Tổng quan</a>
     <a href="#map" data-tab="map">Sơ đồ</a>
     <a href="#charts" data-tab="charts">Biểu đồ</a>
-    <a href="#incidents" data-tab="incidents">Sự cố</a>
+    <a href="#incidents" data-tab="incidents">Sự cố<span id="nav-badge" class="navbadge" hidden></span></a>
     <a href="#fixes" data-tab="fixes">Tự sửa</a>
     <a href="#measure" data-tab="measure">Đo lường</a>
     <a href="#audit" data-tab="audit">Kiểm toán</a>
@@ -383,6 +409,7 @@
     <a href="#actions" data-tab="actions">Thao tác</a>
   </nav>
   <div class="hright">
+  <a id="alert" class="pill bad alertpill" href="#incidents" hidden title="Xem các sự cố đang diễn ra"></a>
   <span id="monitor" class="pill">Monitor: ...</span>
   <span id="maint" class="pill warn" hidden>Bảo trì</span>
   <span id="breaker" class="pill bad" hidden>Tự sửa đã ngắt</span>
@@ -399,6 +426,7 @@
   </div>
   </div>
 </header>
+<div id="toast" class="toast" role="alert" aria-live="assertive" hidden></div>
 <main id="app">
   <div id="banner">Mất kết nối tới API. Đang thử lại...</div>
 
@@ -848,6 +876,44 @@ function renderHero(h) {
   if (go) { var a = el("a", "hgo", go); a.href = "#incidents"; box.appendChild(a); }
 }
 
+// Ngày 36: sự cố mới phải thấy được ở MỌI tab, không chỉ Tổng quan và Sự cố.
+// refreshOverview chạy ở mọi lần làm mới (kể cả tab Thao tác), nên cảnh báo được cập nhật ở mọi nơi.
+var BASE_TITLE = document.title;
+var alertState = {seen: null, timer: null};
+function renderAlert(status) {
+  var h = status.headline || {}, n = h.open || 0, tone = h.critical ? "bad" : "warn";
+  var a = $("alert"), b = $("nav-badge");
+  a.hidden = !n; b.hidden = !n;
+  if (n) {
+    a.textContent = "⚠ " + n + " sự cố đang mở";
+    a.className = "pill alertpill " + tone;
+    b.textContent = String(n);
+    b.className = "navbadge " + tone;
+  }
+  document.title = (n ? "(" + n + ") " : "") + BASE_TITLE;
+  var latest = status.latest_open;
+  if (alertState.seen === null) { alertState.seen = latest ? latest.id : 0; return; }   // lần đầu mở trang: không báo lại cái cũ
+  if (latest && latest.id > alertState.seen) {
+    alertState.seen = latest.id;
+    if (currentTab() !== "incidents") showToast(latest);
+  }
+}
+function showToast(inc) {
+  var box = $("toast"); clear(box);
+  box.className = "toast " + (inc.severity === "critical" ? "" : "warn");
+  box.appendChild(el("div", "ttitle", (inc.severity === "critical" ? "Sự cố nghiêm trọng mới" : "Cảnh báo mới") + " trên " + inc.node));
+  box.appendChild(el("div", "tmsg", inc.message));
+  var act = el("div", "tact");
+  var go = el("a", "", "Xem và cách khắc phục"); go.href = "#incidents";
+  go.addEventListener("click", function () { evState.advice[inc.id] = true; loadAdvice(inc.id); box.hidden = true; });
+  var close = el("button", "", "Đóng"); close.type = "button";
+  close.addEventListener("click", function () { box.hidden = true; });
+  act.appendChild(go); act.appendChild(close); box.appendChild(act);
+  box.hidden = false;
+  if (alertState.timer) clearTimeout(alertState.timer);
+  alertState.timer = setTimeout(function () { box.hidden = true; }, 20000);
+}
+
 function refreshOverview() {
   return Promise.all([
     getJSON("/api/status"),
@@ -863,6 +929,7 @@ function refreshOverview() {
     renderHealth(status.health, hist.items);
     $("maint").hidden = !status.maintenance_active;
     $("breaker").hidden = !status.breaker_open;
+    renderAlert(status);
     $("updated").textContent = "Cập nhật lúc " + clock(status.generated_at);
   });
 }
@@ -875,7 +942,8 @@ var CLOSE_REASON = {resolved: "đã hết", escalated: "nâng mức", deescalate
 
 var CATEGORY_NAME = {interface: "Giao diện", link: "Liên kết", routing: "Định tuyến", vlan: "VLAN",
                      flow: "Luồng", device: "Thiết bị", host: "Máy trạm", other: "Khác"};
-var evState = {data: null, view: "open", sev: "all", cat: "all", node: "all", how: "all", expanded: {}};
+var evState = {data: null, view: "open", sev: "all", cat: "all", node: "all", how: "all", expanded: {},
+               advice: {}, adviceData: {}};   // advice: thẻ nào đang mở "Cách khắc phục"; adviceData: dữ liệu đã tải
 
 function impactText(imp) {
   if (!imp || !imp.vlans.length) return "Ảnh hưởng: chưa xác định";
@@ -945,6 +1013,7 @@ function eventCard(e) {
   tags.appendChild(el("span", "tag sev", e.severity === "critical" ? "Nghiêm trọng" : "Cảnh báo"));
   tags.appendChild(el("span", "tag", CATEGORY_NAME[e.category] || e.category));
   if (e.infra) tags.appendChild(el("span", "tag infra", "Hạ tầng"));
+  if (e.label && LABEL_NAME[e.label]) tags.appendChild(el("span", "tag lb lb-" + e.label, LABEL_NAME[e.label]));
   tags.appendChild(el("span", "tag", e.node));
   tags.appendChild(el("span", "tag", "#" + e.id));
   if (e.fix && e.fix.outcome === "fixed") tags.appendChild(el("span", "tag fix", "Tự sửa " + (e.fix.took_s === null ? "" : Math.round(e.fix.took_s) + " s")));
@@ -970,7 +1039,70 @@ function eventCard(e) {
       card.appendChild(ul);
     }
   }
+  var showFix = !!evState.advice[e.id];
+  var fb = el("button", "evtoggle", (showFix ? "▾ " : "▸ ") + "Cách khắc phục");
+  fb.type = "button"; fb.setAttribute("aria-expanded", String(showFix));
+  fb.addEventListener("click", function () {
+    evState.advice[e.id] = !showFix;
+    if (!showFix) loadAdvice(e.id);
+    renderEvents();
+  });
+  card.appendChild(el("div", "", "")).appendChild(fb);
+  if (showFix) {
+    var panel = el("div", "advice");
+    var got = evState.adviceData[e.id];
+    if (!got) panel.appendChild(el("div", "muted", "Đang tải cách khắc phục..."));
+    else if (got.error) panel.appendChild(el("div", "muted", "Không tải được: " + got.error));
+    else renderAdvice(panel, got);
+    card.appendChild(panel);
+  }
   return card;
+}
+// Ngày 36: "Cách khắc phục". Chỉ HIỂN THỊ gợi ý và lệnh để chép; trang không tự chạy lệnh nào ở đây.
+var LABEL_NAME = {auto: "Tự sửa", approve: "Cần duyệt", human: "Cần người", symptom: "Triệu chứng"};
+function loadAdvice(id) {
+  return getJSON("/api/incidents/" + id + "/advice").then(function (d) {
+    evState.adviceData[id] = d; renderEvents();
+  }).catch(function (err) {
+    evState.adviceData[id] = {error: err.message}; renderEvents();
+  });
+}
+function copyButton(text) {
+  var b = el("button", "", "Chép"); b.type = "button"; b.setAttribute("aria-label", "Chép lệnh: " + text);
+  b.addEventListener("click", function () {
+    var done = function () { b.textContent = "Đã chép"; setTimeout(function () { b.textContent = "Chép"; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { b.textContent = "Hãy chép tay"; });
+    } else { b.textContent = "Hãy chép tay"; }
+  });
+  return b;
+}
+function renderAdvice(box, a) {
+  var head = el("p", "");
+  head.appendChild(el("span", "tag lb lb-" + a.label, a.label_text));
+  head.appendChild(document.createTextNode(" " + a.summary));
+  box.appendChild(head);
+  var dec;
+  if (a.decision) dec = "Bộ tự sửa lúc này: " + (a.decision.action === "fix" ? "sẽ sửa ở vòng kế tiếp." : "bỏ qua, vì " + a.decision.why + ".");
+  else if (!a.incident.open) dec = "Sự cố đã đóng.";
+  else if (a.incident.root_id) dec = "Bộ tự sửa không xét riêng triệu chứng; nó xử lý sự cố gốc #" + a.incident.root_id + ".";
+  if (a.paused && a.incident.open) dec = "Bộ tự sửa lúc này: không chạy, vì " + a.paused + ".";
+  if (dec) box.appendChild(el("p", "adec", dec));
+  if (a.why && !(a.decision && a.decision.action === "skip")) box.appendChild(el("p", "", "Vì sao không tự sửa: " + a.why + "."));
+  var ol = el("ol");
+  a.steps.forEach(function (s) {
+    var li = el("li", "", s.text);
+    if (s.cmd) {
+      var line = el("div", "cmdline");
+      line.appendChild(el("code", "", s.cmd));
+      line.appendChild(copyButton(s.cmd));
+      li.appendChild(line);
+    }
+    ol.appendChild(li);
+  });
+  box.appendChild(ol);
+  box.appendChild(el("div", "muted", "Trang này chỉ gợi ý, không tự chạy lệnh. Chạy lệnh trong thư mục dự án (cd ~/netauto); "
+    + "lệnh không có --yes chỉ xem trước."));
 }
 function renderDiagnosis(dg) {
   var box = $("ev-diag"); clear(box);
@@ -1066,6 +1198,7 @@ function refreshIncidents() {
   return getJSON("/api/events?limit=" + (history ? 200 : 100) + "&state=" + (history ? "closed" : "open")).then(function (d) {
     if (view !== evState.view) return;               // người dùng đã chuyển sang phần khác trong lúc chờ
     evState.data = d; renderEvents();
+    Object.keys(evState.advice).forEach(function (id) { if (evState.advice[id]) loadAdvice(id); });   // giữ "Bộ tự sửa lúc này" luôn mới
   });
 }
 
