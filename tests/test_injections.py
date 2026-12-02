@@ -127,9 +127,84 @@ class TestDb(unittest.TestCase):
 
     def test_every_fault_has_matching_inject_and_restore(self):
         for f in inj.FAULTS.values():
-            self.assertEqual(f.inject[:3], f.restore[:3])        # cùng "ip link set"
-            self.assertEqual(f.inject[3], f.restore[3])          # cùng cổng
-            self.assertEqual((f.inject[4], f.restore[4]), ("down", "up"))
+            self.assertNotEqual(f.inject, f.restore, f.name)
+            if f.inject[:3] == ("ip", "link", "set"):           # lỗi tắt/bật cổng
+                self.assertEqual(f.inject[4], "down", f.name)
+                if f.restore[:3] == ("ip", "link", "set"):
+                    self.assertEqual(f.inject[3], f.restore[3], f.name)     # cùng cổng
+                    self.assertEqual(f.restore[4], "up", f.name)
+                else:                                       # khôi phục nhiều lệnh, chạy qua sh -c
+                    self.assertEqual(f.restore[:2], ("sh", "-c"), f.name)
+                    self.assertIn(f"ip link set {f.inject[3]} up", f.restore[2], f.name)
+
+
+class TestExtendedFaults(unittest.TestCase):
+    """Ngày 35: mỗi loại lỗi mới trong danh sách tự sửa có một lỗi để đo."""
+
+    NEW = {"r1-subif-addr-del", "r1-uplink-addr-del", "sw1-access-vlan-del",
+           "sw1-trunk-vlan-del", "h-sales-eth1-down", "h-sales-gw-del"}
+
+    def test_original_three_faults_are_unchanged(self):
+        f = inj.FAULTS
+        self.assertEqual(f["r1-subif-down"].inject, ("ip", "link", "set", "eth1.10", "down"))
+        self.assertEqual(f["r2-subif-down"].inject, ("ip", "link", "set", "eth1.20", "down"))
+        self.assertEqual(f["r1-uplink-down"].inject, ("ip", "link", "set", "eth2", "down"))
+
+    def test_new_faults_exist(self):
+        self.assertTrue(self.NEW <= set(inj.FAULTS), self.NEW - set(inj.FAULTS))
+
+    def test_every_fault_targets_a_node_and_check_that_can_be_fixed(self):
+        from netauto import remediation as rem
+        from netauto.intent import load_intent
+        intent = load_intent()
+        nodes = {*intent["routers"], *intent["switches"], *intent["hosts"]}
+        codes = {code for code, _ in rem.REMEDIABLE}
+        for f in inj.FAULTS.values():
+            self.assertIn(f.node, nodes, f.name)
+            self.assertIn(f.expect_check, codes, f.name)
+
+    def test_addresses_and_ports_come_from_intent(self):
+        from netauto.intent import load_intent
+        intent = load_intent()
+        gw10 = intent["vlans"][10]["gateway"]
+        self.assertEqual(inj.FAULTS["r1-subif-addr-del"].inject,
+                         ("ip", "addr", "del", f"{gw10}/24", "dev", "eth1.10"))
+        self.assertEqual(inj.FAULTS["r1-subif-addr-del"].restore,
+                         ("ip", "addr", "add", f"{gw10}/24", "dev", "eth1.10"))
+        up = intent["routers"]["r1"]["uplink"]
+        self.assertEqual(inj.FAULTS["r1-uplink-addr-del"].inject,
+                         ("ip", "addr", "del", up["ip"], "dev", up["port"]))
+        sw = intent["switches"]["sw1"]
+        port = next(p for p, v in sw["access"].items() if v == 10)
+        self.assertEqual(inj.FAULTS["sw1-access-vlan-del"].inject,
+                         ("bridge", "vlan", "del", "dev", port, "vid", "10"))
+        self.assertEqual(inj.FAULTS["sw1-access-vlan-del"].restore,
+                         ("bridge", "vlan", "add", "dev", port, "vid", "10", "pvid", "untagged"))
+        self.assertEqual(inj.FAULTS["sw1-trunk-vlan-del"].inject,
+                         ("bridge", "vlan", "del", "dev", sw["trunk"]["port"], "vid", "30"))
+        self.assertEqual(inj.FAULTS["sw1-trunk-vlan-del"].restore,
+                         ("bridge", "vlan", "add", "dev", sw["trunk"]["port"], "vid", "30"))
+
+    def test_host_link_down_restore_also_restores_default_route(self):
+        # tắt cổng làm kernel xóa default route; chỉ bật lại cổng thì mạng vẫn hỏng
+        from netauto.intent import load_intent
+        intent = load_intent()
+        gw = intent["vlans"][10]["gateway"]
+        f = inj.FAULTS["h-sales-eth1-down"]
+        self.assertEqual(f.inject, ("ip", "link", "set", "eth1", "down"))
+        self.assertEqual(f.restore[:2], ("sh", "-c"))
+        self.assertIn("ip link set eth1 up", f.restore[2])
+        self.assertIn(f"ip route replace default via {gw}", f.restore[2])
+        g = inj.FAULTS["h-sales-gw-del"]
+        self.assertEqual(g.inject, ("ip", "route", "del", "default"))
+        self.assertEqual(g.restore, ("ip", "route", "replace", "default", "via", gw))
+
+    def test_expected_check_per_fault(self):
+        want = {"r1-subif-addr-del": "router.subinterface", "r1-uplink-addr-del": "router.uplink",
+                "sw1-access-vlan-del": "switch.access", "sw1-trunk-vlan-del": "switch.trunk",
+                "h-sales-eth1-down": "host.interface", "h-sales-gw-del": "host.gateway"}
+        for name, code in want.items():
+            self.assertEqual(inj.FAULTS[name].expect_check, code, name)
 
 
 if __name__ == "__main__":

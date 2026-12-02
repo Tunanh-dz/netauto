@@ -44,8 +44,8 @@ class TestDecide(unittest.TestCase):
         self.assertEqual([x.incident_id for x in d], [1])
 
     def test_check_not_in_whitelist_is_skipped(self):
-        for code, kind in (("switch.trunk", "missing"), ("router.subinterface", "wrong"),
-                           ("device.reachable", "down")):
+        for code, kind in (("switch.trunk", "extra"), ("router.ospf", "missing"),
+                           ("device.reachable", "down"), ("perf.flow", "down")):
             d = self.one([inc(1, code=code, kind=kind)])
             self.assertEqual(d[0].action, "skip", (code, kind))
             self.assertIn("danh sách", d[0].why)

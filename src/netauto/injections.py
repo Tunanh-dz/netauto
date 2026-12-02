@@ -55,6 +55,26 @@ FAULTS = {f.name: f for f in [
     Fault("r1-uplink-down", "r1", ("ip", "link", "set", "eth2", "down"),
           ("ip", "link", "set", "eth2", "up"), "router.uplink",
           "r1 tắt cổng uplink eth2 (liên kết r1-r2)"),
+    # Ngày 35: một lỗi cho mỗi loại mới trong danh sách tự sửa (chưa đo trước đó).
+    Fault("r1-subif-addr-del", "r1", ("ip", "addr", "del", "192.168.10.1/24", "dev", "eth1.10"),
+          ("ip", "addr", "add", "192.168.10.1/24", "dev", "eth1.10"), "router.subinterface",
+          "r1 mất địa chỉ gateway 192.168.10.1/24 của VLAN 10"),
+    Fault("r1-uplink-addr-del", "r1", ("ip", "addr", "del", "10.0.12.1/30", "dev", "eth2"),
+          ("ip", "addr", "add", "10.0.12.1/30", "dev", "eth2"), "router.uplink",
+          "r1 mất địa chỉ 10.0.12.1/30 của cổng uplink eth2"),
+    Fault("sw1-access-vlan-del", "sw1", ("bridge", "vlan", "del", "dev", "eth2", "vid", "10"),
+          ("bridge", "vlan", "add", "dev", "eth2", "vid", "10", "pvid", "untagged"),
+          "switch.access", "sw1 mất VLAN 10 trên cổng access eth2 (h-sales)"),
+    Fault("sw1-trunk-vlan-del", "sw1", ("bridge", "vlan", "del", "dev", "eth1", "vid", "30"),
+          ("bridge", "vlan", "add", "dev", "eth1", "vid", "30"), "switch.trunk",
+          "sw1 mất VLAN 30 trên cổng trunk eth1"),
+    # tắt cổng làm kernel xóa default route, nên khôi phục phải đặt lại cả đường mặc định
+    Fault("h-sales-eth1-down", "h-sales", ("ip", "link", "set", "eth1", "down"),
+          ("sh", "-c", "ip link set eth1 up && ip route replace default via 192.168.10.1"),
+          "host.interface", "h-sales tắt cổng eth1"),
+    Fault("h-sales-gw-del", "h-sales", ("ip", "route", "del", "default"),
+          ("ip", "route", "replace", "default", "via", "192.168.10.1"), "host.gateway",
+          "h-sales mất đường mặc định (gateway 192.168.10.1)"),
 ]}
 
 

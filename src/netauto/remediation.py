@@ -35,13 +35,44 @@ CREATE TABLE IF NOT EXISTS remediations (
 """
 NEW_COLUMNS = {"audit_id": "INTEGER"}      # CSDL cũ được nâng cấp tại chỗ
 
-# Chỉ những lỗi đã được kiểm chứng là `plan` thấy và `apply` sửa được (TN18, Ngày 25).
-# Mở rộng từng bước, mỗi bước đo trước. "wrong" cố ý KHÔNG có: sửa sai địa chỉ cần gỡ
-# địa chỉ cũ, tức --prune, mà tự động thì không được gỡ.
+# Danh sách trắng: những cặp (kiểm tra, kiểu lỗi) mà bộ tự sửa được phép xử lý. Điều kiện để
+# một cặp vào đây (Ngày 35, có test khóa trong test_remediation_scope.py):
+#   1. check báo được cặp đó;
+#   2. plan cho ra ít nhất một bước THÊM mà apply chạy được KHÔNG cần --prune;
+#   3. apply không bị chặn do hạ tầng (cổng vật lý không mất).
+# Vì vậy mọi kiểu "extra" (gỡ thứ thừa) không bao giờ có ở đây: gỡ luôn cần người.
+# Cặp ĐÃ ĐO (65 lần gây lỗi): router.subinterface/down, router.uplink/down. Các cặp còn lại
+# được thêm ở Ngày 35 và có lỗi riêng trong injections.FAULTS để đo trước khi tin dùng.
+# Lưu ý kiểu "wrong" của router/host nghĩa là THIẾU địa chỉ mong muốn (không phải địa chỉ thừa):
+# sửa bằng cách thêm địa chỉ; nếu còn địa chỉ lạ thì nó vẫn ở đó (gỡ cần --prune).
 REMEDIABLE = frozenset({
     ("router.subinterface", "down"), ("router.subinterface", "missing"),
-    ("router.uplink", "down"), ("router.uplink", "missing"),
+    ("router.subinterface", "wrong"),
+    ("router.uplink", "down"), ("router.uplink", "wrong"),
+    ("switch.trunk", "missing"),
+    ("switch.access", "missing"), ("switch.access", "wrong"),
+    ("host.interface", "down"), ("host.interface", "wrong"),
+    ("host.gateway", "wrong"),
 })
+
+# Các cặp mà check.py/perf.py có thể báo nhưng KHÔNG tự sửa, kèm lý do (hiện trong lý do bỏ qua
+# ở tab Tự sửa). Test bắt buộc mỗi cặp nằm đúng một nơi: ở đây hoặc trong REMEDIABLE.
+NOT_REMEDIABLE = {
+    ("router.uplink", "missing"): "cổng vật lý bị mất: lỗi hạ tầng, apply từ chối, cần dựng lại lab",
+    ("router.route", "missing"): "triệu chứng học qua OSPF, nguồn lỗi ở router khác nên apply "
+                                 "trên router này không sửa được",
+    ("router.ospf", "missing"): "cả hai router cùng báo, chưa biết sửa ở router nào; chưa đo",
+    ("switch.trunk", "extra"): "gỡ VLAN thừa cần apply --prune, không tự động gỡ",
+    ("switch.access", "extra"): "gỡ VLAN thừa cần apply --prune, không tự động gỡ",
+    ("switch.trunk", "wrong"): "apply chưa phân biệt cờ PVID/untagged trên trunk nên không sửa được",
+    ("host.interface", "missing"): "thiếu cổng vật lý eth1: lỗi hạ tầng, cần dựng lại lab",
+    ("device.reachable", "missing"): "không tới được thiết bị thì apply cũng không chạy được",
+    ("device.reachable", "down"): "không tới được thiết bị thì apply cũng không chạy được, "
+                                  "cần người khởi động lại",
+    ("device.unknown", "extra"): "thiết bị không có trong intent, cần người quyết định",
+    ("perf.flow", "down"): "là triệu chứng, được gắn vào sự cố gốc, không sửa riêng",
+    ("perf.flow", "degraded"): "là triệu chứng, được gắn vào sự cố gốc, không sửa riêng",
+}
 FAILURES = frozenset({"failed", "rolled_back", "refused", "ineffective"})
 STALE_RUNNING_S = 300      # lần sửa "đang chạy" quá 5 phút coi như đã chết, không chặn mãi
 ACTOR = "netauto-remediation"   # ghi vào nhật ký kiểm toán: phân biệt máy sửa với người sửa
@@ -136,7 +167,9 @@ def decide(open_rows, history, now: str, policy: Policy = POLICY,
             return Decision(r["id"], node, code, action, why)
 
         if (code, kind) not in REMEDIABLE:
-            out.append(d("skip", f"không thuộc danh sách tự sửa ({code}/{kind})"))
+            reason = NOT_REMEDIABLE.get((code, kind))
+            out.append(d("skip", f"không thuộc danh sách tự sửa ({code}/{kind})"
+                                 + (f": {reason}" if reason else "")))
         elif breaker:
             out.append(d("skip", "cầu chì đang ngắt, chờ người xem (--reset-breaker)"))
         elif busy:
