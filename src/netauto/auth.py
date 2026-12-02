@@ -248,6 +248,7 @@ def end_session(conn, token) -> None:
 OPERATOR_POSTS = frozenset({
     "/api/plan", "/api/apply", "/api/maintenance/open", "/api/maintenance/close",
     "/api/department", "/api/department/preview", "/api/department/remove", "/api/department/remove/preview",
+    "/api/intent/preview", "/api/intent/load",
 })
 
 

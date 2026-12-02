@@ -24,7 +24,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, auth, configview, db, department, deptexec, maintenance, webauth, webdata
+from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -61,6 +61,13 @@ class DepartmentBody(BaseModel):
 class RemoveBody(BaseModel):
     vlan: int | None = None
     confirm: bool = False
+
+
+class IntentBody(BaseModel):
+    text: str = ""
+    confirm: bool = False
+    prune: bool = False
+    note: str = ""
 
 
 class LoginBody(BaseModel):
@@ -341,6 +348,52 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
                 return f1.read(), f2.read()
         except OSError as exc:
             raise HTTPException(500, f"Không đọc được intent hoặc topology: {exc}") from None
+
+    # ------------------------------------------------------------ Ngày 37: nạp intent
+    @app.get("/api/intent")
+    def intent_current():
+        try:
+            text = Path(intent_path).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise HTTPException(500, f"Không đọc được tệp intent: {exc}") from None
+        return {"path": intent_path, "text": text, "sha": intentload.sha(text),
+                "versions": query(intentload.list_versions)}
+
+    @app.get("/api/intent/versions/{version_id}")
+    def intent_version(version_id: int):
+        got = query(intentload.get_version, version_id)
+        if got is None:
+            raise HTTPException(404, "không có phiên bản này")
+        return got
+
+    @app.post("/api/intent/preview", dependencies=[Depends(guard)])
+    def intent_preview(body: IntentBody, request: Request):
+        acting(request)
+        return intentload.preview(body.text, intent_path=intent_path, lab_path=lab_path,
+                                  run_plan=runner.run_plan_intent)
+
+    @app.post("/api/intent/load", dependencies=[Depends(guard)])
+    def intent_load(body: IntentBody, request: Request):
+        acting(request)
+        if not body.confirm:
+            raise HTTPException(400, "Nạp intent phải gửi confirm=true.")
+        if not apply_gate.acquire(blocking=False):
+            raise HTTPException(409, "Đang có một lần áp dụng khác chạy.")
+        try:
+            try:
+                query(actions.check_apply_allowed, maintenance.now())
+            except actions.Busy as exc:
+                raise HTTPException(409, str(exc)) from None
+            conn = db.connect(db_path)
+            try:
+                webdata.ensure_all(conn)
+                return intentload.load(body.text, conn=conn, db_path=db_path, intent_path=intent_path,
+                                       lab_path=lab_path, prune=body.prune, note=body.note,
+                                       run_apply=runner.run_apply)
+            finally:
+                conn.close()
+        finally:
+            apply_gate.release()
 
     @app.get("/api/departments")
     def departments():

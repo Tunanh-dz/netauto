@@ -61,6 +61,11 @@ def run_plan(node, db_path: str, timeout_s: float = PLAN_TIMEOUT_S):
     return _run(["netauto.plan", *(["--node", node] if node else [])], timeout_s)
 
 
+def run_plan_intent(path: str, timeout_s: float = PLAN_TIMEOUT_S):
+    """Ngày 37: xem trước theo một tệp intent KHÁC (nội dung đang định nạp). Chỉ đọc."""
+    return _run(["netauto.plan", "--intent", path], timeout_s)
+
+
 def run_apply(node, db_path: str, timeout_s: float = APPLY_TIMEOUT_S, prune: bool = False):
     """Áp dụng thật (--yes). Cả cửa sổ bảo trì lẫn nhật ký kiểm toán dùng đúng CSDL của web."""
     args = ["netauto.apply", "--yes", "--db", db_path, "--audit-db", db_path]

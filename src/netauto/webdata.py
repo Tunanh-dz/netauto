@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import yaml
 
 from netauto import intent as intent_mod
-from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, maintenance, probe,
+from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, intentload, maintenance, probe,
                      remediation, runs, service)
 
 DEFAULT_LIMIT = 50
@@ -42,6 +42,7 @@ def ensure_all(conn) -> None:
     injections.ensure_schema(conn)
     probe.ensure_schema(conn)
     conn.executescript(audit.SCHEMA)
+    intentload.ensure_schema(conn)
 
 
 def _health_row(row) -> dict:
@@ -200,7 +201,8 @@ AUDIT_COLS = ("id", "at", "actor", "result", "exit_code", "nodes", "prune", "dur
 
 
 RESULT_TONE = {"THÀNH CÔNG": "ok", "CHƯA HỘI TỤ": "warn", "HOÀN TÁC": "warn", "TỪ CHỐI": "warn", "LỖI": "bad",
-               "ĐĂNG NHẬP": "ok", "ĐĂNG NHẬP SAI": "warn", "ĐĂNG NHẬP BỊ KHÓA": "bad"}
+               "ĐĂNG NHẬP": "ok", "ĐĂNG NHẬP SAI": "warn", "ĐĂNG NHẬP BỊ KHÓA": "bad",
+               "NẠP INTENT": "ok", "NẠP INTENT LỖI": "bad"}
 ACTOR_KIND = {"netauto-remediation": "auto", "netauto-web": "web"}
 # 33F: tab Kiểm toán có hai phần. Đăng nhập là sự kiện về PHIÊN LÀM VIỆC; mọi thứ còn lại (áp dụng, bảo trì,
 # phòng ban, tài khoản...) là thao tác tác động vào hệ thống.

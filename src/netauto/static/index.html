@@ -387,6 +387,11 @@
   .advice { margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); font-size: 14px; }
   .advice p { margin: 0 0 6px; } .advice ol { margin: 6px 0 4px; padding-left: 20px; } .advice li { margin-bottom: 6px; }
   .advice .adec { font-weight: 600; }
+  textarea.intext { width: 100%; min-height: 320px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; resize: vertical;
+                    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
+                    font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+  .inchg { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 14px; }
+  .inchg li { padding: 2px 0; } .inchg .add { color: var(--ok); } .inchg .remove { color: var(--bad); } .inchg .change { color: var(--warn); }
   .cmdline { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
   .cmdline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 6px; background: var(--idle-bg);
                   font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -608,6 +613,7 @@
       <button class="subbtn" role="tab" data-sub="dept" aria-selected="true"><b>Phòng ban</b><span>thêm, xóa VLAN và máy trạm</span></button>
       <button class="subbtn" role="tab" data-sub="plan" aria-selected="false"><b>Kế hoạch và áp dụng</b><span>xem trước, áp dụng cấu hình</span></button>
       <button class="subbtn" role="tab" data-sub="maint" aria-selected="false"><b>Bảo trì</b><span>cửa sổ im cảnh báo</span></button>
+      <button class="subbtn" role="tab" data-sub="intent" aria-selected="false"><b>Nạp intent</b><span>nạp cả tệp, xem khác biệt, phiên bản</span></button>
     </div>
 
     <div class="subpane" data-sub="dept">
@@ -664,6 +670,35 @@
       </div>
       <div id="mt-result" class="muted"></div>
       <div class="muted" style="margin-top:8px">Trong cửa sổ bảo trì, monitor vẫn thu thập nhưng giữ lại các lỗi thuộc phạm vi đó, và bộ tự sửa không can thiệp. Cửa sổ tự hết hạn.</div>
+    </div>
+    </div><!-- /subpane -->
+
+    <div class="subpane" data-sub="intent" hidden>
+    <div class="card">
+      <h2>Nạp intent</h2>
+      <div class="muted" style="margin-bottom:10px">Chọn một tệp intent (.yml) hoặc sửa trực tiếp trong ô bên dưới. Hệ thống kiểm tra hợp lệ, cho xem khác biệt so với intent đang dùng và kế hoạch lệnh trên thiết bị, rồi mới cho nạp. Khi nạp: tự mở bảo trì, lưu phiên bản cũ, áp dụng có kiểm chứng; áp dụng không thành công thì tự trả lại intent cũ.</div>
+      <div class="toolbar">
+        <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
+        <button class="btn" id="btn-in-current" type="button">Lấy intent đang dùng</button>
+      </div>
+      <textarea id="in-text" class="intext" spellcheck="false" aria-label="Nội dung intent (YAML)"
+                placeholder="Chọn tệp, bấm Lấy intent đang dùng, hoặc dán nội dung YAML vào đây"></textarea>
+      <div class="toolbar" style="margin-top:10px">
+        <label>Ghi chú <input type="text" id="in-note" maxlength="200" placeholder="vd. thêm VLAN Marketing" size="28"></label>
+        <label><input type="checkbox" id="in-prune"> Gỡ cả phần thừa (--prune)</label>
+        <button class="btn primary" id="btn-in-preview" type="button">Kiểm tra và xem trước</button>
+      </div>
+      <div id="in-result"></div>
+      <div id="in-confirm" class="confirmbar" hidden>
+        <span id="in-confirm-text"></span>
+        <button class="btn danger" id="btn-in-load" type="button">Xác nhận nạp và áp dụng</button>
+        <button class="btn" id="btn-in-cancel" type="button">Hủy</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Các phiên bản intent đã nạp</h2>
+      <div class="tablewrap"><table id="in-versions"></table></div>
+      <div class="muted" style="margin-top:8px">Muốn quay lại một phiên bản: bấm “Đưa vào ô soạn”, rồi Kiểm tra và xem trước, rồi nạp như bình thường.</div>
     </div>
     </div><!-- /subpane -->
   </div>
@@ -885,7 +920,7 @@ function renderAlert(status) {
   var a = $("alert"), b = $("nav-badge");
   a.hidden = !n; b.hidden = !n;
   if (n) {
-    a.textContent = "⚠ " + n + " sự cố đang mở";
+    a.textContent = "⚠ " + n + " sự cố";
     a.className = "pill alertpill " + tone;
     b.textContent = String(n);
     b.className = "navbadge " + tone;
@@ -1898,6 +1933,114 @@ function initActionNav() {
   choose(buttons.some(function (b) { return b.getAttribute("data-sub") === saved; }) ? saved : "dept");
 }
 
+// ---- Ngày 37: nạp intent (xem trước bắt buộc; sửa nội dung sau khi xem trước thì phải xem trước lại)
+var inPlanned = null;
+var IN_SIGN = {add: "+ ", remove: "− ", change: "~ "};
+function inReset() { inPlanned = null; $("in-confirm").hidden = true; }
+function inBox(title, tone) {
+  var c = el("div", "dpbox dp-" + tone);
+  c.appendChild(el("div", "dptitle", title));
+  $("in-result").appendChild(c);
+  return c;
+}
+function inList(box, items, cls) {
+  var ul = el("ul", cls || "dplist");
+  items.forEach(function (t) { ul.appendChild(typeof t === "string" ? el("li", "", t) : t); });
+  box.appendChild(ul);
+}
+function renderIntentPreview(p) {
+  clear($("in-result"));
+  if (p.errors && p.errors.length) { inList(inBox("Intent không hợp lệ: chưa nạp được", "bad"), p.errors); return; }
+  if (p.unchanged) { inBox("Nội dung giống hệt intent đang dùng: không có gì để nạp.", "info"); return; }
+  if (p.gaps.length) {
+    var g = inBox("Lab chưa có đủ máy hoặc cổng: apply sẽ bị chặn, nên chưa cho nạp", "bad");
+    inList(g, p.gaps);
+    g.appendChild(el("div", "muted", "Thêm máy và dây nối vào lab/topology.clab.yml rồi dựng lại lab, hoặc dùng mục Phòng ban (tự tạo máy trạm)."));
+  }
+  var c = inBox(p.changes.length + " thay đổi so với intent đang dùng", p.gaps.length ? "info" : "ok");
+  inList(c, p.changes.map(function (x) { return el("li", x.kind, (IN_SIGN[x.kind] || "") + x.text); }), "inchg");
+  if (p.removals) c.appendChild(el("div", "muted", "Có mục bị bỏ. Không chọn --prune thì cấu hình cũ vẫn nằm trên thiết bị "
+    + "và hiện thành sự cố 'thừa' (nhãn Cần duyệt); chọn --prune thì gỡ luôn khi nạp."));
+  if (p.plan) {
+    var pl = inBox("Kế hoạch trên thiết bị: " + p.plan.meaning, "info");
+    var pre = el("pre", "out", p.plan.output || "(không có đầu ra)"); pl.appendChild(pre);
+  }
+  if (p.ok) {
+    $("in-confirm-text").textContent = "Sẽ ghi intent mới và áp dụng cho mọi thiết bị" + ($("in-prune").checked ? ", GỠ cả phần thừa" : "")
+      + ". Có kiểm chứng; áp dụng hỏng thì tự trả lại intent cũ.";
+    $("in-confirm").hidden = false;
+  }
+}
+function renderIntentLoad(r) {
+  clear($("in-result"));
+  var b = inBox(r.message, r.ok ? "ok" : "bad");
+  inList(b, (r.steps || []).map(function (s) { return (s.ok ? "✓ " : "✗ ") + s.label; }));
+  if (r.advice) b.appendChild(el("div", "muted", r.advice));
+}
+function refreshIntentVersions() {
+  return getJSON("/api/intent").then(function (d) {
+    var t = $("in-versions"); clear(t);
+    var head = el("tr");
+    ["#", "Lúc", "Người", "Ghi chú", "Mã (sha)", ""].forEach(function (h) { head.appendChild(el("th", "", h)); });
+    t.appendChild(head);
+    if (!d.versions.length) {
+      var tr0 = el("tr"); var td0 = el("td", "muted", "Chưa có phiên bản nào: phiên bản đầu tiên được lưu ở lần nạp đầu.");
+      td0.colSpan = 6; tr0.appendChild(td0); t.appendChild(tr0); return d;
+    }
+    d.versions.forEach(function (v) {
+      var tr = el("tr");
+      tr.appendChild(el("td", "", "#" + v.id));
+      tr.appendChild(el("td", "", stamp(v.saved_at)));
+      tr.appendChild(el("td", "", v.actor));
+      tr.appendChild(el("td", "", (v.note || v.source || "") + (v.sha === d.sha ? " (đang dùng)" : "")));
+      tr.appendChild(el("td", "", v.sha.substr(0, 12)));
+      var td = el("td", ""); var b = el("button", "btn", "Đưa vào ô soạn"); b.type = "button";
+      b.addEventListener("click", function () {
+        getJSON("/api/intent/versions/" + v.id).then(function (x) {
+          $("in-text").value = x.text; inReset(); clear($("in-result"));
+          inBox("Đã đưa phiên bản #" + v.id + " vào ô soạn. Bấm Kiểm tra và xem trước để quay lại bản này.", "info");
+        });
+      });
+      td.appendChild(b); tr.appendChild(td); t.appendChild(tr);
+    });
+    return d;
+  });
+}
+function initIntent() {
+  var buttons = ["btn-in-preview", "btn-in-load", "btn-in-current"];
+  $("in-text").addEventListener("input", inReset);
+  $("in-prune").addEventListener("change", inReset);
+  $("in-file").addEventListener("change", function () {
+    var f = $("in-file").files[0]; if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { $("in-text").value = String(reader.result); inReset(); clear($("in-result")); };
+    reader.onerror = function () { clear($("in-result")); inBox("Không đọc được tệp đã chọn.", "bad"); };
+    reader.readAsText(f);
+  });
+  $("btn-in-current").addEventListener("click", function () {
+    refreshIntentVersions().then(function (d) { $("in-text").value = d.text; inReset(); clear($("in-result")); });
+  });
+  $("btn-in-preview").addEventListener("click", function () {
+    var text = $("in-text").value;
+    inReset(); busy(buttons, true); clear($("in-result")); inBox("Đang kiểm tra và lập kế hoạch...", "info");
+    postJSON("/api/intent/preview", {text: text}).then(function (p) {
+      renderIntentPreview(p); if (p.ok) inPlanned = text;
+    }).catch(function (e) { clear($("in-result")); inBox("Không xem trước được: " + e.message, "bad"); })
+      .then(function () { busy(buttons, false); });
+  });
+  $("btn-in-cancel").addEventListener("click", inReset);
+  $("btn-in-load").addEventListener("click", function () {
+    if (inPlanned === null) return;
+    var text = inPlanned;
+    busy(buttons, true); $("in-confirm").hidden = true; clear($("in-result")); inBox("Đang nạp và áp dụng (có thể mất một phút)...", "info");
+    postJSON("/api/intent/load", {text: text, confirm: true, prune: $("in-prune").checked, note: $("in-note").value})
+      .then(renderIntentLoad)
+      .catch(function (e) { clear($("in-result")); inBox("Không nạp được: " + e.message, "bad"); })
+      .then(function () { inReset(); busy(buttons, false); refreshIntentVersions(); });
+  });
+  refreshIntentVersions().catch(function () { /* chưa có quyền hoặc lỗi mạng: bảng để trống */ });
+}
+
 // ---- 32C: thêm phòng ban
 var dpPlanned = null;
 function dpValues() {
@@ -2543,6 +2686,7 @@ Array.prototype.forEach.call(document.querySelectorAll("#cf-subnav .subbtn"), fu
 });
 initDepartment();
 initDepartmentList();
+initIntent();
 initCharts();
 Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { evChooseView(b.getAttribute("data-view")); });
