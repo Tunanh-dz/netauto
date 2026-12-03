@@ -19,8 +19,9 @@ class TestAuthUi(unittest.TestCase):
 
     def test_users_tab_exists_and_is_admin_only(self):
         self.assertIn('id="tab-users"', self.html)
-        nav = self.html[self.html.index('<nav id="nav">'):self.html.index("</nav>")]
-        self.assertNotIn('data-tab="users"', nav)                  # 33J: lối vào chuyển sang menu người dùng
+        # Ngày 38: lối vào nằm trong nhóm "Quản trị" của thanh bên, nhóm này ẩn cho tới khi biết là quản trị
+        # (vẫn giữ lối tắt trong menu người dùng của 33J)
+        self.assertRegex(self.html, r'(?s)<div class="navgroup" id="nav-admin" hidden>\s*<h3>Quản trị</h3>.*?data-tab="users"')
         self.assertRegex(self.html, r'<a class="menuitem" id="menu-users" href="#users" hidden>')   # ẩn cho tới khi biết là quản trị
         self.assertIn("users: refreshUsers", self.html)
         self.assertIn('"admin"', self.js)

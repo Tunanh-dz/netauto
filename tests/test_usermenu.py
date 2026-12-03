@@ -69,10 +69,11 @@ class TestUserMenu(unittest.TestCase):
             self.assertIn('id="%s"' % element_id, group)
         self.assertRegex(self.html, r"\.hright \{[^}]*margin-left: auto")
 
-    def test_the_navigation_wraps_inside_its_own_box_so_the_menu_never_drops_to_a_second_row(self):
-        rule = re.search(r"\n  nav \{[^}]*\}", self.html).group(0)
-        self.assertIn("min-width: 0", rule)
-        self.assertIn("flex: 1 1", rule)
+    def test_the_top_bar_has_no_navigation_so_the_menu_never_drops_to_a_second_row(self):
+        # Ngày 38: điều hướng chuyển sang thanh bên; thanh trên chỉ còn đường dẫn trang (tự rút gọn) và nhóm bên phải
+        self.assertNotIn("<nav", self.header)
+        rule = re.search(r"\n  \.crumb \{[^}]*\}", self.html).group(0)
+        self.assertIn("text-overflow: ellipsis", rule)
 
     def test_no_raw_html_from_the_network(self):
         self.assertNotIn("innerHTML", self.html)

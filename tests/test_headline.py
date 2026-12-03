@@ -184,9 +184,9 @@ class TestOverviewPage(unittest.TestCase):
         body = self.fn("renderRecent")
         self.assertIn("#incidents/history", body)
 
-    def test_accounts_moved_from_the_tab_bar_into_the_user_menu_for_admins(self):
-        nav = self.html[self.html.index('<nav id="nav">'):self.html.index("</nav>")]
-        self.assertNotIn('data-tab="users"', nav)
+    def test_accounts_entry_is_for_admins_only(self):
+        # Ngày 38: nhóm "Quản trị" trên thanh bên chỉ hiện với quản trị; lối tắt trong menu người dùng vẫn còn
+        self.assertIn('$("nav-admin").hidden = ME.role !== "admin"', self.fn("applyRole"))
         self.assertRegex(self.html, r'<a class="menuitem" id="menu-users" href="#users" hidden>')
         self.assertIn('$("menu-users").hidden = ME.role !== "admin"', self.fn("applyRole"))
         self.assertIn("users: refreshUsers", self.html)               # trang vẫn còn, chỉ đổi lối vào
