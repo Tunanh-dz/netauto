@@ -1,0 +1,477 @@
+diff --git a/src/netauto/risk.py b/src/netauto/risk.py
+new file mode 100644
+index 0000000..7175f7f
+--- /dev/null
++++ b/src/netauto/risk.py
+@@ -0,0 +1,112 @@
++"""Ngày 40: mức rủi ro và phạm vi ảnh hưởng của từng mục trong kế hoạch (hàm thuần, chỉ đọc intent).
++
++Dùng để: hiện cột "Rủi ro" trên trang Đồng bộ thiết bị, và để máy chủ đòi gõ tên thiết bị trước khi gỡ
++phần thừa có rủi ro cao. Phạm vi ảnh hưởng = các luồng đo (probes trong intent) đi qua phần bị thay đổi.
++
++  high (Cao)        cổng uplink của router, OSPF, chuyển tiếp gói: có thể cắt liên lạc giữa hai nửa mạng
++  mid  (Trung bình) gateway của một VLAN, IP/giao diện con thừa trên router, bridge của switch
++  low  (Thấp)       VLAN trên cổng switch, máy trạm, gỡ VLAN không có trong intent
++"""
++import re
++
++LABELS = {"low": "Thấp", "mid": "Trung bình", "high": "Cao"}
++ORDER = {"low": 0, "mid": 1, "high": 2}
++
++
++def confirm_word(node) -> str:
++    """Chữ người dùng phải gõ khi rủi ro cao: tên thiết bị, hoặc 'toàn mạng'."""
++    return node if node else "toàn mạng"
++
++
++def _flow(p) -> str:
++    return f"{p['src']} → {p['dst']}"
++
++
++def _vlan_of_host(intent, host):
++    return (intent.get("hosts") or {}).get(host, {}).get("vlan")
++
++
++def _router_of_vlan(intent, vid):
++    return (intent.get("vlans") or {}).get(vid, {}).get("router")
++
++
++def _flows(intent, keep) -> list[str]:
++    return [_flow(p) for p in intent.get("probes") or [] if keep(p)]
++
++
++def _flows_in_vlans(intent, vids) -> list[str]:
++    vids = set(vids)
++    return _flows(intent, lambda p: _vlan_of_host(intent, p["src"]) in vids or _vlan_of_host(intent, p["dst"]) in vids)
++
++
++def _flows_between_routers(intent) -> list[str]:
++    def crosses(p):
++        a = _router_of_vlan(intent, _vlan_of_host(intent, p["src"]))
++        b = _router_of_vlan(intent, _vlan_of_host(intent, p["dst"]))
++        return a is not None and b is not None and a != b
++    return _flows(intent, crosses)
++
++
++def _vid(target: str):
++    """'eth1 vid 50' -> 50; 'eth1.10' hoặc 'eth1.10 192.168.10.7/24' -> 10; còn lại None."""
++    m = re.search(r"\bvid (\d+)", target or "") or re.match(r"[\w-]+\.(\d+)\b", target or "")
++    return int(m.group(1)) if m else None
++
++
++def _result(level, why, flows) -> dict:
++    return {"level": level, "label": LABELS[level], "why": why, "flows": list(dict.fromkeys(flows))}
++
++
++def assess(item: dict, intent: dict) -> dict:
++    node, kind, target, action = item["node"], item["kind"], item.get("target") or "", item["action"]
++    routers = intent.get("routers") or {}
++    switches = intent.get("switches") or {}
++    vlans = intent.get("vlans") or {}
++    vid = _vid(target)
++    if kind in ("ospf", "ospf-extra"):
++        return _result("high", "Thay đổi OSPF: liên lạc giữa hai router có thể gián đoạn", _flows_between_routers(intent))
++    if node in routers:
++        if kind == "sysctl":
++            mine = [v for v, spec in vlans.items() if spec.get("router") == node]
++            return _result("high", "Router chuyển tiếp gói: mọi luồng đi qua router này phụ thuộc vào nó",
++                           _flows_in_vlans(intent, mine))
++        uplink = routers[node].get("uplink", {}).get("port")
++        if uplink and target.split()[0] == uplink:
++            return _result("high", f"Cổng uplink {uplink}: liên kết giữa hai router, sai thì hai nửa mạng mất liên lạc",
++                           _flows_between_routers(intent))
++        if kind in ("addr-extra", "subif-extra"):
++            return _result("mid", "Gỡ địa chỉ hoặc giao diện con thừa trên router: nếu đang có máy dùng thì sẽ mất kết nối",
++                           _flows_in_vlans(intent, [vid]) if vid else [])
++        if vid is not None:
++            return _result("mid", f"Cổng ra (gateway) của VLAN {vid}: máy trong VLAN có thể mất liên lạc vài giây",
++                           _flows_in_vlans(intent, [vid]))
++        return _result("mid", "Thay đổi trên router", [])
++    if node in switches:
++        if kind in ("bridge", "bridge-up"):
++            spec = switches[node]
++            vids = list(spec.get("trunk", {}).get("vlans", [])) + list(spec.get("access", {}).values())
++            return _result("mid", "Bridge của switch: mọi máy nối vào switch này bị ảnh hưởng", _flows_in_vlans(intent, vids))
++        if action == "remove" and vid is not None and vid not in vlans:
++            return _result("low", f"VLAN {vid} không có trong intent: không luồng đo nào dùng nó", [])
++        if vid is not None:
++            return _result("low", f"VLAN {vid} trên cổng switch", _flows_in_vlans(intent, [vid]))
++        return _result("low", "Cổng của switch", [])
++    if node in (intent.get("hosts") or {}):
++        return _result("low", "Chỉ ảnh hưởng máy trạm này", _flows(intent, lambda p: node in (p["src"], p["dst"])))
++    return _result("low", "Không thuộc thiết bị nào trong intent", [])
++
++
++def assess_plan(plan: dict, intent: dict, node=None) -> dict:
++    """Rủi ro cho cả kế hoạch: từng mục (None với mục đã đúng), mức cao nhất theo thiết bị và toàn bộ."""
++    per_item, per_node, flows, worst = [], {}, [], "low"
++    for it in plan.get("items") or []:
++        if it["action"] not in ("add", "remove"):
++            per_item.append(None)
++            continue
++        r = assess(it, intent)
++        per_item.append(r)
++        per_node[it["node"]] = max(r["level"], per_node.get(it["node"], "low"), key=ORDER.get)
++        worst = max(worst, r["level"], key=ORDER.get)
++        flows.extend(r["flows"])
++    return {"items": per_item, "nodes": per_node, "level": worst, "label": LABELS[worst],
++            "flows": list(dict.fromkeys(flows)), "confirm_word": confirm_word(node)}
+diff --git a/src/netauto/static/index.html b/src/netauto/static/index.html
+index d3ce9a3..3b7399c 100644
+--- a/src/netauto/static/index.html
++++ b/src/netauto/static/index.html
+@@ -501,6 +501,22 @@
+   .applybar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line);
+               border-radius: 8px; background: var(--card); }
+   .applybar .btn { margin-left: auto; }
++  .risk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
++  .risk i { display: inline-flex; gap: 2px; } .risk i s { display: inline-block; width: 5px; height: 12px; border-radius: 1px; background: var(--line); }
++  .risk.low i s:nth-child(1) { background: #2fb35a; } .risk.mid i s:nth-child(-n+2) { background: var(--st-warning); }
++  .risk.high i s { background: var(--st-critical); } .risk.high { color: var(--bad); }
++  .applydevs { display: inline-flex; flex-wrap: wrap; gap: 6px; } .applydevs:empty { display: none; }
++  .scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(9, 20, 36, .5); }
++  .scrim[hidden] { display: none; }
++  .dialog { width: min(580px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 20px 22px 0; border-radius: 12px;
++            background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(9, 20, 36, .35); }
++  .dialog h2 { margin: 0 0 10px; font-size: 18px; }
++  .dialog ul { margin: 6px 0 12px; padding-left: 20px; } .dialog li { margin: 3px 0; }
++  .riskline { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 6px 0 12px; border-radius: 8px; background: var(--idle-bg); font-size: 14px; }
++  .riskline.high { background: var(--bad-bg); color: var(--bad); } .riskline.mid { background: var(--warn-bg); color: var(--warn); }
++  .risktyped { margin: 12px 0 4px; font-size: 14px; } .risktyped input { display: block; width: 100%; margin-top: 6px; box-sizing: border-box; }
++  .dialog-foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; margin: 16px -22px 0; padding: 14px 22px;
++                 border-top: 1px solid var(--line-soft); background: var(--card); border-radius: 0 0 12px 12px; }
+   details.rawout { margin-top: 14px; } details.rawout summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+   details.rawout pre.out { max-height: 360px; overflow: auto; }
+   @media (max-width: 1100px) { .fleet, .hubrow, .chgcols { grid-template-columns: 1fr; } .fleet-sum { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+@@ -829,13 +845,9 @@
+       <div id="act-plan"></div>
+       <div id="act-applybar" class="applybar" hidden>
+         <span id="act-applytext"></span>
++        <span id="act-applydevs" class="applydevs"></span>
+         <button class="btn danger" id="btn-apply">Áp dụng...</button>
+       </div>
+-      <div id="apply-confirm" class="confirmbar" hidden>
+-        <span id="apply-confirm-text"></span>
+-        <button class="btn danger" id="btn-apply-yes">Xác nhận áp dụng</button>
+-        <button class="btn" id="btn-apply-no">Hủy</button>
+-      </div>
+       <div id="act-meaning" class="muted"></div>
+       <details class="rawout"><summary>Xem đầu ra gốc</summary>
+         <pre class="out" id="act-out">Chưa có.</pre></details>
+@@ -858,6 +870,21 @@
+   </div>
+ </main>
+ </div><!-- /frame -->
++<!-- Ngày 40: hộp xác nhận theo mức rủi ro (rủi ro cao phải gõ tên thiết bị; máy chủ kiểm tra lại khi gỡ) -->
++<div id="risk-scrim" class="scrim" hidden>
++  <div id="risk-dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="risk-title" aria-describedby="risk-body">
++    <h2 id="risk-title"></h2>
++    <div id="risk-body"></div>
++    <div id="risk-typed" class="risktyped" hidden>
++      <label for="risk-confirm-input">Gõ <b id="risk-word"></b> để xác nhận</label>
++      <input type="text" id="risk-confirm-input" autocomplete="off" spellcheck="false">
++    </div>
++    <div class="dialog-foot">
++      <button class="btn" id="btn-apply-no" type="button">Hủy</button>
++      <button class="btn danger" id="btn-apply-yes" type="button">Áp dụng</button>
++    </div>
++  </div>
++</div>
+ </div><!-- /shell -->
+ 
+ <script>
+@@ -1281,6 +1308,12 @@ function renderAdvice(box, a) {
+   else if (a.incident.root_id) dec = "Bộ tự sửa không xét riêng triệu chứng; nó xử lý sự cố gốc #" + a.incident.root_id + ".";
+   if (a.paused && a.incident.open) dec = "Bộ tự sửa lúc này: không chạy, vì " + a.paused + ".";
+   if (dec) box.appendChild(el("p", "adec", dec));
++  if (a.label === "approve" && a.incident.open && ME.role !== "viewer") {     // Ngày 40: duyệt ngay trên web
++    var go = el("button", "btn primary", "Duyệt và gỡ trên web"); go.type = "button";
++    go.addEventListener("click", function () { location.hash = "#actions"; goPlan(a.incident.node); });
++    var wrap = el("p"); wrap.appendChild(go); wrap.appendChild(document.createTextNode(" hoặc làm bằng dòng lệnh như các bước dưới đây."));
++    box.appendChild(wrap);
++  }
+   if (a.why && !(a.decision && a.decision.action === "skip")) box.appendChild(el("p", "", "Vì sao không tự sửa: " + a.why + "."));
+   var ol = el("ol");
+   a.steps.forEach(function (s) {
+@@ -1294,8 +1327,8 @@ function renderAdvice(box, a) {
+     ol.appendChild(li);
+   });
+   box.appendChild(ol);
+-  box.appendChild(el("div", "muted", "Trang này chỉ gợi ý, không tự chạy lệnh. Chạy lệnh trong thư mục dự án (cd ~/netauto); "
+-    + "lệnh không có --yes chỉ xem trước."));
++  box.appendChild(el("div", "muted", "Khung này chỉ gợi ý, không tự chạy gì: mọi thay đổi trên web đều qua xem trước và xác nhận. "
++    + "Lệnh chạy trong thư mục dự án (cd ~/netauto); lệnh không có --yes chỉ xem trước."));
+ }
+ function renderDiagnosis(dg) {
+   var box = $("ev-diag"); clear(box);
+@@ -1847,7 +1880,7 @@ var KIND_TEXT = {"addr": "địa chỉ IP", "bridge": "tạo bridge br0", "bridg
+                  "vlan-extra": "VLAN thừa", "ospf-extra": "cấu hình OSPF thừa"};
+ var ACT_TEXT = {add: "THÊM", remove: "THỪA", blocked: "CHẶN", unknown: "CHƯA RÕ"};
+ var ROLE_TEXT = {router: "Router", "switch": "Switch", host: "Máy trạm"};
+-var planState = {plan: null, node: null, at: null};
++var planState = {plan: null, risk: null, node: null, at: null, prune: false};
+ var ACT_BUTTONS = ["btn-plan", "btn-apply", "btn-apply-yes"];
+ function busy(buttons, on) { buttons.forEach(function (id) { $(id).disabled = on; }); }
+ function verdictBox(title, tone, counts, note) {
+@@ -1860,13 +1893,19 @@ function verdictBox(title, tone, counts, note) {
+   v.appendChild(box);
+ }
+ function planReset() {
+-  planState = {plan: null, node: null, at: null};
++  planState = {plan: null, risk: null, node: null, at: null, prune: false};
+   clear($("act-verdict")); clear($("act-plan"));
+-  $("act-applybar").hidden = true; $("apply-confirm").hidden = true;
++  $("act-applybar").hidden = true;
+   $("act-stamp").textContent = "Chưa xem trước. Xem trước chỉ đọc thiết bị, không thay đổi gì.";
+ }
+ function scopeText(node) { return node ? "thiết bị " + node : "toàn mạng"; }
+-function itemRow(it) {
++function riskBadge(rk) {
++  var b = el("span", "risk " + rk.level), bars = el("i");
++  for (var i = 0; i < 3; i++) bars.appendChild(el("s"));
++  b.appendChild(bars); b.appendChild(document.createTextNode(rk.label));
++  return b;
++}
++function itemRow(it, rk) {
+   var tr = el("tr", "pitem");
+   var a = el("td"); a.appendChild(el("span", "act " + it.action, ACT_TEXT[it.action] || it.action));
+   tr.appendChild(a);
+@@ -1874,10 +1913,15 @@ function itemRow(it) {
+   what.appendChild(el("div", "", (KIND_TEXT[it.kind] || it.kind) + (it.target && it.kind !== "device" ? ": " + it.target : "")));
+   if (it.command && it.kind !== "ospf") { var c = el("div"); c.style.marginTop = "4px"; c.appendChild(el("code", "", it.command)); what.appendChild(c); }
+   var why = it.reason;
+-  if (it.action === "remove") why = (why ? why + ". " : "") + "Chỉ gỡ khi được duyệt. Tạm thời: python3 -m netauto.apply --node " + it.node + " --prune";
++  if (it.action === "remove") why = (why ? why + ". " : "") + (planState.node ? "Được gỡ khi bạn bấm Duyệt và áp dụng."
++                                                                    : "Chọn thiết bị này để duyệt gỡ.");
+   if (it.action === "unknown") why = (why ? why + ". " : "") + "Sẽ được gửi lại khi áp dụng.";
+   if (why) what.appendChild(el("div", "why", why));
++  if (rk) what.appendChild(el("div", "why", rk.flows.length ? "Ảnh hưởng: " + rk.flows.join(", ") : "Không luồng đo nào đi qua phần này."));
+   tr.appendChild(what);
++  var r = el("td");
++  if (rk) { r.appendChild(riskBadge(rk)); r.title = rk.why; }
++  tr.appendChild(r);
+   return tr;
+ }
+ function renderPlan(r) {
+@@ -1906,34 +1950,51 @@ function renderPlan(r) {
+   var note = s.blocked ? "Áp dụng sẽ bị từ chối khi còn mục bị chặn (thiếu cổng hoặc thiết bị không truy cập được). Xem Cách khắc phục ở tab Sự cố."
+            : (!s.add && s.remove ? "Không có gì để thêm. Phần thừa cần người duyệt gỡ." : "");
+   verdictBox(title, tone, counts, note);
+-  var byNode = {};
++  var byNode = {}, riskOf = (r.risk && r.risk.items) || [];
+   p.items.forEach(function (it) { (byNode[it.node] = byNode[it.node] || []).push(it); });
+   var busyDevs = p.devices.filter(function (d) { return d.add + d.remove + d.blocked + d.unknown > 0; });
+   var okDevs = p.devices.filter(function (d) { return d.add + d.remove + d.blocked + d.unknown === 0; });
+   var box = $("act-plan"); clear(box);
+   if (busyDevs.length || (okDevs.length && p.devices.length > 1)) {
+     var table = el("table", "ptable");
+-    var head = el("tr"); ["Thiết bị / mục", "Việc sẽ làm"].forEach(function (h) { head.appendChild(el("th", "", h)); });
++    var head = el("tr"); ["Thiết bị / mục", "Việc sẽ làm", "Rủi ro"].forEach(function (h) { head.appendChild(el("th", "", h)); });
+     table.appendChild(head);
+     busyDevs.forEach(function (d) {
+       var tr = el("tr", "pdev"), td = el("td");
+       td.appendChild(el("div", "name", d.node));
+-      td.appendChild(el("div", "role", (ROLE_TEXT[hubRole(d.node)] || "") + (d.ok ? " · " + d.ok + " mục đã đúng" : "")));
+-      tr.appendChild(td); tr.appendChild(el("td")); table.appendChild(tr);
+-      byNode[d.node].filter(function (it) { return it.action !== "ok"; }).forEach(function (it) { table.appendChild(itemRow(it)); });
++      td.appendChild(el("div", "role", [ROLE_TEXT[hubRole(d.node)], d.ok ? d.ok + " mục đã đúng" : ""].filter(Boolean).join(" · ")));
++      tr.appendChild(td); tr.appendChild(el("td")); tr.appendChild(el("td")); table.appendChild(tr);
++      byNode[d.node].filter(function (it) { return it.action !== "ok"; }).forEach(function (it) { table.appendChild(itemRow(it, riskOf[p.items.indexOf(it)])); });
+     });
+     if (okDevs.length && p.devices.length > 1) {
+       var tr2 = el("tr", "pdev"), td2 = el("td");
+       td2.appendChild(el("div", "name", okDevs.length + " thiết bị khác khớp intent"));
+       td2.appendChild(el("div", "role", okDevs.map(function (d) { return d.node; }).join(", ")));
+-      tr2.appendChild(td2); tr2.appendChild(el("td", "", "Không có việc gì")); table.appendChild(tr2);
++      tr2.appendChild(td2); tr2.appendChild(el("td", "", "Không có việc gì")); tr2.appendChild(el("td")); table.appendChild(tr2);
+     }
+     box.appendChild(table);
+   }
+-  var canApply = p.summary.add > 0 && p.summary.blocked === 0;      // chỉ mời áp dụng khi có việc thêm và không bị chặn
+-  $("act-applybar").hidden = !canApply;
+-  if (canApply) $("act-applytext").textContent = "Sẽ áp dụng " + s.add + " mục cần thêm lên " + scopeText(planState.node)
+-    + ". Có kiểm chứng sau khi áp dụng và tự hoàn tác nếu hỏng." + (s.remove ? " Phần thừa không bị gỡ." : "");
++  // Ngày 40: thêm thì áp dụng được cho cả mạng; GỠ phần thừa phải duyệt theo từng thiết bị.
++  var devs = $("act-applydevs"); clear(devs);
++  var node = planState.node, canAdd = p.summary.add > 0, canRemove = s.remove > 0 && !!node;
++  planState.prune = canRemove;
++  $("act-applybar").hidden = s.blocked > 0 || !(canAdd || s.remove > 0);
++  $("btn-apply").hidden = !(canAdd || canRemove);
++  $("btn-apply").textContent = canRemove ? "Duyệt và áp dụng" : "Áp dụng...";
++  var parts = [];
++  if (canAdd) parts.push("thêm " + s.add + " mục");
++  if (canRemove) parts.push("gỡ " + s.remove + " mục thừa");
++  var rk = r.risk ? " · Rủi ro: " + r.risk.label : "";
++  if (parts.length) $("act-applytext").textContent = "Sẽ " + parts.join(" và ") + " trên " + scopeText(node) + rk + ".";
++  if (!node && s.remove > 0) {
++    $("act-applytext").textContent = (parts.length ? "Sẽ " + parts.join(" và ") + " trên toàn mạng" + rk + ". " : "")
++      + "Phần thừa phải duyệt theo từng thiết bị:";
++    p.devices.filter(function (d) { return d.remove > 0; }).forEach(function (d) {
++      var b = el("button", "btn", "Duyệt " + d.node); b.type = "button";
++      b.addEventListener("click", function () { goPlan(d.node); });
++      devs.appendChild(b);
++    });
++  }
+   if (!planState.node) { hub.planDevices = p.devices; hub.planAt = planState.at; renderFleet(); }
+ }
+ function runPlan() {
+@@ -1941,7 +2002,7 @@ function runPlan() {
+   planReset(); busy(ACT_BUTTONS, true);
+   verdictBox("Đang đọc " + scopeText(node) + " và lập kế hoạch...", "info");
+   return postJSON("/api/plan", {node: node, structured: true}).then(function (r) {
+-    planState = {plan: r.plan, node: node, at: new Date()};
++    planState = {plan: r.plan, risk: r.risk, node: node, at: new Date(), prune: false};
+     $("act-stamp").textContent = "Xem trước lúc " + stampMs(planState.at.getTime()) + " · đọc trực tiếp từ thiết bị";
+     renderPlan(r);
+   }).catch(function (e) { verdictBox("Không xem trước được", "bad", null, e.message); })
+@@ -1954,30 +2015,69 @@ function goPlan(node) {
+   $("act-subnav").scrollIntoView({block: "start", behavior: "smooth"});
+ }
+ 
++// ---- Ngày 40: hộp xác nhận theo rủi ro. Thấp/Trung bình: một lần xác nhận. Cao: gõ đúng tên thiết bị
++// (khi gỡ phần thừa, máy chủ tự tính lại rủi ro và kiểm tra chữ đã gõ; trang không thể bỏ qua).
++var riskState = {word: "", back: null};
++function openRiskDialog() {
++  if (!planState.plan) return;
++  var p = planState.plan, rk = planState.risk || {level: "low", label: "Thấp", flows: [], items: [], confirm_word: ""};
++  var high = rk.level === "high", scope = planState.node || "toàn mạng";
++  riskState.back = document.activeElement;
++  $("risk-title").textContent = (high ? "Xác nhận thay đổi rủi ro cao trên " : "Xác nhận thay đổi trên ") + scope;
++  var body = $("risk-body"); clear(body);
++  var line = el("div", "riskline " + rk.level); line.appendChild(riskBadge(rk));
++  var whys = [];
++  (rk.items || []).forEach(function (x) { if (x && x.level === rk.level && whys.indexOf(x.why) < 0) whys.push(x.why); });
++  line.appendChild(el("span", "", whys.join(". ") || "Thay đổi nhỏ, không chạm vào liên kết giữa các router."));
++  body.appendChild(line);
++  var todo = p.items.filter(function (it) { return it.action === "add" || (it.action === "remove" && planState.prune); });
++  body.appendChild(el("div", "", "Sẽ thực hiện " + todo.length + " mục:"));
++  var ul = el("ul");
++  todo.forEach(function (it) {
++    var li = el("li"); li.appendChild(el("span", "act " + it.action, it.action === "remove" ? "GỠ" : "THÊM"));
++    li.appendChild(document.createTextNode(" " + (KIND_TEXT[it.kind] || it.kind) + (it.target ? ": " + it.target : "") + " (" + it.node + ")"));
++    ul.appendChild(li);
++  });
++  body.appendChild(ul);
++  body.appendChild(el("div", "", rk.flows.length ? "Luồng đo bị ảnh hưởng: " + rk.flows.join(", ") + "." : "Không luồng đo nào đi qua phần bị thay đổi."));
++  body.appendChild(el("div", "muted", "Hệ thống kiểm chứng sau khi áp dụng; nếu luồng đo hỏng, nó hoàn tác những bước hoàn tác được. Mọi thao tác được ghi vào Kiểm toán kèm tên người duyệt."));
++  riskState.word = high ? rk.confirm_word : "";
++  $("risk-typed").hidden = !high; $("risk-word").textContent = riskState.word; $("risk-confirm-input").value = "";
++  $("btn-apply-yes").disabled = high;
++  $("btn-apply-yes").textContent = (planState.prune ? "Duyệt và áp dụng lên " : "Áp dụng lên ") + scope;
++  $("risk-scrim").hidden = false;
++  (high ? $("risk-confirm-input") : $("btn-apply-no")).focus();
++}
++function closeRiskDialog() {
++  $("risk-scrim").hidden = true;
++  if (riskState.back && riskState.back.focus) riskState.back.focus();
++}
++function confirmApply() {
++  var node = planState.node, prune = planState.prune, typed = $("risk-confirm-input").value;
++  closeRiskDialog(); $("act-applybar").hidden = true;
++  busy(ACT_BUTTONS, true); verdictBox((prune ? "Đang duyệt và áp dụng lên " : "Đang áp dụng lên ") + scopeText(node) + ", có thể mất vài chục giây...", "info");
++  postJSON("/api/apply", {node: node, confirm: true, prune: prune, confirm_text: typed}).then(function (r) {
++    $("act-out").textContent = r.output || "(không có đầu ra)";
++    verdictBox(r.exit_code === 0 ? "Đã áp dụng xong" : "Áp dụng chưa thành công", r.exit_code === 0 ? "ok" : "bad", null,
++               "Mã thoát " + r.exit_code + ": " + r.meaning + " Đang xem trước lại để kiểm tra...");
++    busy(ACT_BUTTONS, false);
++    setTimeout(runPlan, 1200); refresh();
++  }).catch(function (e) { verdictBox("Không áp dụng được", "bad", null, e.message); busy(ACT_BUTTONS, false); });
++}
++
+ function initActions() {
+   fillNodes($("act-node"), "Toàn mạng (tất cả thiết bị)");
+   fillNodes($("mt-node"), "Tất cả thiết bị");
+   $("act-node").addEventListener("change", planReset);
+   $("btn-plan").addEventListener("click", runPlan);
+-  $("btn-apply").addEventListener("click", function () {
+-    if (!planState.plan) return;
+-    $("apply-confirm-text").textContent = "Áp dụng " + planState.plan.summary.add + " mục lên " + scopeText(planState.node) +
+-      "? Thao tác này thay đổi thiết bị thật.";
+-    $("apply-confirm").hidden = false;
+-  });
+-  $("btn-apply-no").addEventListener("click", function () { $("apply-confirm").hidden = true; });
+-  $("btn-apply-yes").addEventListener("click", function () {
+-    var node = planState.node;
+-    $("apply-confirm").hidden = true; $("act-applybar").hidden = true;
+-    busy(ACT_BUTTONS, true); verdictBox("Đang áp dụng lên " + scopeText(node) + ", có thể mất vài chục giây...", "info");
+-    postJSON("/api/apply", {node: node, confirm: true}).then(function (r) {
+-      $("act-out").textContent = r.output || "(không có đầu ra)";
+-      verdictBox(r.exit_code === 0 ? "Đã áp dụng xong" : "Áp dụng chưa thành công", r.exit_code === 0 ? "ok" : "bad", null,
+-                 "Mã thoát " + r.exit_code + ": " + r.meaning + " Đang xem trước lại để kiểm tra...");
+-      busy(ACT_BUTTONS, false);
+-      setTimeout(runPlan, 1200); refresh();
+-    }).catch(function (e) { verdictBox("Không áp dụng được", "bad", null, e.message); busy(ACT_BUTTONS, false); });
+-  });
++  $("btn-apply").addEventListener("click", openRiskDialog);
++  $("btn-apply-no").addEventListener("click", closeRiskDialog);
++  $("btn-apply-yes").addEventListener("click", confirmApply);
++  $("risk-confirm-input").addEventListener("input", function () {
++    $("btn-apply-yes").disabled = $("risk-confirm-input").value.trim() !== riskState.word;
++  });
++  $("risk-scrim").addEventListener("click", function (ev) { if (ev.target === $("risk-scrim")) closeRiskDialog(); });
++  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !$("risk-scrim").hidden) closeRiskDialog(); });
+   $("btn-mt-open").addEventListener("click", function () {
+     postJSON("/api/maintenance/open", {nodes: $("mt-node").value || "*", reason: $("mt-reason").value,
+                                        ttl_s: parseInt($("mt-ttl").value, 10) || 0})
+diff --git a/src/netauto/web.py b/src/netauto/web.py
+index 1a50cd6..ee198c4 100644
+--- a/src/netauto/web.py
++++ b/src/netauto/web.py
+@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
+ from fastapi.responses import HTMLResponse
+ from pydantic import BaseModel
+ 
+-from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, webauth, webdata
++from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, risk, webauth, webdata
+ from netauto import intent as intent_mod
+ from netauto.intent import INTENT_PATH
+ 
+@@ -45,6 +45,8 @@ class PlanBody(BaseModel):
+ class ApplyBody(BaseModel):
+     node: str | None = None
+     confirm: bool = False
++    prune: bool = False               # Ngày 40: duyệt gỡ phần thừa (chỉ cho một thiết bị)
++    confirm_text: str = ""            # Ngày 40: rủi ro cao thì phải là đúng tên thiết bị
+ 
+ 
+ class OpenBody(BaseModel):
+@@ -274,8 +276,26 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
+         result = shown("plan", code, text)
+         if body.structured:
+             result["plan"] = parse_plan_json(text)
++            result["risk"] = (risk.assess_plan(result["plan"], intent_mod.load_intent(intent_path), node)
++                              if result["plan"] else None)
+         return result
+ 
++    def check_prune(node, typed: str) -> None:
++        """Ngày 40: gỡ phần thừa chỉ cho một thiết bị; máy chủ tự lập kế hoạch và tính rủi ro, rủi ro cao thì
++        phải gõ đúng tên thiết bị. Không tin vào mức rủi ro mà trang gửi lên."""
++        if not node:
++            raise HTTPException(400, "Gỡ phần thừa phải chọn một thiết bị cụ thể.")
++        try:
++            _, text = runner.run_plan_json(node)
++        except subprocess.TimeoutExpired:
++            raise HTTPException(504, "Lập kế hoạch để đánh giá rủi ro quá lâu nên đã dừng; chưa gỡ gì.") from None
++        plan = parse_plan_json(text)
++        if plan is None:
++            raise HTTPException(502, "Không lập được kế hoạch để đánh giá rủi ro; chưa gỡ gì.")
++        assessed = risk.assess_plan(plan, intent_mod.load_intent(intent_path), node)
++        if assessed["level"] == "high" and (typed or "").strip() != assessed["confirm_word"]:
++            raise HTTPException(400, f"Thay đổi rủi ro cao: gõ đúng tên thiết bị ({assessed['confirm_word']}) để xác nhận.")
++
+     @app.post("/api/apply", dependencies=[Depends(guard)])
+     def apply(body: ApplyBody, request: Request):
+         acting(request)
+@@ -289,8 +309,11 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
+                 query(actions.check_apply_allowed, maintenance.now())
+             except actions.Busy as exc:
+                 raise HTTPException(409, str(exc)) from None
++            if body.prune:
++                check_prune(node, body.confirm_text)
+             try:
+-                code, text = runner.run_apply(node, db_path)
++                code, text = (runner.run_apply(node, db_path, prune=True) if body.prune
++                              else runner.run_apply(node, db_path))
+             except subprocess.TimeoutExpired:
+                 raise HTTPException(504, "apply chạy quá lâu nên đã bị dừng (có thể còn dở dang). "
+                                          "Xem tab Kiểm toán.") from None

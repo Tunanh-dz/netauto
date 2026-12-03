@@ -1,0 +1,328 @@
+diff --git a/tests/test_approvepage.py b/tests/test_approvepage.py
+new file mode 100644
+index 0000000..85d82e5
+--- /dev/null
++++ b/tests/test_approvepage.py
+@@ -0,0 +1,73 @@
++"""Ngày 40: trên trang - cột rủi ro, phạm vi ảnh hưởng, hộp xác nhận theo mức rủi ro, nút Duyệt và gỡ."""
++import re
++import unittest
++from pathlib import Path
++
++PAGE = Path(__file__).resolve().parent.parent / "src" / "netauto" / "static" / "index.html"
++
++
++class Base(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.html = PAGE.read_text(encoding="utf-8")
++
++    def fn(self, name):
++        m = re.search(r"function " + name + r"\(.*?\n\}", self.html, re.S)
++        self.assertIsNotNone(m, name)
++        return m.group(0)
++
++
++class TestRiskInTable(Base):
++    def test_table_has_a_risk_column_with_words(self):
++        body = self.fn("renderPlan")
++        self.assertIn('"Rủi ro"', body)
++        self.assertIn("riskBadge(", self.fn("itemRow"))
++        self.assertIn("label", self.fn("riskBadge"))       # chữ Thấp/Trung bình/Cao, không chỉ màu
++
++    def test_each_item_names_the_flows_it_touches(self):
++        body = self.fn("itemRow")
++        self.assertIn("Ảnh hưởng", body)
++        self.assertIn("Không luồng đo nào", body)
++
++
++class TestApproveFlow(Base):
++    def test_removal_is_approved_per_device(self):
++        body = self.fn("renderPlan")
++        self.assertIn("Duyệt và áp dụng", body)
++        self.assertIn("goPlan(", body)                     # cả mạng: dẫn sang từng thiết bị để duyệt
++
++    def test_dialog_is_a_real_modal(self):
++        start = self.html.index('id="risk-dialog"')
++        tag = self.html[self.html.rindex("<", 0, start):self.html.index(">", start)]
++        self.assertIn('role="dialog"', tag)
++        self.assertIn('aria-modal="true"', tag)
++        self.assertIn("aria-labelledby=", tag)
++
++    def test_high_risk_needs_the_device_name_typed(self):
++        self.assertIn('id="risk-confirm-input"', self.html)
++        body = self.fn("openRiskDialog")
++        self.assertIn('"high"', body)
++        self.assertIn("confirm_word", body)
++
++    def test_confirmation_is_sent_to_the_server_not_only_checked_here(self):
++        body = self.fn("confirmApply")
++        self.assertIn("confirm_text", body)
++        self.assertIn("prune", body)
++        self.assertIn("confirm: true", body)
++
++    def test_escape_closes_the_dialog_and_focus_goes_back(self):
++        body = self.fn("closeRiskDialog")
++        self.assertIn(".focus()", body)
++        self.assertIn('"Escape"', self.html)
++
++    def test_how_to_fix_panel_offers_approval_on_the_web(self):
++        body = self.fn("renderAdvice")
++        self.assertIn("Duyệt và gỡ trên web", body)
++        self.assertIn("goPlan(", body)
++
++    def test_temporary_command_hint_is_gone_from_the_table(self):
++        self.assertNotIn("Tạm thời: python3 -m netauto.apply", self.html)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_risk.py b/tests/test_risk.py
+new file mode 100644
+index 0000000..819c539
+--- /dev/null
++++ b/tests/test_risk.py
+@@ -0,0 +1,106 @@
++"""Ngày 40 (giao diện mới, bước 3): mức rủi ro và phạm vi ảnh hưởng của từng mục trong kế hoạch.
++
++Hàm thuần, tính từ intent: không đụng thiết bị. Ba mức:
++  Cao        - chạm vào liên lạc giữa hai router (cổng uplink, OSPF) hoặc việc chuyển tiếp gói của router
++  Trung bình - cổng ra (gateway) của một VLAN trên router; gỡ IP/giao diện con thừa trên router; bridge của switch
++  Thấp       - VLAN trên cổng switch, thay đổi trên máy trạm, gỡ VLAN không có trong intent
++Phạm vi ảnh hưởng = các luồng đo (probes) đi qua phần bị thay đổi.
++"""
++import unittest
++from pathlib import Path
++
++from netauto import risk
++from netauto.intent import load_intent
++
++INTENT = load_intent(str(Path(__file__).resolve().parent / "fixtures" / "network_base.yml"))
++CROSS = ["h-guest → h-mgmt", "h-sales → h-eng"]          # luồng đi qua liên kết r1-r2
++
++
++def item(node, action, kind, target, command="cmd"):
++    return {"node": node, "action": action, "kind": kind, "target": target, "command": command,
++            "channel": "vtysh" if kind.startswith("ospf") else "shell", "reason": ""}
++
++
++def level(*args):
++    return risk.assess(item(*args), INTENT)
++
++
++class TestLevels(unittest.TestCase):
++    def test_uplink_of_a_router_is_high_and_hits_flows_between_routers(self):
++        r = level("r1", "add", "addr", "eth2", "ip addr add 10.0.12.1/30 dev eth2")
++        self.assertEqual(r["level"], "high")
++        self.assertEqual(sorted(r["flows"]), CROSS)
++
++    def test_ospf_is_high(self):
++        self.assertEqual(level("r2", "add", "ospf", "config")["level"], "high")
++        self.assertEqual(level("r2", "remove", "ospf-extra", "network 10.9.9.0/30 area 0")["level"], "high")
++
++    def test_packet_forwarding_is_high_and_hits_every_flow_through_the_router(self):
++        r = level("r1", "add", "sysctl", "net.ipv4.ip_forward")
++        self.assertEqual(r["level"], "high")
++        self.assertIn("h-sales → h-guest", r["flows"])         # cùng r1, định tuyến giữa VLAN
++
++    def test_gateway_of_a_vlan_is_mid_and_hits_that_vlans_flows(self):
++        r = level("r1", "add", "addr", "eth1.10", "ip addr add 192.168.10.1/24 dev eth1.10")
++        self.assertEqual(r["level"], "mid")
++        self.assertEqual(sorted(r["flows"]), ["h-sales → h-eng", "h-sales → h-guest"])
++
++    def test_extra_address_on_a_router_is_mid(self):
++        self.assertEqual(level("r1", "remove", "addr-extra", "eth1.10 192.168.10.7/24")["level"], "mid")
++
++    def test_extra_vlan_on_a_switch_is_low_with_no_flow(self):
++        r = level("sw1", "remove", "vlan-extra", "eth1 vid 50", "bridge vlan del dev eth1 vid 50")
++        self.assertEqual(r["level"], "low")
++        self.assertEqual(r["flows"], [])
++        self.assertIn("không có trong intent", r["why"])
++
++    def test_vlan_on_a_switch_port_is_low_but_names_its_flows(self):
++        r = level("sw1", "add", "vlan-trunk", "eth1 vid 30")
++        self.assertEqual(r["level"], "low")
++        self.assertEqual(r["flows"], ["h-guest → h-mgmt", "h-sales → h-guest"])
++
++    def test_bridge_of_a_switch_is_mid(self):
++        self.assertEqual(level("sw2", "add", "bridge", "br0")["level"], "mid")
++
++    def test_host_changes_are_low_and_hit_only_that_host(self):
++        r = level("h-eng", "add", "default-route", "eth1", "ip route replace default via 192.168.20.1")
++        self.assertEqual(r["level"], "low")
++        self.assertEqual(sorted(r["flows"]), ["h-eng → h-mgmt", "h-sales → h-eng"])
++
++    def test_every_result_has_a_vietnamese_label_and_reason(self):
++        for args in [("r1", "add", "addr", "eth2"), ("r1", "add", "subif", "eth1.30"), ("h-x", "add", "addr", "eth1")]:
++            r = level(*args)
++            self.assertEqual(r["label"], risk.LABELS[r["level"]])
++            self.assertTrue(r["why"])
++        self.assertEqual(risk.LABELS, {"low": "Thấp", "mid": "Trung bình", "high": "Cao"})
++
++
++class TestPlan(unittest.TestCase):
++    PLAN = {"items": [item("sw1", "ok", "vlan-trunk", "eth1 vid 10"),
++                      item("sw1", "remove", "vlan-extra", "eth1 vid 50"),
++                      item("r1", "add", "addr", "eth2")],
++            "summary": {}, "devices": []}
++
++    def test_one_entry_per_item_and_none_for_items_already_right(self):
++        r = risk.assess_plan(self.PLAN, INTENT)
++        self.assertEqual(len(r["items"]), 3)
++        self.assertIsNone(r["items"][0])
++        self.assertEqual(r["items"][1]["level"], "low")
++
++    def test_overall_level_is_the_worst_and_per_device_levels_are_kept(self):
++        r = risk.assess_plan(self.PLAN, INTENT)
++        self.assertEqual(r["level"], "high")
++        self.assertEqual(r["nodes"], {"sw1": "low", "r1": "high"})
++        self.assertEqual(sorted(r["flows"]), CROSS)
++
++    def test_nothing_to_change_is_low(self):
++        r = risk.assess_plan({"items": [self.PLAN["items"][0]], "summary": {}, "devices": []}, INTENT)
++        self.assertEqual((r["level"], r["flows"]), ("low", []))
++
++    def test_confirm_word_is_the_device_or_whole_network(self):
++        self.assertEqual(risk.confirm_word("r1"), "r1")
++        self.assertEqual(risk.confirm_word(None), "toàn mạng")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_webapprove.py b/tests/test_webapprove.py
+new file mode 100644
+index 0000000..299bc67
+--- /dev/null
++++ b/tests/test_webapprove.py
+@@ -0,0 +1,116 @@
++"""Ngày 40: duyệt gỡ phần thừa ngay trên web (apply --prune), có kiểm tra rủi ro ở MÁY CHỦ.
++
++- Gỡ chỉ cho từng thiết bị (không gỡ cả mạng một lần).
++- Trước khi gỡ, máy chủ tự lập kế hoạch cho thiết bị đó và tính rủi ro; rủi ro cao thì phải gửi đúng tên
++  thiết bị trong confirm_text, nếu không thì từ chối (trang web không thể bỏ qua bước này).
++- /api/plan dạng có cấu trúc trả thêm rủi ro của từng mục.
++Chỉ chạy khi có fastapi.
++"""
++import json
++import os
++import tempfile
++import unittest
++from pathlib import Path
++
++try:
++    from fastapi.testclient import TestClient
++    HAVE = True
++except ImportError:
++    HAVE = False
++
++from netauto import db, webdata
++
++TOKEN = "t0k3n"
++FIXTURE = str(Path(__file__).resolve().parent / "fixtures" / "network_base.yml")
++
++
++def plan_with(*items):
++    return json.dumps({"items": [dict(channel="shell", reason="", command="c", **i) for i in items],
++                       "summary": {"devices": 1, "ok": 0, "add": 0, "remove": len(items), "blocked": 0, "unknown": 0,
++                                   "has_changes": True},
++                       "devices": []}, ensure_ascii=False)
++
++
++LOW = plan_with({"node": "sw1", "action": "remove", "kind": "vlan-extra", "target": "eth1 vid 50"})
++HIGH = plan_with({"node": "r1", "action": "remove", "kind": "ospf-extra", "target": "network 10.9.9.0/30 area 0"})
++
++
++class FakeRunner:
++    def __init__(self, plan_text):
++        self.plan_text, self.calls = plan_text, []
++
++    def run_plan(self, node, db_path):
++        return 2, "x"
++
++    def run_plan_json(self, node, timeout_s=None):
++        self.calls.append(("plan_json", node))
++        return 2, self.plan_text
++
++    def run_apply(self, node, db_path, prune=False):
++        self.calls.append(("apply", node, prune))
++        return 0, "xong"
++
++
++@unittest.skipUnless(HAVE, "cần: pip install fastapi uvicorn httpx")
++class TestApprove(unittest.TestCase):
++    def make(self, plan_text):
++        self.tmp = tempfile.TemporaryDirectory()
++        path = os.path.join(self.tmp.name, "t.db")
++        conn = db.connect(path)
++        webdata.ensure_all(conn)
++        conn.close()
++        from netauto import web
++        self.runner = FakeRunner(plan_text)
++        return TestClient(web.create_app(path, token=TOKEN, runner=self.runner, intent_path=FIXTURE),
++                          base_url="http://127.0.0.1:8000")
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def apply(self, client, **body):
++        return client.post("/api/apply", json={"confirm": True, **body}, headers={"X-NetAuto-Token": TOKEN})
++
++    def test_prune_needs_a_single_device(self):
++        client = self.make(LOW)
++        r = self.apply(client, prune=True)
++        self.assertEqual(r.status_code, 400)
++        self.assertEqual(self.runner.calls, [])
++
++    def test_low_risk_prune_runs_after_one_confirmation(self):
++        client = self.make(LOW)
++        r = self.apply(client, node="sw1", prune=True)
++        self.assertEqual(r.status_code, 200, r.text)
++        self.assertEqual(self.runner.calls, [("plan_json", "sw1"), ("apply", "sw1", True)])
++
++    def test_high_risk_prune_is_refused_without_typing_the_device(self):
++        client = self.make(HIGH)
++        r = self.apply(client, node="r1", prune=True)
++        self.assertEqual(r.status_code, 400)
++        self.assertIn("r1", r.json()["detail"])
++        r = self.apply(client, node="r1", prune=True, confirm_text="r2")
++        self.assertEqual(r.status_code, 400)
++        self.assertNotIn(("apply", "r1", True), self.runner.calls)
++
++    def test_high_risk_prune_runs_when_the_device_is_typed(self):
++        client = self.make(HIGH)
++        r = self.apply(client, node="r1", prune=True, confirm_text=" r1 ")
++        self.assertEqual(r.status_code, 200, r.text)
++        self.assertIn(("apply", "r1", True), self.runner.calls)
++
++    def test_plain_apply_is_unchanged(self):
++        client = self.make(LOW)
++        r = self.apply(client, node="sw1")
++        self.assertEqual(r.status_code, 200)
++        self.assertEqual(self.runner.calls, [("apply", "sw1", False)])
++
++    def test_structured_plan_carries_the_risk(self):
++        client = self.make(HIGH)
++        body = client.post("/api/plan", json={"node": "r1", "structured": True},
++                           headers={"X-NetAuto-Token": TOKEN}).json()
++        self.assertEqual(body["risk"]["level"], "high")
++        self.assertEqual(body["risk"]["confirm_word"], "r1")
++        self.assertEqual(body["risk"]["items"][0]["level"], "high")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_webpage.py b/tests/test_webpage.py
+index 6d6cef9..a2e0f1d 100644
+--- a/tests/test_webpage.py
++++ b/tests/test_webpage.py
+@@ -59,7 +59,9 @@ class TestOverviewPage(unittest.TestCase):
+     def test_apply_needs_a_second_click(self):
+         for path in ("/api/plan", "/api/apply", "/api/maintenance/open", "/api/maintenance/close"):
+             self.assertIn(path, self.html)
+-        self.assertIn("Xác nhận áp dụng", self.html)
++        # Ngày 40: lần bấm thứ hai nằm trong hộp xác nhận theo rủi ro (thay cho thanh "Xác nhận áp dụng")
++        self.assertIn('id="risk-dialog"', self.html)
++        self.assertIn('id="btn-apply-yes"', self.html)
+ 
+ 
+ if __name__ == "__main__":
