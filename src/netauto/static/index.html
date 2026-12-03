@@ -455,6 +455,21 @@
   .devchip.warn { background: var(--warn-bg); border-color: color-mix(in srgb, var(--st-warning) 55%, transparent); } .devchip.warn .st { color: var(--warn); font-weight: 600; }
   .devchip.bad { background: var(--bad-bg); border-color: color-mix(in srgb, var(--st-critical) 45%, transparent); } .devchip.bad .st { color: var(--bad); font-weight: 600; }
   .led { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); flex: none; }
+  /* Ngày 43: dòng trạng thái của tab Thao tác */
+  .statusline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; padding: 14px 18px; margin-bottom: 16px; }
+  .stmain { display: flex; align-items: center; gap: 10px; }
+  .stmain .led { width: 10px; height: 10px; }
+  #act-fleet-sum b { font-size: 16px; } #act-fleet-sum b.ok { color: var(--ok); } #act-fleet-sum b.warn { color: var(--warn); } #act-fleet-sum b.bad { color: var(--bad); }
+  #act-fleet-sum .src { color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .stfacts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; }
+  .stfacts div { display: flex; gap: 6px; } .stfacts dt { color: var(--muted); } .stfacts dd { margin: 0; font-weight: 600; }
+  .stfacts dd.ok { color: var(--ok); } .stfacts dd.warn { color: var(--warn); } .stfacts dd.bad { color: var(--bad); }
+  .linkbtn { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; }
+  .linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .statusline .fleet-groups { flex-basis: 100%; border-top: 1px solid var(--line-soft); padding-top: 4px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .statusline .fgroup { padding: 10px 0 0; } .statusline .fgroup + .fgroup { border-left: 0; }
+  #act-todo { margin-bottom: 16px; }
   .led.ok { background: #2fb35a; } .led.warn { background: var(--st-warning); } .led.bad { background: var(--st-critical); }
   .hubrow { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; margin-bottom: 16px; align-items: start; }
   .sugg { list-style: none; margin: 0; padding: 0; }
@@ -856,21 +871,21 @@
       <p class="pagesub">Thay đổi ý định của mạng, rồi đưa thiết bị về đúng ý định đó.</p>
     </div>
 
-    <section class="card hubcard fleet" aria-label="Thiết bị so với intent">
-      <div class="fleet-sum" id="act-fleet-sum"><div class="muted">Đang tải...</div></div>
-      <div class="fleet-groups" id="act-fleet"></div>
+    <!-- Ngày 43: một dòng trạng thái thay cho ba khối; thiết bị chỉ hiện khi lệch -->
+    <section class="card statusline" id="act-status" aria-label="Tình trạng chung">
+      <div class="stmain">
+        <span class="led" id="act-led"></span>
+        <span id="act-fleet-sum">Đang tải...</span>
+        <button type="button" class="linkbtn" id="btn-act-devices" aria-expanded="false" aria-controls="act-fleet">Xem từng thiết bị</button>
+      </div>
+      <dl class="stfacts" id="act-facts"></dl>
+      <div class="fleet-groups" id="act-fleet" hidden></div>
     </section>
 
-    <div class="hubrow">
-      <section class="card hubcard">
-        <div class="hubhead"><h2>Việc nên làm</h2><span class="muted">Hệ thống đề xuất từ sự cố đang mở và trạng thái mạng</span></div>
-        <ul class="sugg" id="act-sugg"></ul>
-      </section>
-      <section class="card hubcard">
-        <div class="hubhead"><h2>Trạng thái vận hành</h2></div>
-        <dl class="facts" id="act-facts"></dl>
-      </section>
-    </div>
+    <section class="card hubcard" id="act-todo" hidden aria-labelledby="act-todo-title">
+      <div class="hubhead"><h2 id="act-todo-title">Cần làm</h2><span class="muted" id="act-todo-count"></span></div>
+      <ul class="sugg" id="act-sugg"></ul>
+    </section>
 
     <section class="card hubcard jobs">
     <div class="subnav" id="act-subnav" role="tablist" aria-label="Việc cần làm">
@@ -2685,6 +2700,7 @@ function chooseMode(mode) {
   if (mode === "intent" && !$("in-text").value) $("btn-in-current").click();      // mở là thấy intent đang dùng
 }
 function initActionNav() {
+  $("btn-act-devices").addEventListener("click", function () { hub.showAll = !hub.showAll; renderFleet(); });
   var buttons = Array.prototype.slice.call(document.querySelectorAll("#act-subnav .subbtn"));
   function choose(name) {
     if (name === "intent") { name = "dept"; chooseMode("intent"); }       // mục "Nạp intent" cũ nay nằm trong Thay đổi mạng
@@ -2705,7 +2721,7 @@ function initActionNav() {
 }
 
 // ---- Ngày 39: phần trên của Trung tâm Thao tác (tự làm mới; KHÔNG đụng vào các ô đang nhập)
-var hub = {nodes: [], events: [], maint: null, intent: null, audit: null, planDevices: null, planAt: null};
+var hub = {nodes: [], events: [], maint: null, intent: null, audit: null, planDevices: null, planAt: null, showAll: false, entered: false};
 var lastStatus = null;
 function hubRole(node) {
   for (var i = 0; i < hub.nodes.length; i++) if (hub.nodes[i].name === node) return hub.nodes[i].role;
@@ -2719,19 +2735,27 @@ function refreshActionsHub() {
   ]).then(function (res) {
     hub.nodes = res[0].nodes; hub.events = res[1].events; hub.maint = res[2]; hub.intent = res[3]; hub.audit = res[4];
     renderFleet(); renderSuggestions(); renderFacts(); fillPlanNodes(); renderMaintList();
+    if (!hub.entered) {                                 // Ngày 43: vừa vào tab mà có việc cần duyệt thì mở thẳng Đồng bộ thiết bị
+      hub.entered = true;
+      if (needsSync()) actChoose("plan");
+    }
   });
+}
+function needsSync() {
+  return hub.events.some(function (e) { return e.label === "approve"; }) ||
+    (hub.planDevices || []).some(function (d) { return d.blocked || d.add || d.remove; });
 }
 function renderFleet() {
   var fresh = hub.planDevices && hub.planAt && (Date.now() - hub.planAt.getTime()) < 5 * 60 * 1000;
   var plan = {};
   if (fresh) hub.planDevices.forEach(function (d) { plan[d.node] = d; });
   var groups = [["router", "Router"], ["switch", "Switch"], ["host", "Máy trạm"]];
-  var total = 0, okCount = 0, worst = "ok";
+  var total = 0, okCount = 0, worst = "ok", shown = 0;
   var box = $("act-fleet"); clear(box);
   groups.forEach(function (g) {
     var col = el("div", "fgroup" + (g[0] === "host" ? " hosts" : ""));
     col.appendChild(el("h3", "", g[1]));
-    var chips = el("div", "chips");
+    var chips = el("div", "chips"), inGroup = 0;
     hub.nodes.filter(function (n) { return n.role === g[0]; }).forEach(function (n) {
       var tone = "ok", text = "Khớp";
       if (fresh && plan[n.name]) {
@@ -2744,23 +2768,24 @@ function renderFleet() {
       }
       total += 1; if (tone === "ok") okCount += 1;
       if (tone === "bad" || (tone === "warn" && worst === "ok")) worst = tone;
+      if (tone === "ok" && !hub.showAll) return;          // Ngày 43: thiết bị khớp chỉ hiện khi người dùng muốn xem hết
       var chip = el("button", "devchip" + (tone === "ok" ? "" : " " + tone));
       chip.type = "button"; chip.title = "Xem trước " + n.name + " ở mục Đồng bộ thiết bị";
       chip.appendChild(el("span", "led " + tone)); chip.appendChild(el("b", "", n.name)); chip.appendChild(el("span", "st", text));
       chip.addEventListener("click", function () { goPlan(n.name); });
-      chips.appendChild(chip);
+      chips.appendChild(chip); inGroup += 1;
     });
-    col.appendChild(chips); box.appendChild(col);
+    if (inGroup) { col.appendChild(chips); box.appendChild(col); shown += inGroup; }
   });
+  box.hidden = shown === 0;
+  var off = total - okCount, btn = $("btn-act-devices");
+  btn.textContent = hub.showAll ? "Chỉ xem thiết bị lệch" : (off ? "Xem cả " + total + " thiết bị" : "Xem từng thiết bị");
+  btn.setAttribute("aria-expanded", String(!box.hidden));
+  $("act-led").className = "led " + worst;
   var sum = $("act-fleet-sum"); clear(sum);
-  sum.appendChild(el("div", "", "Thiết bị so với intent"));
-  sum.appendChild(el("div", "state " + worst, okCount + "/" + total + " thiết bị khớp"));
-  sum.appendChild(el("div", "", fresh ? "Theo lần xem trước toàn mạng lúc " + stampMs(hub.planAt.getTime())
-                                      : "Theo giám sát (sự cố đang mở), cập nhật " + stampMs(Date.now())));
-  var iv = el("div"); iv.style.marginTop = "8px";
-  iv.appendChild(document.createTextNode("Intent đang dùng: "));
-  iv.appendChild(el("b", "", intentVersionText()));
-  sum.appendChild(iv);
+  sum.appendChild(el("b", worst, okCount + "/" + total + " thiết bị khớp intent"));
+  sum.appendChild(el("span", "src", fresh ? "Theo lần xem trước toàn mạng lúc " + stampMs(hub.planAt.getTime())
+                                          : "Theo giám sát (sự cố đang mở), cập nhật " + stampMs(Date.now())));
 }
 function intentVersionText() {
   var it = hub.intent;
@@ -2803,7 +2828,10 @@ function buildSuggestions(events, maintenance, status) {
 }
 function renderSuggestions() {
   var list = $("act-sugg"); clear(list);
-  buildSuggestions(hub.events, hub.maint, lastStatus).forEach(function (s) {
+  var todo = buildSuggestions(hub.events, hub.maint, lastStatus).filter(function (s) { return s.tone !== "ok"; });
+  $("act-todo").hidden = !todo.length;                 // Ngày 43: không có việc thì không chiếm chỗ (dòng trạng thái đã nói mạng ổn)
+  $("act-todo-count").textContent = todo.length ? todo.length + " việc, hệ thống đề xuất từ sự cố đang mở và trạng thái mạng" : "";
+  todo.forEach(function (s) {
     var li = el("li");
     li.appendChild(el("span", "led " + s.tone));
     var body = el("div"), what = el("div", "what", s.what);
@@ -2825,7 +2853,7 @@ function renderFacts() {
   factRow(dl, "Bộ tự sửa", st.breaker_open ? "Đã ngắt (cầu chì)" : "Sẵn sàng", st.breaker_open ? "bad" : "ok");
   factRow(dl, "Bảo trì", active.length ? active.length + " cửa sổ đang mở" : "Không có cửa sổ nào", active.length ? "warn" : "");
   var last = hub.audit && hub.audit.items && hub.audit.items[0];
-  factRow(dl, "Thay đổi gần nhất", last ? (last.result.charAt(0) + last.result.slice(1).toLowerCase()) + " lúc " + stamp(last.at) : "Chưa có");
+  factRow(dl, "Thay đổi gần nhất", last ? (last.result.charAt(0) + last.result.slice(1).toLowerCase()) + " " + stamp(last.at) : "Chưa có");
   factRow(dl, "Intent đang dùng", intentVersionText());
 }
 function fillPlanNodes() {
@@ -3564,7 +3592,8 @@ function showTab() {
   crumb.appendChild(el("span", "", title[0])); crumb.appendChild(document.createTextNode(" / "));
   crumb.appendChild(el("b", "", title[1]));
   BASE_TITLE = "NetAuto - " + title[1];
-  if (showTab.last !== name) { showTab.last = name; window.scrollTo(0, 0); }   // đổi tab thì lên đầu trang (thanh trên dính)
+  if (showTab.last !== name) { showTab.last = name; window.scrollTo(0, 0); }
+  if (name !== "actions") hub.entered = false;         // lần sau vào tab Thao tác lại xét xem có việc cần mở sẵn không   // đổi tab thì lên đầu trang (thanh trên dính)
   document.title = (alertState.count ? "(" + alertState.count + ") " : "") + BASE_TITLE;
 }
 
