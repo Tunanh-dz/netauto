@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, webauth, webdata
+from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, risk, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -45,6 +45,8 @@ class PlanBody(BaseModel):
 class ApplyBody(BaseModel):
     node: str | None = None
     confirm: bool = False
+    prune: bool = False               # Ngày 40: duyệt gỡ phần thừa (chỉ cho một thiết bị)
+    confirm_text: str = ""            # Ngày 40: rủi ro cao thì phải là đúng tên thiết bị
 
 
 class OpenBody(BaseModel):
@@ -274,7 +276,25 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         result = shown("plan", code, text)
         if body.structured:
             result["plan"] = parse_plan_json(text)
+            result["risk"] = (risk.assess_plan(result["plan"], intent_mod.load_intent(intent_path), node)
+                              if result["plan"] else None)
         return result
+
+    def check_prune(node, typed: str) -> None:
+        """Ngày 40: gỡ phần thừa chỉ cho một thiết bị; máy chủ tự lập kế hoạch và tính rủi ro, rủi ro cao thì
+        phải gõ đúng tên thiết bị. Không tin vào mức rủi ro mà trang gửi lên."""
+        if not node:
+            raise HTTPException(400, "Gỡ phần thừa phải chọn một thiết bị cụ thể.")
+        try:
+            _, text = runner.run_plan_json(node)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Lập kế hoạch để đánh giá rủi ro quá lâu nên đã dừng; chưa gỡ gì.") from None
+        plan = parse_plan_json(text)
+        if plan is None:
+            raise HTTPException(502, "Không lập được kế hoạch để đánh giá rủi ro; chưa gỡ gì.")
+        assessed = risk.assess_plan(plan, intent_mod.load_intent(intent_path), node)
+        if assessed["level"] == "high" and (typed or "").strip() != assessed["confirm_word"]:
+            raise HTTPException(400, f"Thay đổi rủi ro cao: gõ đúng tên thiết bị ({assessed['confirm_word']}) để xác nhận.")
 
     @app.post("/api/apply", dependencies=[Depends(guard)])
     def apply(body: ApplyBody, request: Request):
@@ -289,8 +309,11 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
                 query(actions.check_apply_allowed, maintenance.now())
             except actions.Busy as exc:
                 raise HTTPException(409, str(exc)) from None
+            if body.prune:
+                check_prune(node, body.confirm_text)
             try:
-                code, text = runner.run_apply(node, db_path)
+                code, text = (runner.run_apply(node, db_path, prune=True) if body.prune
+                              else runner.run_apply(node, db_path))
             except subprocess.TimeoutExpired:
                 raise HTTPException(504, "apply chạy quá lâu nên đã bị dừng (có thể còn dở dang). "
                                          "Xem tab Kiểm toán.") from None

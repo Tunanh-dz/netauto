@@ -59,7 +59,9 @@ class TestOverviewPage(unittest.TestCase):
     def test_apply_needs_a_second_click(self):
         for path in ("/api/plan", "/api/apply", "/api/maintenance/open", "/api/maintenance/close"):
             self.assertIn(path, self.html)
-        self.assertIn("Xác nhận áp dụng", self.html)
+        # Ngày 40: lần bấm thứ hai nằm trong hộp xác nhận theo rủi ro (thay cho thanh "Xác nhận áp dụng")
+        self.assertIn('id="risk-dialog"', self.html)
+        self.assertIn('id="btn-apply-yes"', self.html)
 
 
 if __name__ == "__main__":
