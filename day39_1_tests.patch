@@ -1,0 +1,312 @@
+diff --git a/tests/test_actionshub.py b/tests/test_actionshub.py
+new file mode 100644
+index 0000000..26c65e8
+--- /dev/null
++++ b/tests/test_actionshub.py
+@@ -0,0 +1,114 @@
++"""Ngày 39 (giao diện mới, bước 2): tab Thao tác thành Trung tâm điều khiển.
++
++Trên cùng: thiết bị theo loại (khớp hay lệch), việc nên làm (hệ thống tự đề xuất), trạng thái vận hành.
++Dưới: ba việc - Thay đổi mạng (thêm phòng ban, nạp tệp intent), Đồng bộ thiết bị (kế hoạch dạng bảng), Bảo trì.
++"""
++import re
++import unittest
++from pathlib import Path
++
++PAGE = Path(__file__).resolve().parent.parent / "src" / "netauto" / "static" / "index.html"
++
++
++class Base(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.html = PAGE.read_text(encoding="utf-8")
++        start = cls.html.index('id="tab-actions"')
++        cls.tab = cls.html[start:cls.html.index("</main>", start)]
++
++    def fn(self, name):
++        m = re.search(r"function " + name + r"\(.*?\n\}", self.html, re.S)
++        self.assertIsNotNone(m, name)
++        return m.group(0)
++
++
++class TestHubTop(Base):
++    def test_page_has_a_title_and_a_one_line_purpose(self):
++        self.assertIn('<h1 class="pagetitle">Thao tác</h1>', self.tab)
++
++    def test_devices_by_role_suggestions_and_facts(self):
++        for element_id in ("act-fleet", "act-sugg", "act-facts"):
++            self.assertIn(f'id="{element_id}"', self.tab)
++
++    def test_fleet_groups_devices_by_role_with_words(self):
++        body = self.fn("renderFleet")
++        for word in ("Router", "Switch", "Máy trạm", "Khớp"):
++            self.assertIn(word, body)
++
++    def test_fleet_says_where_its_state_comes_from(self):
++        body = self.fn("renderFleet")
++        self.assertIn("Theo giám sát", body)           # mặc định: từ sự cố đang mở
++        self.assertIn("Theo lần xem trước", body)      # sau khi xem trước toàn mạng: từ kế hoạch
++
++    def test_suggestions_cover_every_label(self):
++        body = self.fn("buildSuggestions")
++        for label in ("approve", "auto", "human", "symptom"):
++            self.assertIn(f'"{label}"', body)
++        self.assertIn("maintenance", body)
++
++    def test_hub_refreshes_without_touching_the_forms(self):
++        self.assertIn("actions: refreshActionsHub", self.html)
++        body = self.fn("refreshActionsHub")
++        for form_id in ("dp-name", "in-text", "mt-reason"):
++            self.assertNotIn(form_id, body)
++
++
++class TestThreeJobs(Base):
++    def subnav(self):
++        return self.tab.split('id="act-subnav"')[1].split("</div>")[0]
++
++    def test_three_jobs_named_for_what_people_want_to_do(self):
++        nav = self.subnav()
++        self.assertEqual(re.findall(r'data-sub="(\w+)"', nav), ["dept", "plan", "maint"])
++        for name in ("Thay đổi mạng", "Đồng bộ thiết bị", "Bảo trì"):
++            self.assertIn(name, nav)
++
++    def test_change_network_offers_two_ways(self):
++        self.assertIn('id="chg-mode"', self.tab)
++        for mode in ("add", "intent"):
++            self.assertRegex(self.tab, rf'<div class="modepane" data-mode="{mode}"')
++        add = re.search(r'<div class="modepane" data-mode="add".*?<!-- /mode -->', self.tab, re.S).group(0)
++        self.assertIn('id="dp-name"', add)
++        intent = re.search(r'<div class="modepane" data-mode="intent".*?<!-- /mode -->', self.tab, re.S).group(0)
++        self.assertIn('id="in-text"', intent)
++
++    def test_an_old_saved_choice_of_the_intent_tab_still_lands_somewhere_sensible(self):
++        self.assertIn('"intent"', self.fn("initActionNav"))
++
++
++class TestSyncTable(Base):
++    def pane(self):
++        return re.search(r'<div class="subpane" data-sub="plan"[^>]*>(.*?)<!-- /subpane -->', self.tab, re.S).group(1)
++
++    def test_preview_asks_for_structured_data(self):
++        self.assertIn("structured: true", self.fn("runPlan"))
++
++    def test_result_is_a_verdict_and_a_table_not_raw_text(self):
++        pane = self.pane()
++        for element_id in ("act-verdict", "act-plan", "act-applybar"):
++            self.assertIn(f'id="{element_id}"', pane)
++        self.assertRegex(pane, r'<details[^>]*>\s*<summary>[^<]*</summary>\s*<pre class="out" id="act-out"')
++
++    def test_items_are_described_in_words(self):
++        kinds = re.search(r"var KIND_TEXT = \{(.*?)\};", self.html, re.S).group(1)
++        for kind in ("addr", "vlan-trunk", "vlan-access", "vlan-extra", "subif", "ospf", "default-route", "device"):
++            self.assertRegex(kinds, rf'"{kind}":')
++
++    def test_apply_is_offered_only_when_something_can_be_added(self):
++        body = self.fn("renderPlan")
++        self.assertIn("summary.add", body)
++        self.assertIn('"act-applybar"', body)
++
++    def test_changing_the_device_drops_the_old_preview(self):
++        self.assertIn('$("act-node").addEventListener("change", planReset)', self.html)
++
++    def test_matching_devices_fold_into_one_row(self):
++        self.assertIn("thiết bị khác khớp intent", self.fn("renderPlan"))
++
++    def test_device_list_shows_which_devices_have_incidents(self):
++        self.assertIn("sự cố", self.fn("fillPlanNodes"))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_intentpage.py b/tests/test_intentpage.py
+index 6116d0c..5aaca92 100644
+--- a/tests/test_intentpage.py
++++ b/tests/test_intentpage.py
+@@ -9,9 +9,10 @@ class TestIntentPane(unittest.TestCase):
+     def setUp(self):
+         self.html = PAGE.read_text(encoding="utf-8")
+ 
+-    def test_has_its_own_sub_tab(self):
+-        self.assertIn('data-sub="intent"', self.html)
+-        self.assertIn("Nạp intent", self.html)
++    def test_has_its_own_place_in_change_network(self):
++        # Ngày 39: "Nạp intent" là một trong hai cách của việc "Thay đổi mạng" (cạnh Thêm phòng ban)
++        self.assertIn('data-mode="intent"', self.html)
++        self.assertIn("Nạp tệp intent", self.html)
+ 
+     def test_file_picker_and_editor(self):
+         self.assertIn('id="in-file"', self.html)
+diff --git a/tests/test_plan_json.py b/tests/test_plan_json.py
+new file mode 100644
+index 0000000..7c8c200
+--- /dev/null
++++ b/tests/test_plan_json.py
+@@ -0,0 +1,85 @@
++"""Ngày 39 (giao diện mới, bước 2): kế hoạch dạng dữ liệu có cấu trúc (plan --json) cho trang web.
++
++Web không còn phải đọc chữ dòng lệnh: mỗi mục có thiết bị, loại việc, đối tượng, lệnh, lý do; kèm tổng theo
++thiết bị và toàn mạng. Mã thoát giữ nguyên như bản chữ (0 = khớp, 2 = có việc).
++"""
++import json
++import os
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++from netauto import plan
++from netauto.plan import PlanItem
++
++ROOT = Path(__file__).resolve().parent.parent
++FIXTURE = str(ROOT / "tests" / "fixtures" / "network_base.yml")
++
++ITEMS = [
++    PlanItem("sw1", "ok", "vlan-trunk", "eth1 vid 10", "bridge vlan add dev eth1 vid 10"),
++    PlanItem("sw1", "remove", "vlan-extra", "eth1 vid 50", "bridge vlan del dev eth1 vid 50", reason="VLAN không có trong intent"),
++    PlanItem("r1", "add", "addr", "eth2", "ip addr add 10.0.12.1/30 dev eth2"),
++    PlanItem("r1", "ok", "port-up", "eth2", "ip link set eth2 up"),
++    PlanItem("r1", "unknown", "ospf", "config", "router ospf", "vtysh", "snapshot chưa đọc được cấu hình OSPF"),
++    PlanItem("h-x", "blocked", "device", "h-x", "", reason="thiết bị không truy cập được"),
++]
++
++
++class TestPlanJson(unittest.TestCase):
++    def test_every_item_keeps_all_fields(self):
++        data = plan.plan_json(ITEMS)
++        self.assertEqual(len(data["items"]), len(ITEMS))
++        first = data["items"][1]
++        self.assertEqual(first, {"node": "sw1", "action": "remove", "kind": "vlan-extra", "target": "eth1 vid 50",
++                                 "command": "bridge vlan del dev eth1 vid 50", "channel": "shell",
++                                 "reason": "VLAN không có trong intent"})
++
++    def test_summary_counts_the_whole_network(self):
++        s = plan.plan_json(ITEMS)["summary"]
++        self.assertEqual(s, {"devices": 3, "ok": 2, "add": 1, "remove": 1, "blocked": 1, "unknown": 1,
++                             "has_changes": True})
++
++    def test_per_device_counts_in_plan_order(self):
++        devices = plan.plan_json(ITEMS)["devices"]
++        self.assertEqual([d["node"] for d in devices], ["sw1", "r1", "h-x"])
++        self.assertEqual(devices[1], {"node": "r1", "ok": 1, "add": 1, "remove": 0, "blocked": 0, "unknown": 1})
++
++    def test_matching_network_has_no_changes(self):
++        s = plan.plan_json([ITEMS[0], ITEMS[3]])["summary"]
++        self.assertFalse(s["has_changes"])
++        self.assertEqual(s["add"] + s["remove"] + s["blocked"], 0)
++
++    def test_it_is_plain_json(self):
++        json.dumps(plan.plan_json(ITEMS), ensure_ascii=False)
++
++
++class TestPlanJsonCli(unittest.TestCase):
++    def run_cli(self, *args):
++        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
++        return subprocess.run([sys.executable, "-m", "netauto.plan", *args], capture_output=True, text=True,
++                              env=env, cwd=str(ROOT), timeout=60)
++
++    def test_json_flag_prints_one_json_line_and_keeps_the_exit_code(self):
++        with tempfile.TemporaryDirectory() as d:
++            snap = os.path.join(d, "snap.json")
++            Path(snap).write_text(json.dumps({"taken_at": "2026-01-01T00:00:00+07:00", "devices": []}), encoding="utf-8")
++            cp = self.run_cli("--intent", FIXTURE, "--snapshot", snap, "--json")
++        self.assertEqual(cp.returncode, 2)                        # mọi thiết bị không truy cập được: bị chặn
++        last = [line for line in cp.stdout.splitlines() if line.strip()][-1]
++        data = json.loads(last)
++        self.assertEqual(data["summary"]["blocked"], data["summary"]["devices"])
++        self.assertNotIn("KẾT LUẬN", cp.stdout)                   # không trộn bản chữ vào
++
++    def test_node_filter_works_with_json(self):
++        with tempfile.TemporaryDirectory() as d:
++            snap = os.path.join(d, "snap.json")
++            Path(snap).write_text(json.dumps({"taken_at": "x", "devices": []}), encoding="utf-8")
++            cp = self.run_cli("--intent", FIXTURE, "--snapshot", snap, "--json", "--node", "sw1")
++        data = json.loads(cp.stdout.strip().splitlines()[-1])
++        self.assertEqual([d["node"] for d in data["devices"]], ["sw1"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_webplan.py b/tests/test_webplan.py
+new file mode 100644
+index 0000000..8f25644
+--- /dev/null
++++ b/tests/test_webplan.py
+@@ -0,0 +1,77 @@
++"""Ngày 39: /api/plan trả kế hoạch có cấu trúc khi trang yêu cầu (structured=true). Chỉ chạy khi có fastapi."""
++import json
++import os
++import tempfile
++import unittest
++
++try:
++    from fastapi.testclient import TestClient
++    HAVE = True
++except ImportError:
++    HAVE = False
++
++from netauto import db, webdata
++
++TOKEN = "t0k3n"
++PLAN = {"items": [{"node": "sw1", "action": "remove", "kind": "vlan-extra", "target": "eth1 vid 50",
++                   "command": "bridge vlan del dev eth1 vid 50", "channel": "shell", "reason": ""}],
++        "summary": {"devices": 1, "ok": 20, "add": 0, "remove": 1, "blocked": 0, "unknown": 0, "has_changes": True},
++        "devices": [{"node": "sw1", "ok": 20, "add": 0, "remove": 1, "blocked": 0, "unknown": 0}]}
++
++
++class FakeRunner:
++    def __init__(self, text):
++        self.text, self.calls = text, []
++
++    def run_plan(self, node, db_path):
++        self.calls.append(("plan", node))
++        return 2, "== sw1: ..."
++
++    def run_plan_json(self, node, timeout_s=None):
++        self.calls.append(("plan_json", node))
++        return 2, self.text
++
++    def run_apply(self, node, db_path):
++        return 0, "xong"
++
++
++@unittest.skipUnless(HAVE, "cần: pip install fastapi uvicorn httpx")
++class TestStructuredPlan(unittest.TestCase):
++    def make(self, text):
++        self.tmp = tempfile.TemporaryDirectory()
++        path = os.path.join(self.tmp.name, "t.db")
++        conn = db.connect(path)
++        webdata.ensure_all(conn)
++        conn.close()
++        from netauto import web
++        self.runner = FakeRunner(text)
++        return TestClient(web.create_app(path, token=TOKEN, runner=self.runner), base_url="http://127.0.0.1:8000")
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def post(self, client, body):
++        return client.post("/api/plan", json=body, headers={"X-NetAuto-Token": TOKEN})
++
++    def test_structured_returns_the_parsed_plan(self):
++        client = self.make("cảnh báo lẻ\n" + json.dumps(PLAN, ensure_ascii=False) + "\n")
++        body = self.post(client, {"node": "sw1", "structured": True}).json()
++        self.assertEqual(self.runner.calls, [("plan_json", "sw1")])
++        self.assertEqual(body["exit_code"], 2)
++        self.assertEqual(body["plan"], PLAN)
++
++    def test_plain_request_is_unchanged(self):
++        client = self.make("")
++        body = self.post(client, {"node": None}).json()
++        self.assertEqual(self.runner.calls, [("plan", None)])
++        self.assertNotIn("plan", body)
++
++    def test_unreadable_output_keeps_the_text_for_the_reader(self):
++        client = self.make("Traceback: lỗi gì đó")
++        body = self.post(client, {"structured": True}).json()
++        self.assertIsNone(body["plan"])
++        self.assertIn("Traceback", body["output"])
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,764 @@
+diff --git a/src/netauto/actions.py b/src/netauto/actions.py
+index 5235015..782b849 100644
+--- a/src/netauto/actions.py
++++ b/src/netauto/actions.py
+@@ -61,6 +61,11 @@ def run_plan(node, db_path: str, timeout_s: float = PLAN_TIMEOUT_S):
+     return _run(["netauto.plan", *(["--node", node] if node else [])], timeout_s)
+ 
+ 
++def run_plan_json(node, timeout_s: float = PLAN_TIMEOUT_S):
++    """Ngày 39: xem trước, in dạng JSON (trang web vẽ bảng thay vì hiện chữ). Chỉ đọc."""
++    return _run(["netauto.plan", "--json", *(["--node", node] if node else [])], timeout_s)
++
++
+ def run_plan_intent(path: str, timeout_s: float = PLAN_TIMEOUT_S):
+     """Ngày 37: xem trước theo một tệp intent KHÁC (nội dung đang định nạp). Chỉ đọc."""
+     return _run(["netauto.plan", "--intent", path], timeout_s)
+diff --git a/src/netauto/plan.py b/src/netauto/plan.py
+index b62059d..1f9219e 100644
+--- a/src/netauto/plan.py
++++ b/src/netauto/plan.py
+@@ -209,6 +209,18 @@ def has_changes(items: list[PlanItem]) -> bool:
+ 
+ 
+ LABEL = {"add": "THÊM", "remove": "GỠ", "blocked": "CHẶN"}
++ACTIONS = ("ok", "add", "remove", "blocked", "unknown")
++
++
++def plan_json(items: list[PlanItem]) -> dict:
++    """Ngày 39: kế hoạch dạng dữ liệu cho trang web: từng mục, tổng theo thiết bị (giữ thứ tự) và toàn mạng."""
++    per: dict = {}
++    for i in items:
++        row = per.setdefault(i.node, {"node": i.node, **{a: 0 for a in ACTIONS}})
++        row[i.action] = row.get(i.action, 0) + 1
++    summary = {"devices": len(per), **{a: sum(r[a] for r in per.values()) for a in ACTIONS}}
++    summary["has_changes"] = has_changes(items)
++    return {"items": [asdict(i) for i in items], "summary": summary, "devices": list(per.values())}
+ 
+ 
+ def print_plan(items: list[PlanItem], verbose: bool = False) -> None:
+@@ -255,6 +267,7 @@ def main():
+     ap.add_argument("--snapshot", help="đọc snapshot từ file JSON thay vì thu thập trực tiếp")
+     ap.add_argument("--node", help="chỉ lập kế hoạch cho một thiết bị")
+     ap.add_argument("--verbose", action="store_true", help="in cả các mục đã đúng")
++    ap.add_argument("--json", action="store_true", help="in kế hoạch dạng JSON một dòng (cho trang web)")
+     args = ap.parse_args()
+ 
+     intent = load_intent(args.intent)
+@@ -267,7 +280,10 @@ def main():
+         snapshot = asdict(collect_all(inventory_from_intent(intent)))
+ 
+     items = build_plan(intent, snapshot, {args.node} if args.node else None)
+-    print_plan(items, args.verbose)
++    if args.json:
++        print(json.dumps(plan_json(items), ensure_ascii=False))
++    else:
++        print_plan(items, args.verbose)
+     sys.exit(2 if has_changes(items) else 0)
+ 
+ 
+diff --git a/src/netauto/static/index.html b/src/netauto/static/index.html
+index c51b66f..d3ce9a3 100644
+--- a/src/netauto/static/index.html
++++ b/src/netauto/static/index.html
+@@ -160,7 +160,8 @@
+   body { margin: 0; background: var(--bg); color: var(--ink);
+          font: 15px/1.5 "Inter", "Ubuntu", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+   /* Ngày 38: khung trang = thanh bên (điều hướng theo nhóm việc) + thanh trên (đường dẫn, trạng thái, tài khoản) */
+-  .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
++  .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh;
++           background: linear-gradient(90deg, var(--side) 0 236px, transparent 236px); }   /* cột thanh bên kéo hết chiều dài trang */
+   .frame { min-width: 0; }
+   .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 16px 12px 20px;
+           background: var(--side); color: var(--side-ink); }
+@@ -184,7 +185,7 @@
+   .crumb { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+   .crumb b { color: var(--ink); font-weight: 600; }
+   @media (max-width: 900px) {
+-    .shell { grid-template-columns: 1fr; }
++    .shell { grid-template-columns: 1fr; background: none; }
+     .side { position: static; height: auto; padding: 10px 12px; }
+     .side .brand { padding-bottom: 8px; }
+     .side nav { display: flex; gap: 4px; overflow-x: auto; }
+@@ -431,6 +432,79 @@
+                     font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+   .inchg { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 14px; }
+   .inchg li { padding: 2px 0; } .inchg .add { color: var(--ok); } .inchg .remove { color: var(--bad); } .inchg .change { color: var(--warn); }
++  /* Ngày 39: Trung tâm Thao tác */
++  .pagehead { margin: 0 0 18px; }
++  .pagetitle { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
++  .pagesub { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
++  .hubcard { padding: 0; }
++  .hubhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
++  .hubhead h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
++  .fleet { display: grid; grid-template-columns: 280px minmax(0, 1fr); margin-bottom: 16px; }
++  .fleet-sum { padding: 16px 20px; border-right: 1px solid var(--line-soft); font-size: 13px; color: var(--muted); }
++  .fleet-sum .state { font-size: 20px; font-weight: 700; color: var(--ok); margin: 2px 0; }
++  .fleet-sum .state.warn { color: var(--warn); } .fleet-sum .state.bad { color: var(--bad); }
++  .fleet-sum b { color: var(--ink); font-weight: 600; }
++  .fleet-groups { display: grid; grid-template-columns: 1fr 1fr 2fr; }
++  .fgroup { padding: 14px 18px; } .fgroup + .fgroup { border-left: 1px solid var(--line-soft); }
++  .fgroup h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
++  .fgroup.hosts .chips { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
++  .devchip { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 6px; padding: 6px 10px; border-radius: 6px;
++             border: 1px solid var(--line-soft); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
++  .devchip:hover { border-color: var(--line); } .devchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
++  .devchip b { font-weight: 650; min-width: 78px; } .devchip .st { font-size: 13px; color: var(--ok); }
++  .devchip.warn { background: var(--warn-bg); border-color: color-mix(in srgb, var(--st-warning) 55%, transparent); } .devchip.warn .st { color: var(--warn); font-weight: 600; }
++  .devchip.bad { background: var(--bad-bg); border-color: color-mix(in srgb, var(--st-critical) 45%, transparent); } .devchip.bad .st { color: var(--bad); font-weight: 600; }
++  .led { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); flex: none; }
++  .led.ok { background: #2fb35a; } .led.warn { background: var(--st-warning); } .led.bad { background: var(--st-critical); }
++  .hubrow { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; margin-bottom: 16px; align-items: start; }
++  .sugg { list-style: none; margin: 0; padding: 0; }
++  .sugg li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line-soft); }
++  .sugg li:first-child { border-top: 0; }
++  .sugg .what { font-weight: 600; } .sugg .why { color: var(--muted); font-size: 13px; }
++  .facts { margin: 0; padding: 4px 18px 10px; }
++  .facts div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
++  .facts div:first-child { border-top: 0; }
++  .facts dt { color: var(--muted); } .facts dd { margin: 0; font-weight: 600; text-align: right; }
++  .facts dd.ok { color: var(--ok); } .facts dd.warn { color: var(--warn); } .facts dd.bad { color: var(--bad); }
++  .jobs .subnav { margin: 0; padding: 0 12px; }
++  .jobs .subpane { padding: 16px 18px 18px; }
++  .chgcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; }
++  .chgside h3, .subhead { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
++  .chgside h3 + .tablewrap, .chgside .tablewrap { box-shadow: none; }
++  .chgside h3:not(:first-child) { margin-top: 20px; }
++  .subhead { margin-top: 18px; }
++  .modeswitch { display: inline-flex; gap: 4px; padding: 3px; margin-bottom: 14px; border-radius: 8px; background: var(--idle-bg); }
++  .modeswitch button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border: 0; border-radius: 6px;
++                       background: transparent; color: var(--muted); cursor: pointer; }
++  .modeswitch button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
++  .modeswitch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
++  .plantools { padding-bottom: 12px; margin-bottom: 0; border-bottom: 1px solid var(--line-soft); }
++  .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 0; padding: 12px 14px; border-radius: 8px;
++             background: var(--cbg, var(--idle-bg)); }
++  .verdict b { font-size: 15px; color: var(--c, var(--ink)); }
++  .verdict .counts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; font-size: 14px; color: var(--muted); }
++  .verdict .counts strong { color: var(--ink); }
++  .verdict.ok { --c: var(--ok); --cbg: var(--ok-bg); } .verdict.warn { --c: var(--warn); --cbg: var(--warn-bg); }
++  .verdict.bad { --c: var(--bad); --cbg: var(--bad-bg); } .verdict.info { --c: var(--ink); --cbg: var(--idle-bg); }
++  .verdict .note { flex-basis: 100%; font-size: 13px; color: var(--ink); }
++  table.ptable { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
++  table.ptable td { white-space: normal; vertical-align: top; }
++  table.ptable tr.pdev td { background: var(--card); }
++  table.ptable tr.pdev .name { font-weight: 650; } table.ptable .role { color: var(--muted); font-size: 13px; }
++  table.ptable tr.pitem td { background: color-mix(in srgb, var(--bg) 40%, var(--card)); }
++  table.ptable tr.pitem td:first-child { padding-left: 28px; }
++  table.ptable code { font: 12.5px ui-monospace, "Ubuntu Mono", Menlo, Consolas, monospace; background: var(--idle-bg); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
++  table.ptable .why { color: var(--muted); font-size: 13px; margin-top: 3px; }
++  .act { display: inline-block; min-width: 58px; text-align: center; padding: 1px 6px; border-radius: 4px; font-size: 12px; font-weight: 700; }
++  .act.add { background: var(--accent-soft); color: var(--accent); } .act.remove { background: var(--warn-bg); color: var(--warn); }
++  .act.blocked { background: var(--bad-bg); color: var(--bad); } .act.unknown { background: var(--idle-bg); color: var(--idle); }
++  .applybar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line);
++              border-radius: 8px; background: var(--card); }
++  .applybar .btn { margin-left: auto; }
++  details.rawout { margin-top: 14px; } details.rawout summary { cursor: pointer; font-size: 13px; color: var(--accent); }
++  details.rawout pre.out { max-height: 360px; overflow: auto; }
++  @media (max-width: 1100px) { .fleet, .hubrow, .chgcols { grid-template-columns: 1fr; } .fleet-sum { border-right: 0; border-bottom: 1px solid var(--line-soft); }
++    .fleet-groups { grid-template-columns: 1fr; } .fgroup + .fgroup { border-left: 0; border-top: 1px solid var(--line-soft); } }
+   .cmdline { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
+   .cmdline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 6px; background: var(--idle-bg);
+                   font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@@ -665,16 +739,42 @@
+       <div class="dptitle">Tài khoản của bạn chỉ có quyền xem</div>
+       <div>Các thao tác thay đổi mạng cần vai trò Vận hành hoặc Quản trị. Bạn vẫn xem được mọi trang khác.</div>
+     </div>
+-    <div class="subnav" id="act-subnav" role="tablist" aria-label="Nhóm thao tác">
+-      <button class="subbtn" role="tab" data-sub="dept" aria-selected="true"><b>Phòng ban</b><span>thêm, xóa VLAN và máy trạm</span></button>
+-      <button class="subbtn" role="tab" data-sub="plan" aria-selected="false"><b>Kế hoạch và áp dụng</b><span>xem trước, áp dụng cấu hình</span></button>
+-      <button class="subbtn" role="tab" data-sub="maint" aria-selected="false"><b>Bảo trì</b><span>cửa sổ im cảnh báo</span></button>
+-      <button class="subbtn" role="tab" data-sub="intent" aria-selected="false"><b>Nạp intent</b><span>nạp cả tệp, xem khác biệt, phiên bản</span></button>
++    <div class="pagehead">
++      <h1 class="pagetitle">Thao tác</h1>
++      <p class="pagesub">Thay đổi ý định của mạng, rồi đưa thiết bị về đúng ý định đó.</p>
++    </div>
++
++    <section class="card hubcard fleet" aria-label="Thiết bị so với intent">
++      <div class="fleet-sum" id="act-fleet-sum"><div class="muted">Đang tải...</div></div>
++      <div class="fleet-groups" id="act-fleet"></div>
++    </section>
++
++    <div class="hubrow">
++      <section class="card hubcard">
++        <div class="hubhead"><h2>Việc nên làm</h2><span class="muted">Hệ thống đề xuất từ sự cố đang mở và trạng thái mạng</span></div>
++        <ul class="sugg" id="act-sugg"></ul>
++      </section>
++      <section class="card hubcard">
++        <div class="hubhead"><h2>Trạng thái vận hành</h2></div>
++        <dl class="facts" id="act-facts"></dl>
++      </section>
++    </div>
++
++    <section class="card hubcard jobs">
++    <div class="subnav" id="act-subnav" role="tablist" aria-label="Việc cần làm">
++      <button class="subbtn" role="tab" data-sub="dept" aria-selected="true"><b>Thay đổi mạng</b><span>thêm phòng ban, nạp tệp intent</span></button>
++      <button class="subbtn" role="tab" data-sub="plan" aria-selected="false"><b>Đồng bộ thiết bị</b><span>xem trước, áp dụng</span></button>
++      <button class="subbtn" role="tab" data-sub="maint" aria-selected="false"><b>Bảo trì</b><span>tạm im cảnh báo khi can thiệp</span></button>
+     </div>
+ 
+     <div class="subpane" data-sub="dept">
+-    <div class="card">
+-      <h2>Thêm phòng ban mới (VLAN)</h2>
++      <div class="chgcols">
++        <div class="chgmain">
++          <div class="modeswitch" id="chg-mode" role="tablist" aria-label="Cách thay đổi mạng">
++            <button type="button" role="tab" data-mode="add" aria-selected="true">Thêm phòng ban</button>
++            <button type="button" role="tab" data-mode="intent" aria-selected="false">Nạp tệp intent</button>
++          </div>
++          <div class="modepane" data-mode="add">
+       <div class="muted" style="margin-bottom:10px">Nhập tên và số VLAN: hệ thống tự chọn subnet và gateway, tự tạo máy trạm trong lab, tự cấu hình router/switch và thêm luồng đo. Sơ đồ và tab Đo lường tự hiện phòng ban mới.</div>
+       <div class="toolbar">
+         <label>Tên phòng ban <input type="text" id="dp-name" maxlength="30" placeholder="vd. Tài chính" size="18"></label>
+@@ -684,23 +784,51 @@
+         <button class="btn danger" id="btn-dp-create" hidden>Xác nhận tạo</button>
+       </div>
+       <div id="dp-result"></div>
+-    </div>
+-
+-    <div class="card" style="margin-top:16px">
+-      <h2>Phòng ban hiện có</h2>
++          </div><!-- /mode -->
++          <div class="modepane" data-mode="intent" hidden>
++      <div class="muted" style="margin-bottom:10px">Chọn một tệp intent (.yml) hoặc sửa trực tiếp trong ô bên dưới. Hệ thống kiểm tra hợp lệ, cho xem khác biệt so với intent đang dùng và kế hoạch lệnh trên thiết bị, rồi mới cho nạp. Khi nạp: tự mở bảo trì, lưu phiên bản cũ, áp dụng có kiểm chứng; áp dụng không thành công thì tự trả lại intent cũ.</div>
++      <div class="toolbar">
++        <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
++        <button class="btn" id="btn-in-current" type="button">Lấy intent đang dùng</button>
++      </div>
++      <textarea id="in-text" class="intext" spellcheck="false" aria-label="Nội dung intent (YAML)"
++                placeholder="Chọn tệp, bấm Lấy intent đang dùng, hoặc dán nội dung YAML vào đây"></textarea>
++      <div class="toolbar" style="margin-top:10px">
++        <label>Ghi chú <input type="text" id="in-note" maxlength="200" placeholder="vd. thêm VLAN Marketing" size="28"></label>
++        <label><input type="checkbox" id="in-prune"> Gỡ cả phần thừa (--prune)</label>
++        <button class="btn primary" id="btn-in-preview" type="button">Kiểm tra và xem trước</button>
++      </div>
++      <div id="in-result"></div>
++      <div id="in-confirm" class="confirmbar" hidden>
++        <span id="in-confirm-text"></span>
++        <button class="btn danger" id="btn-in-load" type="button">Xác nhận nạp và áp dụng</button>
++        <button class="btn" id="btn-in-cancel" type="button">Hủy</button>
++      </div>
++          </div><!-- /mode -->
++        </div>
++        <aside class="chgside">
++          <h3>Phòng ban hiện có</h3>
+       <div class="tablewrap"><table id="dp-list"></table></div>
+       <div id="dr-result" style="margin-top:10px"></div>
+       <div class="toolbar" style="margin-top:10px"><button class="btn danger" id="btn-dr-confirm" hidden>Xác nhận xóa</button></div>
+       <div class="muted" style="margin-top:8px">VLAN gốc của lab demo (10, 20, 30, 99) bị khóa; chỉ xóa được phòng ban thêm bằng form phía trên. Xóa sẽ gỡ cấu hình khỏi router/switch, xóa máy trạm và được ghi vào tab Kiểm toán.</div>
+-    </div>
++          <h3>Các phiên bản intent đã nạp</h3>
++      <div class="tablewrap"><table id="in-versions"></table></div>
++      <div class="muted" style="margin-top:8px">Muốn quay lại một phiên bản: bấm “Dùng lại”, rồi Kiểm tra và xem trước, rồi nạp như bình thường.</div>
++        </aside>
++      </div>
+     </div><!-- /subpane -->
+ 
+     <div class="subpane" data-sub="plan" hidden>
+-    <div class="card">
+-      <h2>Kế hoạch và áp dụng</h2>
+-      <div class="toolbar">
++      <div class="toolbar plantools">
+         <label>Thiết bị <select id="act-node"></select></label>
+-        <button class="btn primary" id="btn-plan">Xem trước (plan)</button>
++        <button class="btn primary" id="btn-plan">Xem trước</button>
++        <span class="muted" id="act-stamp">Chưa xem trước. Xem trước chỉ đọc thiết bị, không thay đổi gì.</span>
++      </div>
++      <div id="act-verdict"></div>
++      <div id="act-plan"></div>
++      <div id="act-applybar" class="applybar" hidden>
++        <span id="act-applytext"></span>
+         <button class="btn danger" id="btn-apply">Áp dụng...</button>
+       </div>
+       <div id="apply-confirm" class="confirmbar" hidden>
+@@ -708,15 +836,12 @@
+         <button class="btn danger" id="btn-apply-yes">Xác nhận áp dụng</button>
+         <button class="btn" id="btn-apply-no">Hủy</button>
+       </div>
+-      <div id="act-meaning" class="muted" style="margin-top:10px"></div>
+-      <pre class="out" id="act-out" hidden></pre>
+-      <div class="muted" style="margin-top:8px">Áp dụng thật sẽ thay đổi thiết bị, có kiểm chứng và tự hoàn tác, và được ghi vào tab Kiểm toán với người thực hiện "netauto-web".</div>
+-    </div>
++      <div id="act-meaning" class="muted"></div>
++      <details class="rawout"><summary>Xem đầu ra gốc</summary>
++        <pre class="out" id="act-out">Chưa có.</pre></details>
+     </div><!-- /subpane -->
+ 
+     <div class="subpane" data-sub="maint" hidden>
+-    <div class="card">
+-      <h2>Cửa sổ bảo trì</h2>
+       <div class="toolbar">
+         <label>Thiết bị <select id="mt-node"></select></label>
+         <label>Lý do <input type="text" id="mt-reason" maxlength="200" placeholder="vd. thay cáp r1" size="28"></label>
+@@ -726,37 +851,10 @@
+       </div>
+       <div id="mt-result" class="muted"></div>
+       <div class="muted" style="margin-top:8px">Trong cửa sổ bảo trì, monitor vẫn thu thập nhưng giữ lại các lỗi thuộc phạm vi đó, và bộ tự sửa không can thiệp. Cửa sổ tự hết hạn.</div>
+-    </div>
+-    </div><!-- /subpane -->
+-
+-    <div class="subpane" data-sub="intent" hidden>
+-    <div class="card">
+-      <h2>Nạp intent</h2>
+-      <div class="muted" style="margin-bottom:10px">Chọn một tệp intent (.yml) hoặc sửa trực tiếp trong ô bên dưới. Hệ thống kiểm tra hợp lệ, cho xem khác biệt so với intent đang dùng và kế hoạch lệnh trên thiết bị, rồi mới cho nạp. Khi nạp: tự mở bảo trì, lưu phiên bản cũ, áp dụng có kiểm chứng; áp dụng không thành công thì tự trả lại intent cũ.</div>
+-      <div class="toolbar">
+-        <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
+-        <button class="btn" id="btn-in-current" type="button">Lấy intent đang dùng</button>
+-      </div>
+-      <textarea id="in-text" class="intext" spellcheck="false" aria-label="Nội dung intent (YAML)"
+-                placeholder="Chọn tệp, bấm Lấy intent đang dùng, hoặc dán nội dung YAML vào đây"></textarea>
+-      <div class="toolbar" style="margin-top:10px">
+-        <label>Ghi chú <input type="text" id="in-note" maxlength="200" placeholder="vd. thêm VLAN Marketing" size="28"></label>
+-        <label><input type="checkbox" id="in-prune"> Gỡ cả phần thừa (--prune)</label>
+-        <button class="btn primary" id="btn-in-preview" type="button">Kiểm tra và xem trước</button>
+-      </div>
+-      <div id="in-result"></div>
+-      <div id="in-confirm" class="confirmbar" hidden>
+-        <span id="in-confirm-text"></span>
+-        <button class="btn danger" id="btn-in-load" type="button">Xác nhận nạp và áp dụng</button>
+-        <button class="btn" id="btn-in-cancel" type="button">Hủy</button>
+-      </div>
+-    </div>
+-    <div class="card" style="margin-top:16px">
+-      <h2>Các phiên bản intent đã nạp</h2>
+-      <div class="tablewrap"><table id="in-versions"></table></div>
+-      <div class="muted" style="margin-top:8px">Muốn quay lại một phiên bản: bấm “Đưa vào ô soạn”, rồi Kiểm tra và xem trước, rồi nạp như bình thường.</div>
+-    </div>
++      <h3 class="subhead">Cửa sổ đang mở</h3>
++      <div id="mt-active" class="muted">Không có cửa sổ nào.</div>
+     </div><!-- /subpane -->
++    </section>
+   </div>
+ </main>
+ </div><!-- /frame -->
+@@ -974,6 +1072,7 @@ function renderHero(h) {
+ var BASE_TITLE = document.title;
+ var alertState = {seen: null, timer: null, count: 0};
+ function renderAlert(status) {
++  lastStatus = status;
+   var h = status.headline || {}, n = h.open || 0, tone = h.critical ? "bad" : "warn";
+   var a = $("alert"), b = $("nav-badge");
+   a.hidden = !n; b.hidden = !n;
+@@ -1739,37 +1838,145 @@ function fillNodes(select, allText) {
+   });
+ }
+ 
+-function showOutput(res) {
+-  $("act-meaning").textContent = "Mã thoát " + res.exit_code + ": " + res.meaning;
+-  var out = $("act-out"); out.hidden = false; out.textContent = res.output || "(không có đầu ra)";
++// ---- Ngày 39: Đồng bộ thiết bị. Kế hoạch đến dạng dữ liệu (plan --json) và được vẽ thành kết luận + bảng.
++var KIND_TEXT = {"addr": "địa chỉ IP", "bridge": "tạo bridge br0", "bridge-up": "bật bridge br0",
++                 "port-master": "gắn cổng vào bridge", "port-up": "bật cổng", "vlan-del-default": "bỏ VLAN 1 mặc định",
++                 "vlan-access": "VLAN của cổng access", "vlan-trunk": "VLAN trên trunk", "subif": "tạo giao diện con",
++                 "subif-up": "bật giao diện con", "sysctl": "bật chuyển tiếp gói", "default-route": "đường mặc định",
++                 "ospf": "cấu hình OSPF", "device": "thiết bị", "addr-extra": "IP thừa", "subif-extra": "giao diện con thừa",
++                 "vlan-extra": "VLAN thừa", "ospf-extra": "cấu hình OSPF thừa"};
++var ACT_TEXT = {add: "THÊM", remove: "THỪA", blocked: "CHẶN", unknown: "CHƯA RÕ"};
++var ROLE_TEXT = {router: "Router", "switch": "Switch", host: "Máy trạm"};
++var planState = {plan: null, node: null, at: null};
++var ACT_BUTTONS = ["btn-plan", "btn-apply", "btn-apply-yes"];
++function busy(buttons, on) { buttons.forEach(function (id) { $(id).disabled = on; }); }
++function verdictBox(title, tone, counts, note) {
++  var v = $("act-verdict"); clear(v);
++  var box = el("div", "verdict " + tone);
++  box.appendChild(el("span", "led " + (tone === "info" ? "" : tone)));
++  box.appendChild(el("b", "", title));
++  if (counts) box.appendChild(counts);
++  if (note) box.appendChild(el("div", "note", note));
++  v.appendChild(box);
++}
++function planReset() {
++  planState = {plan: null, node: null, at: null};
++  clear($("act-verdict")); clear($("act-plan"));
++  $("act-applybar").hidden = true; $("apply-confirm").hidden = true;
++  $("act-stamp").textContent = "Chưa xem trước. Xem trước chỉ đọc thiết bị, không thay đổi gì.";
++}
++function scopeText(node) { return node ? "thiết bị " + node : "toàn mạng"; }
++function itemRow(it) {
++  var tr = el("tr", "pitem");
++  var a = el("td"); a.appendChild(el("span", "act " + it.action, ACT_TEXT[it.action] || it.action));
++  tr.appendChild(a);
++  var what = el("td");
++  what.appendChild(el("div", "", (KIND_TEXT[it.kind] || it.kind) + (it.target && it.kind !== "device" ? ": " + it.target : "")));
++  if (it.command && it.kind !== "ospf") { var c = el("div"); c.style.marginTop = "4px"; c.appendChild(el("code", "", it.command)); what.appendChild(c); }
++  var why = it.reason;
++  if (it.action === "remove") why = (why ? why + ". " : "") + "Chỉ gỡ khi được duyệt. Tạm thời: python3 -m netauto.apply --node " + it.node + " --prune";
++  if (it.action === "unknown") why = (why ? why + ". " : "") + "Sẽ được gửi lại khi áp dụng.";
++  if (why) what.appendChild(el("div", "why", why));
++  tr.appendChild(what);
++  return tr;
+ }
+-function showActionError(e) {
+-  $("act-meaning").textContent = "Không thực hiện được: " + e.message;
+-  $("act-out").hidden = true;
++function renderPlan(r) {
++  $("act-out").textContent = r.plan ? JSON.stringify(r.plan, null, 2) : (r.output || "(không có đầu ra)");
++  $("act-meaning").textContent = "";
++  var p = r.plan;
++  if (!p) {
++    verdictBox("Không đọc được kế hoạch dạng bảng", "bad", null, "Mã thoát " + r.exit_code + ": " + r.meaning + ". Xem đầu ra gốc bên dưới.");
++    document.querySelector("details.rawout").open = true;
++    return;
++  }
++  var s = p.summary, tone = s.blocked ? "bad" : (s.add || s.remove ? "warn" : "ok");
++  var title;
++  if (tone === "ok") title = (planState.node ? planState.node : "Toàn mạng") + " khớp intent: không có gì cần thay đổi";
++  else {
++    var parts = [];
++    if (s.add) parts.push(s.add + " mục cần thêm");
++    if (s.remove) parts.push(s.remove + " mục thừa cần duyệt gỡ");
++    if (s.blocked) parts.push(s.blocked + " mục bị chặn");
++    title = (planState.node ? planState.node : "Toàn mạng") + " lệch intent: " + parts.join(", ");
++  }
++  var counts = el("div", "counts");
++  [["ok", "đã đúng"], ["add", "cần thêm"], ["remove", "thừa"], ["blocked", "bị chặn"], ["unknown", "chưa đọc được"]].forEach(function (c) {
++    var sp = el("span"); sp.appendChild(el("strong", "", s[c[0]])); sp.appendChild(document.createTextNode(" " + c[1])); counts.appendChild(sp);
++  });
++  var note = s.blocked ? "Áp dụng sẽ bị từ chối khi còn mục bị chặn (thiếu cổng hoặc thiết bị không truy cập được). Xem Cách khắc phục ở tab Sự cố."
++           : (!s.add && s.remove ? "Không có gì để thêm. Phần thừa cần người duyệt gỡ." : "");
++  verdictBox(title, tone, counts, note);
++  var byNode = {};
++  p.items.forEach(function (it) { (byNode[it.node] = byNode[it.node] || []).push(it); });
++  var busyDevs = p.devices.filter(function (d) { return d.add + d.remove + d.blocked + d.unknown > 0; });
++  var okDevs = p.devices.filter(function (d) { return d.add + d.remove + d.blocked + d.unknown === 0; });
++  var box = $("act-plan"); clear(box);
++  if (busyDevs.length || (okDevs.length && p.devices.length > 1)) {
++    var table = el("table", "ptable");
++    var head = el("tr"); ["Thiết bị / mục", "Việc sẽ làm"].forEach(function (h) { head.appendChild(el("th", "", h)); });
++    table.appendChild(head);
++    busyDevs.forEach(function (d) {
++      var tr = el("tr", "pdev"), td = el("td");
++      td.appendChild(el("div", "name", d.node));
++      td.appendChild(el("div", "role", (ROLE_TEXT[hubRole(d.node)] || "") + (d.ok ? " · " + d.ok + " mục đã đúng" : "")));
++      tr.appendChild(td); tr.appendChild(el("td")); table.appendChild(tr);
++      byNode[d.node].filter(function (it) { return it.action !== "ok"; }).forEach(function (it) { table.appendChild(itemRow(it)); });
++    });
++    if (okDevs.length && p.devices.length > 1) {
++      var tr2 = el("tr", "pdev"), td2 = el("td");
++      td2.appendChild(el("div", "name", okDevs.length + " thiết bị khác khớp intent"));
++      td2.appendChild(el("div", "role", okDevs.map(function (d) { return d.node; }).join(", ")));
++      tr2.appendChild(td2); tr2.appendChild(el("td", "", "Không có việc gì")); table.appendChild(tr2);
++    }
++    box.appendChild(table);
++  }
++  var canApply = p.summary.add > 0 && p.summary.blocked === 0;      // chỉ mời áp dụng khi có việc thêm và không bị chặn
++  $("act-applybar").hidden = !canApply;
++  if (canApply) $("act-applytext").textContent = "Sẽ áp dụng " + s.add + " mục cần thêm lên " + scopeText(planState.node)
++    + ". Có kiểm chứng sau khi áp dụng và tự hoàn tác nếu hỏng." + (s.remove ? " Phần thừa không bị gỡ." : "");
++  if (!planState.node) { hub.planDevices = p.devices; hub.planAt = planState.at; renderFleet(); }
++}
++function runPlan() {
++  var node = $("act-node").value || null;
++  planReset(); busy(ACT_BUTTONS, true);
++  verdictBox("Đang đọc " + scopeText(node) + " và lập kế hoạch...", "info");
++  return postJSON("/api/plan", {node: node, structured: true}).then(function (r) {
++    planState = {plan: r.plan, node: node, at: new Date()};
++    $("act-stamp").textContent = "Xem trước lúc " + stampMs(planState.at.getTime()) + " · đọc trực tiếp từ thiết bị";
++    renderPlan(r);
++  }).catch(function (e) { verdictBox("Không xem trước được", "bad", null, e.message); })
++    .then(function () { busy(ACT_BUTTONS, false); });
++}
++function goPlan(node) {
++  actChoose("plan");
++  $("act-node").value = node || "";
++  runPlan();
++  $("act-subnav").scrollIntoView({block: "start", behavior: "smooth"});
+ }
+-function busy(buttons, on) { buttons.forEach(function (id) { $(id).disabled = on; }); }
+-var ACT_BUTTONS = ["btn-plan", "btn-apply", "btn-apply-yes"];
+ 
+ function initActions() {
+-  fillNodes($("act-node"), "Tất cả thiết bị");
++  fillNodes($("act-node"), "Toàn mạng (tất cả thiết bị)");
+   fillNodes($("mt-node"), "Tất cả thiết bị");
+-  $("btn-plan").addEventListener("click", function () {
+-    busy(ACT_BUTTONS, true); $("act-meaning").textContent = "Đang lập kế hoạch...";
+-    postJSON("/api/plan", {node: $("act-node").value || null}).then(showOutput).catch(showActionError)
+-      .then(function () { busy(ACT_BUTTONS, false); });
+-  });
++  $("act-node").addEventListener("change", planReset);
++  $("btn-plan").addEventListener("click", runPlan);
+   $("btn-apply").addEventListener("click", function () {
+-    var n = $("act-node").value;
+-    $("apply-confirm-text").textContent = "Áp dụng thay đổi lên " + (n ? "thiết bị " + n : "TẤT CẢ thiết bị") +
++    if (!planState.plan) return;
++    $("apply-confirm-text").textContent = "Áp dụng " + planState.plan.summary.add + " mục lên " + scopeText(planState.node) +
+       "? Thao tác này thay đổi thiết bị thật.";
+     $("apply-confirm").hidden = false;
+   });
+   $("btn-apply-no").addEventListener("click", function () { $("apply-confirm").hidden = true; });
+   $("btn-apply-yes").addEventListener("click", function () {
+-    $("apply-confirm").hidden = true;
+-    busy(ACT_BUTTONS, true); $("act-meaning").textContent = "Đang áp dụng, có thể mất vài chục giây...";
+-    postJSON("/api/apply", {node: $("act-node").value || null, confirm: true}).then(showOutput).catch(showActionError)
+-      .then(function () { busy(ACT_BUTTONS, false); refresh(); });
++    var node = planState.node;
++    $("apply-confirm").hidden = true; $("act-applybar").hidden = true;
++    busy(ACT_BUTTONS, true); verdictBox("Đang áp dụng lên " + scopeText(node) + ", có thể mất vài chục giây...", "info");
++    postJSON("/api/apply", {node: node, confirm: true}).then(function (r) {
++      $("act-out").textContent = r.output || "(không có đầu ra)";
++      verdictBox(r.exit_code === 0 ? "Đã áp dụng xong" : "Áp dụng chưa thành công", r.exit_code === 0 ? "ok" : "bad", null,
++                 "Mã thoát " + r.exit_code + ": " + r.meaning + " Đang xem trước lại để kiểm tra...");
++      busy(ACT_BUTTONS, false);
++      setTimeout(runPlan, 1200); refresh();
++    }).catch(function (e) { verdictBox("Không áp dụng được", "bad", null, e.message); busy(ACT_BUTTONS, false); });
+   });
+   $("btn-mt-open").addEventListener("click", function () {
+     postJSON("/api/maintenance/open", {nodes: $("mt-node").value || "*", reason: $("mt-reason").value,
+@@ -1978,19 +2185,179 @@ function refreshUsers() {
+ }
+ 
+ // ---- 33A: thanh công cụ trong tab Thao tác
++var actChoose = function () {};
++function chooseMode(mode) {
++  Array.prototype.forEach.call(document.querySelectorAll("#chg-mode button"), function (b) {
++    b.setAttribute("aria-selected", b.getAttribute("data-mode") === mode ? "true" : "false");
++  });
++  Array.prototype.forEach.call(document.querySelectorAll("#tab-actions .modepane"), function (p) {
++    p.hidden = p.getAttribute("data-mode") !== mode;
++  });
++  if (mode === "intent" && !$("in-text").value) $("btn-in-current").click();      // mở là thấy intent đang dùng
++}
+ function initActionNav() {
+   var buttons = Array.prototype.slice.call(document.querySelectorAll("#act-subnav .subbtn"));
+   function choose(name) {
++    if (name === "intent") { name = "dept"; chooseMode("intent"); }       // mục "Nạp intent" cũ nay nằm trong Thay đổi mạng
+     buttons.forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-sub") === name ? "true" : "false"); });
+     Array.prototype.forEach.call(document.querySelectorAll("#tab-actions .subpane"), function (p) {
+       p.hidden = (p.getAttribute("data-sub") !== name);
+     });
+     try { sessionStorage.setItem("actSub", name); } catch (e) { /* bị chặn thì thôi, chỉ không nhớ mục đã chọn */ }
+   }
++  actChoose = choose;
+   buttons.forEach(function (b) { b.addEventListener("click", function () { choose(b.getAttribute("data-sub")); }); });
++  Array.prototype.forEach.call(document.querySelectorAll("#chg-mode button"), function (b) {
++    b.addEventListener("click", function () { chooseMode(b.getAttribute("data-mode")); });
++  });
+   var saved = null;
+   try { saved = sessionStorage.getItem("actSub"); } catch (e) { saved = null; }
+-  choose(buttons.some(function (b) { return b.getAttribute("data-sub") === saved; }) ? saved : "dept");
++  choose(saved === "intent" || buttons.some(function (b) { return b.getAttribute("data-sub") === saved; }) ? saved : "dept");
++}
++
++// ---- Ngày 39: phần trên của Trung tâm Thao tác (tự làm mới; KHÔNG đụng vào các ô đang nhập)
++var hub = {nodes: [], events: [], maint: null, intent: null, audit: null, planDevices: null, planAt: null};
++var lastStatus = null;
++function hubRole(node) {
++  for (var i = 0; i < hub.nodes.length; i++) if (hub.nodes[i].name === node) return hub.nodes[i].role;
++  return "";
++}
++function refreshActionsHub() {
++  return Promise.all([
++    getJSON("/api/topology"), getJSON("/api/events?state=open"), getJSON("/api/maintenance"),
++    getJSON("/api/intent").catch(function () { return null; }),
++    getJSON("/api/audit?category=action&limit=20").catch(function () { return null; })
++  ]).then(function (res) {
++    hub.nodes = res[0].nodes; hub.events = res[1].events; hub.maint = res[2]; hub.intent = res[3]; hub.audit = res[4];
++    renderFleet(); renderSuggestions(); renderFacts(); fillPlanNodes(); renderMaintList();
++  });
++}
++function renderFleet() {
++  var fresh = hub.planDevices && hub.planAt && (Date.now() - hub.planAt.getTime()) < 5 * 60 * 1000;
++  var plan = {};
++  if (fresh) hub.planDevices.forEach(function (d) { plan[d.node] = d; });
++  var groups = [["router", "Router"], ["switch", "Switch"], ["host", "Máy trạm"]];
++  var total = 0, okCount = 0, worst = "ok";
++  var box = $("act-fleet"); clear(box);
++  groups.forEach(function (g) {
++    var col = el("div", "fgroup" + (g[0] === "host" ? " hosts" : ""));
++    col.appendChild(el("h3", "", g[1]));
++    var chips = el("div", "chips");
++    hub.nodes.filter(function (n) { return n.role === g[0]; }).forEach(function (n) {
++      var tone = "ok", text = "Khớp";
++      if (fresh && plan[n.name]) {
++        var d = plan[n.name];
++        if (d.blocked) { tone = "bad"; text = "Bị chặn"; }
++        else if (d.add) { tone = "warn"; text = "Cần thêm " + d.add; }
++        else if (d.remove) { tone = "warn"; text = "Thừa " + d.remove + " mục"; }
++      } else if (n.incidents.length) {
++        tone = n.status === "bad" ? "bad" : "warn"; text = n.incidents.length + " sự cố";
++      }
++      total += 1; if (tone === "ok") okCount += 1;
++      if (tone === "bad" || (tone === "warn" && worst === "ok")) worst = tone;
++      var chip = el("button", "devchip" + (tone === "ok" ? "" : " " + tone));
++      chip.type = "button"; chip.title = "Xem trước " + n.name + " ở mục Đồng bộ thiết bị";
++      chip.appendChild(el("span", "led " + tone)); chip.appendChild(el("b", "", n.name)); chip.appendChild(el("span", "st", text));
++      chip.addEventListener("click", function () { goPlan(n.name); });
++      chips.appendChild(chip);
++    });
++    col.appendChild(chips); box.appendChild(col);
++  });
++  var sum = $("act-fleet-sum"); clear(sum);
++  sum.appendChild(el("div", "", "Thiết bị so với intent"));
++  sum.appendChild(el("div", "state " + worst, okCount + "/" + total + " thiết bị khớp"));
++  sum.appendChild(el("div", "", fresh ? "Theo lần xem trước toàn mạng lúc " + stampMs(hub.planAt.getTime())
++                                      : "Theo giám sát (sự cố đang mở), cập nhật " + stampMs(Date.now())));
++  var iv = el("div"); iv.style.marginTop = "8px";
++  iv.appendChild(document.createTextNode("Intent đang dùng: "));
++  iv.appendChild(el("b", "", intentVersionText()));
++  sum.appendChild(iv);
++}
++function intentVersionText() {
++  var it = hub.intent;
++  if (!it) return "không đọc được";
++  var v = (it.versions || []).filter(function (x) { return x.sha === it.sha; })[0];
++  return v ? "phiên bản #" + v.id : "chưa lưu phiên bản (" + it.sha.substr(0, 8) + ")";
++}
++function openAdvice(id) {
++  evState.advice[id] = true; loadAdvice(id);
++  location.hash = "#incidents";
++}
++function buildSuggestions(events, maintenance, status) {
++  var out = [];
++  var WHY = {
++    "approve": "Bộ tự sửa không gỡ cấu hình thừa. Kiểm tra tab Kiểm toán xem nó có do ai đó cố ý thêm không, rồi duyệt gỡ.",
++    "auto": "Thuộc danh sách tự sửa: bộ tự sửa sẽ xử lý khi sự cố mở đủ 15 giây.",
++    "human": "Không sửa được bằng lệnh cấu hình tự động; cần người kiểm tra.",
++    "symptom": "Hệ quả của một lỗi khác; sửa lỗi gốc thì sự cố này tự đóng."
++  };
++  (events || []).forEach(function (e) {
++    var s = {tone: e.severity === "critical" ? "bad" : "warn", what: e.node + ": " + e.message, label: e.label, why: WHY[e.label] || ""};
++    if (e.label === "approve") s.button = ["Xem kế hoạch", function () { goPlan(e.node); }, true];
++    else if (e.label === "auto") s.button = ["Xem sự cố", function () { openAdvice(e.id); }, false];
++    else s.button = ["Cách khắc phục", function () { openAdvice(e.id); }, true];
++    if (e.label === "auto" && e.fix && e.fix.ok === false) s.why = "Bộ tự sửa đã thử nhưng chưa thành công: cần người xem.";
++    out.push(s);
++  });
++  ((maintenance && maintenance.active) || []).forEach(function (w) {
++    out.push({tone: "warn", what: "Đang bảo trì: " + (w.nodes === "*" ? "mọi thiết bị" : w.nodes) + (w.reason ? " (" + w.reason + ")" : ""),
++              why: "Bộ tự sửa không can thiệp và lỗi trong phạm vi này bị giữ lại. Cửa sổ hết hạn lúc " + stamp(w.expires_at) + ".",
++              button: ["Mục Bảo trì", function () { actChoose("maint"); }, false]});
++  });
++  if (status && status.breaker_open) out.push({tone: "bad", what: "Bộ tự sửa đã ngắt (cầu chì)",
++    why: "Tự sửa thất bại nhiều lần liên tiếp nên dừng hẳn, chờ người xử lý.",
++    button: ["Xem Tự sửa", function () { location.hash = "#fixes"; }, false]});
++  if (!out.length) out.push({tone: "ok", what: "Mạng đang khớp intent, không có việc gì cần làm",
++    why: "Muốn thay đổi mạng: thêm phòng ban mới hoặc nạp một tệp intent.",
++    button: ["Thay đổi mạng", function () { actChoose("dept"); }, false]});
++  return out;
++}
++function renderSuggestions() {
++  var list = $("act-sugg"); clear(list);
++  buildSuggestions(hub.events, hub.maint, lastStatus).forEach(function (s) {
++    var li = el("li");
++    li.appendChild(el("span", "led " + s.tone));
++    var body = el("div"), what = el("div", "what", s.what);
++    if (s.label && LABEL_NAME[s.label]) what.appendChild(el("span", "tag lb lb-" + s.label, LABEL_NAME[s.label]));
++    body.appendChild(what); body.appendChild(el("div", "why", s.why)); li.appendChild(body);
++    var b = el("button", "btn" + (s.button[2] ? " primary" : ""), s.button[0]); b.type = "button";
++    b.addEventListener("click", s.button[1]); li.appendChild(b);
++    list.appendChild(li);
++  });
++}
++function factRow(dl, label, value, tone) {
++  var d = el("div"); d.appendChild(el("dt", "", label)); d.appendChild(el("dd", tone || "", value)); dl.appendChild(d);
++}
++function renderFacts() {
++  var dl = $("act-facts"); clear(dl);
++  var st = lastStatus || {}, active = (hub.maint && hub.maint.active) || [];
++  var mon = (st.headline || {}).monitor;
++  factRow(dl, "Giám sát", mon === "alive" ? "Đang chạy" : "Không chạy", mon === "alive" ? "ok" : "bad");
++  factRow(dl, "Bộ tự sửa", st.breaker_open ? "Đã ngắt (cầu chì)" : "Sẵn sàng", st.breaker_open ? "bad" : "ok");
++  factRow(dl, "Bảo trì", active.length ? active.length + " cửa sổ đang mở" : "Không có cửa sổ nào", active.length ? "warn" : "");
++  var last = hub.audit && hub.audit.items && hub.audit.items[0];
++  factRow(dl, "Thay đổi gần nhất", last ? (last.result.charAt(0) + last.result.slice(1).toLowerCase()) + " lúc " + stamp(last.at) : "Chưa có");
++  factRow(dl, "Intent đang dùng", intentVersionText());
++}
++function fillPlanNodes() {
++  var sel = $("act-node"), keep = sel.value, count = {};
++  hub.events.forEach(function (e) { count[e.node] = (count[e.node] || 0) + 1; });
++  Array.prototype.forEach.call(sel.options, function (o) {
++    if (!o.value) return;
++    o.textContent = o.value + (count[o.value] ? " (" + count[o.value] + " sự cố)" : "");
++  });
++  sel.value = keep;
++}
++function renderMaintList() {
++  var box = $("mt-active"), active = (hub.maint && hub.maint.active) || [];
++  clear(box);
++  if (!active.length) { box.textContent = "Không có cửa sổ nào."; return; }
++  var ul = el("ul", "dplist");
++  active.forEach(function (w) {
++    ul.appendChild(el("li", "", "#" + w.id + " · " + (w.nodes === "*" ? "mọi thiết bị" : w.nodes) + " · " + (w.reason || "không ghi lý do")
++                    + " · hết hạn " + stamp(w.expires_at) + " · mở bởi " + w.actor));
++  });
++  box.appendChild(ul);
+ }
+ 
+ // ---- Ngày 37: nạp intent (xem trước bắt buộc; sửa nội dung sau khi xem trước thì phải xem trước lại)
+@@ -2054,7 +2421,7 @@ function refreshIntentVersions() {
+       tr.appendChild(el("td", "", v.actor));
+       tr.appendChild(el("td", "", (v.note || v.source || "") + (v.sha === d.sha ? " (đang dùng)" : "")));
+       tr.appendChild(el("td", "", v.sha.substr(0, 12)));
+-      var td = el("td", ""); var b = el("button", "btn", "Đưa vào ô soạn"); b.type = "button";
++      var td = el("td", ""); var b = el("button", "btn", "Dùng lại"); b.type = "button"; b.title = "Đưa phiên bản này vào ô soạn để xem trước và nạp lại";
+       b.addEventListener("click", function () {
+         getJSON("/api/intent/versions/" + v.id).then(function (x) {
+           $("in-text").value = x.text; inReset(); clear($("in-result"));
+@@ -2681,10 +3048,9 @@ function initCharts() {
+   });
+ }
+ 
+-function noRefresh() { return Promise.resolve(); }   // tab Thao tác không tự làm mới (giữ nguyên chữ đang nhập)
+ 
+ var TABS = {overview: refreshOverview, map: refreshMap, charts: refreshCharts, incidents: refreshIncidents, fixes: refreshFixes,
+-            measure: refreshMeasure, audit: refreshAudit, actions: noRefresh, users: refreshUsers, config: refreshConfig};
++            measure: refreshMeasure, audit: refreshAudit, actions: refreshActionsHub, users: refreshUsers, config: refreshConfig};
+ 
+ function currentTab() {
+   var name = (location.hash || "#overview").substr(1).split("/")[0];        // "#incidents/history" vẫn là tab Sự cố
+diff --git a/src/netauto/web.py b/src/netauto/web.py
+index 1c545ea..1a50cd6 100644
+--- a/src/netauto/web.py
++++ b/src/netauto/web.py
+@@ -13,6 +13,7 @@ Tài liệu API tự sinh: http://127.0.0.1:8000/docs
+ """
+ import argparse
+ import hmac
++import json
+ import secrets
+ import subprocess
+ import threading
+@@ -38,6 +39,7 @@ CONFIG_CACHE_S = 3
+ 
+ class PlanBody(BaseModel):
+     node: str | None = None
++    structured: bool = False          # Ngày 39: true = trả kế hoạch dạng dữ liệu (plan --json)
+ 
+ 
+ class ApplyBody(BaseModel):
+@@ -97,6 +99,18 @@ class CloseBody(BaseModel):
+     id: int | None = None
+ 
+ 
++def parse_plan_json(text: str):
++    """Dòng JSON cuối cùng trong đầu ra của plan --json; None nếu không có (lỗi, cảnh báo lạ): trang sẽ hiện chữ."""
++    for line in reversed((text or "").splitlines()):
++        line = line.strip()
++        if line.startswith("{"):
++            try:
++                return json.loads(line)
++            except ValueError:
++                return None
++    return None
++
++
+ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=actions,
+                dept=deptexec, intent_path: str = INTENT_PATH, lab_path: str = deptexec.LAB_PATH,
+                auth_enabled: bool = False, view=configview) -> FastAPI:
+@@ -254,10 +268,13 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
+         acting(request)
+         node = checked_node(body.node)
+         try:
+-            code, text = runner.run_plan(node, db_path)
++            code, text = runner.run_plan_json(node) if body.structured else runner.run_plan(node, db_path)
+         except subprocess.TimeoutExpired:
+             raise HTTPException(504, "Lập kế hoạch quá lâu nên đã bị dừng.") from None
+-        return shown("plan", code, text)
++        result = shown("plan", code, text)
++        if body.structured:
++            result["plan"] = parse_plan_json(text)
++        return result
+ 
+     @app.post("/api/apply", dependencies=[Depends(guard)])
+     def apply(body: ApplyBody, request: Request):
