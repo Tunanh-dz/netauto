@@ -256,6 +256,8 @@ def required_role(method: str, path: str) -> str:
     """Vai trò tối thiểu cho một yêu cầu. Chưa khai báo thì đòi admin (đóng theo mặc định)."""
     if path == "/api/users" or path.startswith("/api/users/"):
         return "admin"
+    if path == "/api/lab" or path.startswith("/api/lab/"):     # Ngày 41: gây lỗi để đo, kể cả xem trạng thái
+        return "admin"
     if method in ("GET", "HEAD"):
         return "viewer"
     if method == "POST":

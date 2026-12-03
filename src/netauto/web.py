@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, risk, webauth, webdata
+from netauto import actions, auth, configview, db, department, deptexec, intentload, labjobs, maintenance, risk, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -101,6 +101,14 @@ class CloseBody(BaseModel):
     id: int | None = None
 
 
+class LabStartBody(BaseModel):
+    kind: str = ""                    # single | batch (Ngày 41)
+    faults: list[str] = []
+    runs: int = 1
+    remediate: bool = True
+    confirm: bool = False
+
+
 def parse_plan_json(text: str):
     """Dòng JSON cuối cùng trong đầu ra của plan --json; None nếu không có (lỗi, cảnh báo lạ): trang sẽ hiện chữ."""
     for line in reversed((text or "").splitlines()):
@@ -115,8 +123,10 @@ def parse_plan_json(text: str):
 
 def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=actions,
                dept=deptexec, intent_path: str = INTENT_PATH, lab_path: str = deptexec.LAB_PATH,
-               auth_enabled: bool = False, view=configview) -> FastAPI:
-    """auth_enabled=True: mọi yêu cầu (trừ trang đăng nhập) cần phiên đăng nhập và đủ vai trò (33B)."""
+               auth_enabled: bool = False, view=configview, lab_mode: bool | None = None, lab=labjobs) -> FastAPI:
+    """auth_enabled=True: mọi yêu cầu (trừ trang đăng nhập) cần phiên đăng nhập và đủ vai trò (33B).
+    lab_mode=True: có thêm các đường /api/lab để gây lỗi có chủ đích (Ngày 41). None = theo NETAUTO_LAB_MODE."""
+    lab_mode = labjobs.enabled() if lab_mode is None else lab_mode
     def authz(request: Request):
         request.state.user = None
         if not auth_enabled:
@@ -492,6 +502,54 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             config_cache[node] = (time.monotonic(), result)
             return result
 
+    # ------------------------------------------------------------ gây lỗi để đo (Ngày 41, chỉ ở chế độ lab)
+    if lab_mode:
+        def lab_conn():
+            conn = db.connect(db_path)
+            webdata.ensure_all(conn)
+            lab.ensure_schema(conn)
+            return conn
+
+        @app.get("/api/lab")
+        def lab_status():
+            conn = lab_conn()
+            try:
+                return lab.status(conn, db_path)
+            finally:
+                conn.close()
+
+        @app.post("/api/lab/start", dependencies=[Depends(guard)])
+        def lab_start(body: LabStartBody, request: Request):
+            if not body.confirm:
+                raise HTTPException(400, "Gây lỗi thật phải gửi confirm=true.")
+            acting(request)
+            conn = lab_conn()
+            try:
+                job = lab.start(conn, db_path, {"kind": body.kind, "faults": body.faults, "runs": body.runs,
+                                                "remediate": body.remediate}, actions.current_actor.get())
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
+            except lab.Refused as exc:
+                raise HTTPException(409, str(exc)) from None
+            finally:
+                conn.close()
+            noted(request, "ĐO LƯỜNG BẮT ĐẦU", {"job": job["id"], "kind": "thử một lỗi" if job["kind"] == "single" else "đợt đo",
+                                                "faults": job["faults"], "runs": job["runs"],
+                                                "remediate": "có" if job["remediate"] else "không"})
+            return {"ok": True, "job": job}
+
+        @app.post("/api/lab/stop", dependencies=[Depends(guard)])
+        def lab_stop(request: Request):
+            conn = lab_conn()
+            try:
+                job = lab.stop(conn)
+            except lab.Refused as exc:
+                raise HTTPException(409, str(exc)) from None
+            finally:
+                conn.close()
+            noted(request, "ĐO LƯỜNG DỪNG", {"job": job["id"]})
+            return {"ok": True, "job": job}
+
     # ------------------------------------------------------------ đăng nhập và tài khoản (33B)
     @app.get("/api/login-info")
     def login_info():
@@ -594,6 +652,8 @@ def main(argv=None) -> None:
                     help="TẮT đăng nhập (chỉ để thử trên máy riêng; ai mở được trang đều thao tác được)")
     args = ap.parse_args(argv)
     os.environ.setdefault("NETAUTO_ACTOR", actions.ACTOR)
+    if labjobs.enabled():
+        print("!! Chế độ lab đang BẬT (NETAUTO_LAB_MODE=1): quản trị viên có nút gây lỗi để đo trên tab Đo lường.")
     if args.no_auth:
         print("!! Đăng nhập đang TẮT (--no-auth): mọi người mở được trang đều có toàn quyền.")
     else:

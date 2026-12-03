@@ -526,6 +526,33 @@
                   font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .cmdline button { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line);
                     background: var(--card); color: var(--ink); cursor: pointer; white-space: nowrap; }
+  /* Ngày 41: gây lỗi để đo (chế độ lab) */
+  .labcard { margin-bottom: 16px; }
+  .labhead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .labhead h2 { margin: 0; }
+  .labform { display: grid; gap: 12px; max-width: 760px; }
+  .labform label, .labform legend { font-weight: 600; font-size: 14px; }
+  .labform select, .labform input[type=number] { min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--card); color: var(--ink); font: inherit; }
+  .labform select { max-width: 100%; }
+  .labform fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 0; }
+  .labchecks { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .labchecks label, .labcheck { font-weight: 400; display: flex; gap: 8px; align-items: flex-start; }
+  .labrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .labready { font-size: 13px; }
+  .labready.bad { color: var(--bad); }
+  .labbar { height: 10px; border-radius: 5px; background: var(--idle-bg); overflow: hidden; margin: 8px 0 12px; }
+  .labbar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  .labsteps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+  .labsteps li { display: flex; gap: 10px; align-items: baseline; }
+  .labsteps .mk { flex: none; width: 22px; text-align: center; font-weight: 700; }
+  .labsteps .done .mk { color: var(--ok); } .labsteps .wait .mk { color: var(--warn); } .labsteps .bad .mk { color: var(--bad); }
+  .labsteps .wait { color: var(--muted); }
+  .labresult { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; background: var(--idle-bg); }
+  .labresult.ok { background: var(--ok-bg); } .labresult.bad { background: var(--bad-bg); }
+  #lab-confirm .btn { margin-left: 0; } #lab-confirm-text { flex: 1 1 320px; }
+  #lab-items { margin-bottom: 12px; }
+  @media (prefers-reduced-motion: reduce) { .labbar span { transition: none; } }
 </style>
 </head>
 <body>
@@ -692,6 +719,49 @@
   </div>
 
   <div id="tab-measure" class="panel" hidden>
+    <section id="ms-lab" class="card labcard" hidden aria-labelledby="lab-title">
+      <div class="labhead"><h2 id="lab-title">Gây lỗi để đo</h2><span class="pill warn">Chế độ lab</span></div>
+      <p class="muted msnote">Cố ý làm hỏng mạng lab để xem hệ thống phát hiện và tự sửa. Chỉ có ở môi trường thử nghiệm; lỗi luôn được khôi phục, kể cả khi bấm Dừng.</p>
+      <div class="subnav" id="lab-modes" role="tablist" aria-label="Cách đo">
+        <button class="subbtn" role="tab" type="button" data-mode="single" aria-selected="true"><b>Thử một lỗi</b><span>xem từng bước</span></button>
+        <button class="subbtn" role="tab" type="button" data-mode="batch" aria-selected="false"><b>Chạy đợt đo</b><span>nhiều lỗi, nhiều vòng</span></button>
+      </div>
+      <div id="lab-form" class="labform">
+        <div data-pane="single">
+          <label for="lab-fault">Lỗi sẽ gây</label><br>
+          <select id="lab-fault"></select>
+        </div>
+        <div data-pane="batch" hidden>
+          <fieldset><legend>Các lỗi</legend><div id="lab-faults" class="labchecks"></div></fieldset>
+          <div class="labrow" style="margin-top:10px">
+            <label for="lab-runs">Số vòng</label>
+            <input id="lab-runs" type="number" min="1" max="20" value="3">
+            <span id="lab-estimate" class="muted"></span>
+          </div>
+        </div>
+        <label class="labcheck"><input type="checkbox" id="lab-remediate" checked>
+          <span>Để hệ thống tự sửa (đo cả thời gian khắc phục) <span id="lab-rem-note" class="muted"></span></span></label>
+        <div id="lab-ready" class="labready muted" role="status"></div>
+        <div class="labrow"><button class="btn danger" id="btn-lab-start" type="button">Gây lỗi</button></div>
+        <div id="lab-confirm" class="applybar" hidden>
+          <span id="lab-confirm-text"></span>
+          <button class="btn" id="btn-lab-cancel" type="button">Hủy</button>
+          <button class="btn danger" id="btn-lab-go" type="button">Xác nhận gây lỗi</button>
+        </div>
+      </div>
+      <div id="lab-run" hidden aria-live="polite">
+        <div class="labrow"><b id="lab-run-title"></b><span id="lab-run-count" class="muted"></span></div>
+        <div class="labbar" id="lab-bar" role="progressbar" aria-label="Tiến độ đợt đo" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span id="lab-bar-fill"></span></div>
+        <ol id="lab-steps" class="labsteps"></ol>
+        <div id="lab-run-result"></div>
+        <div class="tablewrap" id="lab-items"></div>
+        <div class="labrow">
+          <button class="btn" id="btn-lab-stop" type="button">Dừng và khôi phục</button>
+          <button class="btn primary" id="btn-lab-new" type="button" hidden>Đo tiếp</button>
+        </div>
+        <details class="tableview"><summary>Đầu ra của bộ tiêm lỗi</summary><pre id="lab-log" class="rawout"></pre></details>
+      </div>
+    </section>
     <div id="ms-kpis" class="evkpis"></div>
     <div class="muted msnote">Đo trên lab bằng cách cố ý gây lỗi rồi bấm giờ. Thời gian tính từ lúc gây lỗi, không phải từ lúc hệ thống thấy lỗi.</div>
     <details class="tableview" id="ms-scope-box" hidden><summary>Phạm vi và giới hạn của số liệu</summary>
@@ -1632,10 +1702,209 @@ function renderMeasure(d) {
   renderMeasureTable(); markSelectedCard();
 }
 function refreshMeasure() {
-  return getJSON("/api/injections?limit=200").then(function (d) {
+  return Promise.all([refreshLab(), getJSON("/api/injections?limit=200").then(function (d) {
     var now = JSON.stringify(d);
     if (now === msLast) return;                       // không có gì mới: giữ nguyên trang, không làm đóng các phần người dùng đang mở
     msLast = now; renderMeasure(d);
+  })]);
+}
+
+// ---- Ngày 41: gây lỗi để đo từ web. Chỉ hiện với quản trị khi máy chủ bật chế độ lab (không bật thì /api/lab trả 404).
+var labState = {off: false, data: null, mode: "single", filled: false, pending: null, dismissed: 0, timer: null};
+
+function refreshLab() {
+  if (labState.off || ME.role !== "admin") { $("ms-lab").hidden = true; return Promise.resolve(); }
+  return fetch("/api/lab").then(function (r) {
+    if (r.status === 404 || r.status === 403) { labState.off = true; $("ms-lab").hidden = true; return null; }
+    if (r.status === 401) { location.reload(); throw new Error("Hết phiên đăng nhập"); }
+    if (!r.ok) throw new Error("/api/lab -> " + r.status);
+    return r.json();
+  }).then(function (d) {
+    if (!d) return;
+    $("ms-lab").hidden = false;
+    renderLab(d);
+  });
+}
+
+function labFill(d) {
+  if (labState.filled) return;
+  labState.filled = true;
+  var sel = $("lab-fault"), box = $("lab-faults");
+  d.faults.forEach(function (f) {
+    var o = el("option", "", f.label); o.value = f.name; sel.appendChild(o);
+    var lab = el("label"), cb = el("input");
+    cb.type = "checkbox"; cb.value = f.name; cb.checked = true;
+    cb.addEventListener("change", labEstimate);
+    lab.appendChild(cb); lab.appendChild(el("span", "", f.label));
+    box.appendChild(lab);
+  });
+  $("lab-runs").max = String(d.limits.runs_max);
+  labEstimate();
+}
+
+function labChosen() {
+  return Array.prototype.filter.call(document.querySelectorAll("#lab-faults input"), function (c) { return c.checked; })
+    .map(function (c) { return c.value; });
+}
+
+function labSpec() {
+  var rem = $("lab-remediate").checked;
+  if (labState.mode === "single") return {kind: "single", faults: [$("lab-fault").value], runs: 1, remediate: rem};
+  return {kind: "batch", faults: labChosen(), runs: parseInt($("lab-runs").value, 10) || 0, remediate: rem};
+}
+
+function labMinutes(spec) {
+  var each = spec.remediate ? 90 : 30;                // tự sửa: chờ sửa + 45 giây ân hạn + nghỉ; chỉ phát hiện: ngắn hơn
+  return Math.max(1, Math.round(spec.faults.length * spec.runs * each / 60));
+}
+
+function labEstimate() {
+  var spec = labSpec();
+  if (spec.kind !== "batch") return;
+  var n = spec.faults.length * spec.runs;
+  $("lab-estimate").textContent = n ? "= " + n + " lần gây lỗi, khoảng " + labMinutes(spec) + " phút" : "Chưa chọn lỗi nào";
+}
+
+function labChooseMode(mode) {
+  labState.mode = mode;
+  Array.prototype.forEach.call(document.querySelectorAll("#lab-modes .subbtn"), function (b) {
+    b.setAttribute("aria-selected", String(b.getAttribute("data-mode") === mode));
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#lab-form [data-pane]"), function (p) {
+    p.hidden = p.getAttribute("data-pane") !== mode;
+  });
+  $("btn-lab-start").textContent = mode === "single" ? "Gây lỗi" : "Bắt đầu đợt đo";
+  labCancel();
+  labEstimate();
+}
+
+function labStart() {
+  var spec = labSpec(), label = $("lab-fault").selectedOptions[0];
+  var rem = spec.remediate ? "Hệ thống sẽ tự phát hiện và tự sửa; nếu không kịp, lỗi được khôi phục sau 2 phút."
+                           : "Lỗi được khôi phục ngay sau khi hệ thống phát hiện.";
+  var text = spec.kind === "single"
+    ? "Sẽ cố ý gây lỗi trên lab: " + (label ? label.textContent : spec.faults[0]) + ". " + rem
+    : "Sẽ gây " + spec.faults.length * spec.runs + " lỗi (" + spec.faults.length + " loại × " + spec.runs + " vòng), khoảng " +
+      labMinutes(spec) + " phút. Trong lúc đo, cảnh báo và tin nhắn điện thoại xuất hiện như sự cố thật.";
+  labState.pending = spec;
+  $("lab-confirm-text").textContent = text;
+  $("lab-confirm").hidden = false;
+  $("btn-lab-go").focus();
+}
+
+function labCancel() { labState.pending = null; $("lab-confirm").hidden = true; }
+
+function labGo() {
+  var spec = labState.pending;
+  if (!spec) return;
+  $("btn-lab-go").disabled = true;
+  postJSON("/api/lab/start", {kind: spec.kind, faults: spec.faults, runs: spec.runs, remediate: spec.remediate, confirm: true})
+    .then(function () { labCancel(); return refreshLab(); })
+    .catch(function (e) { labCancel(); $("lab-ready").className = "labready bad"; $("lab-ready").textContent = "Không bắt đầu được: " + e.message; })
+    .then(function () { $("btn-lab-go").disabled = false; });
+}
+
+function labStop() {
+  $("btn-lab-stop").disabled = true;
+  postJSON("/api/lab/stop", {}).then(refreshLab).catch(function (e) {
+    $("lab-run-result").textContent = "Không dừng được: " + e.message;
+  }).then(function () { $("btn-lab-stop").disabled = false; });
+}
+
+function labLabel(name) {
+  var f = (labState.data ? labState.data.faults : []).filter(function (x) { return x.name === name; })[0];
+  return f ? f.label : name;
+}
+
+// Các mốc của một lần gây lỗi, viết thành chữ
+function labSteps(row, job) {
+  var out = [["done", "Đã gây lỗi lúc " + stamp(row.injected_at) + ": " + labLabel(row.fault)]];
+  if (row.seconds !== null && row.seconds !== undefined) out.push(["done", "Phát hiện sau " + num(row.seconds) + " giây: cảnh báo đã lên web và điện thoại"]);
+  else if (row.status === "missed") out.push(["bad", "Không phát hiện trong thời hạn (bỏ sót)"]);
+  else if (row.status === "invalid") out.push(["bad", "Không gây được lỗi trên thiết bị"]);
+  else out.push(["wait", "Đang chờ hệ thống phát hiện..."]);
+  if (row.fix_seconds !== null && row.fix_seconds !== undefined) out.push(["done", "Tự sửa xong sau " + num(row.fix_seconds) + " giây: mạng khỏe lại"]);
+  else if (row.restored_at) out.push(["done", job.remediate ? "Máy không sửa kịp: đã khôi phục lỗi bằng lệnh dự phòng" : "Đã khôi phục lỗi (lần này chỉ đo phát hiện)"]);
+  else if (row.status === "detected" && job.remediate) out.push(["wait", "Đang chờ tự sửa (sự cố phải tồn tại ít nhất 15 giây để tránh sửa nhầm)..."]);
+  if (job.status === "running" && (row.fix_seconds !== null || row.restored_at)) out.push(["wait", "Chờ mạng ổn định trước lần tiếp theo..."]);
+  return out;
+}
+
+function labItems(job) {
+  var box = $("lab-items"); clear(box);
+  if (job.kind !== "batch" || !job.items.length) return;
+  var t = el("table"), head = el("tr");
+  ["Lần", "Lỗi", "Kết quả", "Phát hiện (giây)", "Tự sửa (giây)"].forEach(function (h) { head.appendChild(el("th", "", h)); });
+  t.appendChild(head);
+  job.items.forEach(function (r, i) {
+    var tr = el("tr");
+    [String(i + 1), labLabel(r.fault), {detected: "Phát hiện", missed: "Bỏ sót", invalid: "Không gây được", running: "Đang đo"}[r.status] || r.status,
+     num(r.seconds), num(r.fix_seconds)].forEach(function (v) { tr.appendChild(el("td", "", v)); });
+    t.appendChild(tr);
+  });
+  box.appendChild(t);
+}
+
+function renderLab(d) {
+  labState.data = d;
+  labFill(d);
+  var job = d.job, running = job && job.status === "running";
+  var showRun = job && (running || job.id !== labState.dismissed);
+  $("lab-form").hidden = !!showRun; $("lab-modes").hidden = !!showRun; $("lab-run").hidden = !showRun;
+  var rem = $("lab-remediate");
+  rem.disabled = !d.remediation;
+  if (!d.remediation) rem.checked = false;
+  $("lab-rem-note").textContent = d.remediation ? "" : "(bộ tự sửa đang tắt)";
+  if (!labState.pending) {
+    $("lab-ready").className = "labready" + (d.ready ? " muted" : " bad");
+    $("lab-ready").textContent = d.ready ? "Mạng đang sạch, có thể gây lỗi." : "Chưa thể gây lỗi: " + d.why;
+  }
+  $("btn-lab-start").disabled = !d.ready;
+  if (!showRun) return;
+  $("lab-run-title").textContent = (job.kind === "single" ? "Thử một lỗi" : "Đợt đo #" + job.id) + " · " + job.status_text;
+  $("lab-run-count").textContent = job.kind === "batch" ? "Lần " + Math.max(job.started, 1) + "/" + job.total : "";
+  $("lab-bar").setAttribute("aria-valuemax", String(job.total));
+  $("lab-bar").setAttribute("aria-valuenow", String(job.done));
+  $("lab-bar-fill").style.width = Math.round(100 * job.done / job.total) + "%";
+  var steps = $("lab-steps"); clear(steps);
+  var row = job.current || (job.kind === "single" && job.items.length ? job.items[job.items.length - 1] : null);
+  if (row) labSteps(row, job).forEach(function (s) {
+    var li = el("li", s[0]); li.appendChild(el("span", "mk", s[0] === "done" ? "✓" : s[0] === "bad" ? "✗" : "…"));
+    li.appendChild(el("span", "", s[1])); steps.appendChild(li);
+  });
+  else if (running) steps.appendChild(el("li", "wait", "Đang kiểm tra điều kiện và chuẩn bị gây lỗi..."));
+  var res = $("lab-run-result"); clear(res);
+  if (!running) {
+    var sm = job.summary || {}, ok = job.status === "done";
+    var box = el("div", "labresult " + (ok ? "ok" : "bad"));
+    box.appendChild(el("b", "", job.status_text));
+    if (sm.runs) box.appendChild(el("div", "", "Phát hiện " + sm.detected + "/" + sm.runs +
+      (sm.median !== undefined ? ", trung vị " + num(sm.median) + " giây" : "") +
+      (job.remediate ? "; tự sửa " + sm.fixed + "/" + sm.detected + (sm.fix_median !== undefined ? ", trung vị " + num(sm.fix_median) + " giây" : "") : "") + "."));
+    if (job.status === "failed" || job.status === "lost") box.appendChild(el("div", "", "Nếu mạng chưa khỏe, chạy: bash scripts/ensure.sh"));
+    res.appendChild(box);
+  }
+  labItems(job);
+  $("lab-log").textContent = job.log || "";
+  $("btn-lab-stop").hidden = !running;
+  $("btn-lab-stop").textContent = job.stopping ? "Đang dừng..." : "Dừng và khôi phục";
+  $("btn-lab-new").hidden = running;
+  if (running && !labState.timer && currentTab() === "measure")
+    labState.timer = setTimeout(function () { labState.timer = null; refreshLab(); }, 1500);   // đang đo: cập nhật nhanh hơn chu kỳ 5 giây
+}
+
+function initLab() {
+  Array.prototype.forEach.call(document.querySelectorAll("#lab-modes .subbtn"), function (b) {
+    b.addEventListener("click", function () { labChooseMode(b.getAttribute("data-mode")); });
+  });
+  $("lab-runs").addEventListener("input", labEstimate);
+  $("btn-lab-start").addEventListener("click", labStart);
+  $("btn-lab-cancel").addEventListener("click", labCancel);
+  $("btn-lab-go").addEventListener("click", labGo);
+  $("btn-lab-stop").addEventListener("click", labStop);
+  $("btn-lab-new").addEventListener("click", function () {
+    if (labState.data && labState.data.job) labState.dismissed = labState.data.job.id;
+    if (labState.data) renderLab(labState.data);
   });
 }
 
@@ -1659,11 +1928,14 @@ var RESULT_HELP = {
   "TÀI KHOẢN MỞ KHÓA": "Quản trị viên mở khóa một tài khoản.",
   "TÀI KHOẢN ĐỔI MẬT KHẨU": "Mật khẩu của một tài khoản được đổi; các phiên đang đăng nhập của tài khoản đó bị kết thúc.",
   "BẢO TRÌ MỞ": "Mở cửa sổ bảo trì: giám sát vẫn thu thập nhưng giữ lại cảnh báo thuộc phạm vi đó, tự sửa không can thiệp.",
-  "BẢO TRÌ ĐÓNG": "Cửa sổ bảo trì được đóng."
+  "BẢO TRÌ ĐÓNG": "Cửa sổ bảo trì được đóng.",
+  "ĐO LƯỜNG BẮT ĐẦU": "Quản trị viên bắt đầu gây lỗi có chủ đích trên lab để đo phát hiện và tự sửa (chỉ có ở chế độ lab).",
+  "ĐO LƯỜNG DỪNG": "Đợt đo bị dừng giữa chừng; lỗi đang gây được bộ tiêm lỗi khôi phục."
 };
 var DETAIL_LABEL = {role: "Vai trò", user: "Tài khoản", new_name: "Tên mới", name: "Tên phòng ban", vlan: "VLAN",
   router: "Router", host: "Máy trạm", switch: "Switch", port: "Cổng", why: "Nguyên nhân", window: "Cửa sổ bảo trì #",
-  windows: "Cửa sổ đã đóng", ttl: "Thời gian (giây)", spec: "Thông số"};
+  windows: "Cửa sổ đã đóng", ttl: "Thời gian (giây)", spec: "Thông số",
+  job: "Đợt đo #", kind: "Chế độ", faults: "Lỗi", runs: "Số vòng", remediate: "Tự sửa"};
 var DETAIL_SKIP = {reason: 1, flows_before: 1, flows_after: 1, regressions: 1, steps: 1, undo: 1};
 
 function detailValue(key, v) {
@@ -3227,6 +3499,7 @@ initDepartment();
 initDepartmentList();
 initIntent();
 initCharts();
+initLab();
 Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { evChooseView(b.getAttribute("data-view")); });
 });
