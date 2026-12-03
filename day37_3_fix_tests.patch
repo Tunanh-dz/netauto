@@ -1,0 +1,27 @@
+diff --git a/tests/test_webintent.py b/tests/test_webintent.py
+index b761f4b..3a96a2b 100644
+--- a/tests/test_webintent.py
++++ b/tests/test_webintent.py
+@@ -50,8 +50,10 @@ class TestIntentApi(unittest.TestCase):
+         conn.close()
+         from netauto import web
+         self.runner = FakeRunner()
++        # base_url phải là máy cục bộ: thao tác ghi bị chặn nếu Host không phải 127.0.0.1/localhost
+         self.client = TestClient(web.create_app(self.db_path, token=TOKEN, runner=self.runner,
+-                                                intent_path=self.intent_path, lab_path=self.lab_path))
++                                                intent_path=self.intent_path, lab_path=self.lab_path),
++                                 base_url="http://127.0.0.1:8000")
+         self.h = {"X-NetAuto-Token": TOKEN}
+ 
+     def tearDown(self):
+@@ -63,6 +65,10 @@ class TestIntentApi(unittest.TestCase):
+         self.assertEqual(body["sha"], intentload.sha(BASE))
+         self.assertEqual(body["versions"], [])
+ 
++    def test_write_from_another_host_is_refused(self):
++        r = self.client.post("/api/intent/preview", json={"text": BASE}, headers={**self.h, "Host": "evil.example"})
++        self.assertEqual(r.status_code, 403)
++
+     def test_preview_needs_the_token(self):
+         self.assertEqual(self.client.post("/api/intent/preview", json={"text": BASE}).status_code, 403)
+ 

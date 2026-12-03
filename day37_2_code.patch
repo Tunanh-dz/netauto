@@ -1,0 +1,680 @@
+diff --git a/src/netauto/actions.py b/src/netauto/actions.py
+index c12dc67..5235015 100644
+--- a/src/netauto/actions.py
++++ b/src/netauto/actions.py
+@@ -61,6 +61,11 @@ def run_plan(node, db_path: str, timeout_s: float = PLAN_TIMEOUT_S):
+     return _run(["netauto.plan", *(["--node", node] if node else [])], timeout_s)
+ 
+ 
++def run_plan_intent(path: str, timeout_s: float = PLAN_TIMEOUT_S):
++    """Ngày 37: xem trước theo một tệp intent KHÁC (nội dung đang định nạp). Chỉ đọc."""
++    return _run(["netauto.plan", "--intent", path], timeout_s)
++
++
+ def run_apply(node, db_path: str, timeout_s: float = APPLY_TIMEOUT_S, prune: bool = False):
+     """Áp dụng thật (--yes). Cả cửa sổ bảo trì lẫn nhật ký kiểm toán dùng đúng CSDL của web."""
+     args = ["netauto.apply", "--yes", "--db", db_path, "--audit-db", db_path]
+diff --git a/src/netauto/auth.py b/src/netauto/auth.py
+index 115ac94..b5f046b 100644
+--- a/src/netauto/auth.py
++++ b/src/netauto/auth.py
+@@ -248,6 +248,7 @@ def end_session(conn, token) -> None:
+ OPERATOR_POSTS = frozenset({
+     "/api/plan", "/api/apply", "/api/maintenance/open", "/api/maintenance/close",
+     "/api/department", "/api/department/preview", "/api/department/remove", "/api/department/remove/preview",
++    "/api/intent/preview", "/api/intent/load",
+ })
+ 
+ 
+diff --git a/src/netauto/intentload.py b/src/netauto/intentload.py
+new file mode 100644
+index 0000000..bc321f4
+--- /dev/null
++++ b/src/netauto/intentload.py
+@@ -0,0 +1,343 @@
++"""Ngày 37: nạp nguyên một file intent (từ web), có xem trước, phiên bản và tự trả lại khi hỏng.
++
++Quy trình nạp (mỗi bước lỗi đều dừng; đã ghi tệp thì trả lại intent cũ):
++  1. kiểm tra: YAML đọc được, intent hợp lệ, khác intent đang dùng, lab có đủ máy và cổng
++  2. mở cửa sổ bảo trì cho mọi thiết bị: monitor nạp lại intent ngay khi tệp đổi, nếu không có cửa sổ
++     thì nó mở sự cố "thiếu" và bộ tự sửa có thể chen vào giữa chừng
++  3. lưu phiên bản đang dùng (nếu chưa lưu) vào bảng intent_versions, rồi ghi tệp mới (tệp tạm + os.replace)
++  4. chạy `netauto.apply --yes` (đường chính thức: kiểm chứng, hoàn tác, kiểm toán); `--prune` chỉ khi người chọn
++  5. thành công: lưu phiên bản mới, ghi kiểm toán "NẠP INTENT"; không thành công: ghi lại intent cũ,
++     ghi "NẠP INTENT LỖI"; cuối cùng luôn đóng cửa sổ bảo trì
++Xem trước (`preview`) không ghi gì: kế hoạch chạy trên một tệp tạm chứa nội dung mới.
++"""
++import hashlib
++import os
++import subprocess
++import tempfile
++from datetime import datetime
++
++import yaml
++
++from netauto import actions, maintenance
++from netauto.intent import validate_intent
++
++MAX_BYTES = 64 * 1024
++WINDOW_TTL_S = 900
++OUT_MAX = 4000
++SCHEMA = """
++CREATE TABLE IF NOT EXISTS intent_versions (
++    id        INTEGER PRIMARY KEY AUTOINCREMENT,
++    saved_at  TEXT NOT NULL,
++    actor     TEXT NOT NULL,
++    sha256    TEXT NOT NULL,
++    note      TEXT NOT NULL DEFAULT '',
++    source    TEXT NOT NULL DEFAULT '',
++    text      TEXT NOT NULL
++);
++"""
++
++
++def ensure_schema(conn) -> None:
++    conn.executescript(SCHEMA)
++    conn.commit()
++
++
++def sha(text: str) -> str:
++    return hashlib.sha256(text.encode("utf-8")).hexdigest()
++
++
++# ------------------------------------------------------------------ kiểm tra
++def parse(text):
++    """(dữ liệu, []) nếu hợp lệ, (None, [lỗi...]) nếu không."""
++    if not isinstance(text, str) or not text.strip():
++        return None, ["Nội dung trống."]
++    if len(text.encode("utf-8")) > MAX_BYTES:
++        return None, [f"Tệp quá lớn (tối đa {MAX_BYTES // 1024} KB)."]
++    try:
++        data = yaml.safe_load(text)
++    except yaml.YAMLError as exc:
++        mark = getattr(exc, "problem_mark", None)
++        where = f"dòng {mark.line + 1}, cột {mark.column + 1}: " if mark else ""
++        problem = getattr(exc, "problem", None) or str(exc).splitlines()[0]
++        return None, [f"YAML sai cú pháp ở {where}{problem}"]
++    errors = validate_intent(data)
++    return (None, errors) if errors else (data, [])
++
++
++def _change(area, kind, text):
++    return {"area": area, "kind": kind, "text": text}
++
++
++def _fmt(value) -> str:
++    if isinstance(value, dict):
++        return ", ".join(f"{k}: {_fmt(v)}" for k, v in value.items())
++    if isinstance(value, list):
++        return "[" + ", ".join(_fmt(v) for v in value) + "]"
++    return str(value)
++
++
++def _scalar_list(v) -> bool:
++    return isinstance(v, list) and all(not isinstance(x, (dict, list)) for x in v)
++
++
++def _detail(path: str, old, new, out: list) -> None:
++    """Đi sâu vào phần thay đổi để câu chữ chỉ đúng chỗ đổi (vd. 'trunk.vlans thêm 40')."""
++    if isinstance(old, dict) and isinstance(new, dict):
++        for k in sorted(set(old) | set(new), key=str):
++            sub = f"{path}.{k}" if path else str(k)
++            if k not in old:
++                out.append(f"{sub} thêm {_fmt(new[k])}")
++            elif k not in new:
++                out.append(f"{sub} bỏ (trước là {_fmt(old[k])})")
++            elif old[k] != new[k]:
++                _detail(sub, old[k], new[k], out)
++    elif _scalar_list(old) and _scalar_list(new):
++        added = [x for x in new if x not in old]
++        gone = [x for x in old if x not in new]
++        parts = ([f"thêm {_fmt(added)}"] if added else []) + ([f"bỏ {_fmt(gone)}"] if gone else [])
++        out.append(f"{path} " + ", ".join(parts or ["đổi thứ tự"]))
++    else:
++        out.append(f"{path}: {_fmt(old)} → {_fmt(new)}")
++
++
++def _diff_section(area, label, old: dict, new: dict, out: list) -> None:
++    for key in sorted(set(old) | set(new), key=str):
++        if key not in old:
++            out.append(_change(area, "add", f"Thêm {label} {key}: {_fmt(new[key])}"))
++        elif key not in new:
++            out.append(_change(area, "remove", f"Bỏ {label} {key}"))
++        elif old[key] != new[key]:
++            parts: list = []
++            _detail("", old[key], new[key], parts)
++            out.append(_change(area, "change", f"Đổi {label} {key}: " + "; ".join(parts)))
++
++
++def _probe_key(p) -> str:
++    return f"{p.get('src')} → {p.get('dst')}" if isinstance(p, dict) else str(p)
++
++
++def diff(old: dict, new: dict) -> list[dict]:
++    """Khác biệt giữa hai intent, dạng câu cho người đọc: [{"area", "kind" (add|remove|change), "text"}]."""
++    old, new = old or {}, new or {}
++    out: list = []
++    for area, label in (("vlans", "VLAN"), ("routers", "router"), ("switches", "switch"), ("hosts", "máy trạm")):
++        _diff_section(area, label, old.get(area) or {}, new.get(area) or {}, out)
++    old_p = {_probe_key(p) for p in old.get("probes") or []}
++    new_p = {_probe_key(p) for p in new.get("probes") or []}
++    for p in sorted(new_p - old_p):
++        out.append(_change("probes", "add", f"Thêm luồng đo {p}"))
++    for p in sorted(old_p - new_p):
++        out.append(_change("probes", "remove", f"Bỏ luồng đo {p}"))
++    for key in sorted(set(old) | set(new), key=str):
++        if key in ("vlans", "routers", "switches", "hosts", "probes"):
++            continue
++        if old.get(key) != new.get(key):
++            out.append(_change("other", "change", f"Đổi mục {key}: {_fmt(old.get(key))} → {_fmt(new.get(key))}"))
++    return out
++
++
++def lab_gaps(intent: dict, lab: dict) -> list[str]:
++    """Những máy và cổng intent cần mà sơ đồ lab chưa có. Intent chỉ cấu hình được, không tạo được dây nối:
++    thiếu thì apply sẽ đánh dấu bị chặn và từ chối (mã 3)."""
++    try:
++        topo = lab["topology"]
++        nodes = set(topo.get("nodes") or {})
++        ends = {e for link in topo.get("links") or [] for e in link.get("endpoints", [])}
++    except (KeyError, TypeError, AttributeError):
++        return ["Không đọc được sơ đồ lab (lab/topology.clab.yml)."]
++    gaps = []
++
++    def need(node, port, what):
++        if node not in nodes:
++            gaps.append(f"Lab chưa có thiết bị {node} ({what})")
++        elif f"{node}:{port}" not in ends:
++            gaps.append(f"Lab chưa có dây nối ở cổng {node}:{port} ({what})")
++
++    for name, spec in (intent.get("routers") or {}).items():
++        need(name, spec["trunk_port"], "cổng trunk của router")
++        need(name, spec["uplink"]["port"], "cổng uplink của router")
++    for name, spec in (intent.get("switches") or {}).items():
++        need(name, spec["trunk"]["port"], "cổng trunk của switch")
++        for port, vid in spec["access"].items():
++            need(name, port, f"cổng access VLAN {vid}")
++    for name in intent.get("hosts") or {}:
++        need(name, "eth1", "máy trạm")
++    return list(dict.fromkeys(gaps))
++
++
++def _read(path: str) -> str:
++    with open(path, encoding="utf-8") as fh:
++        return fh.read()
++
++
++def _load_yaml(path: str):
++    try:
++        return yaml.safe_load(_read(path))
++    except (OSError, yaml.YAMLError):
++        return None
++
++
++def _write(path: str, text: str) -> None:
++    tmp = f"{path}.tmp"
++    with open(tmp, "w", encoding="utf-8") as fh:
++        fh.write(text)
++    os.replace(tmp, path)
++
++
++def _tail(text: str) -> str:
++    return (text or "")[-OUT_MAX:]
++
++
++# ------------------------------------------------------------------ xem trước (không ghi gì)
++def preview(text, *, intent_path: str, lab_path: str, run_plan=None) -> dict:
++    run_plan = run_plan or actions.run_plan_intent
++    data, errors = parse(text)
++    if errors:
++        return {"ok": False, "errors": errors, "changes": [], "gaps": [], "plan": None, "unchanged": False}
++    current = _read(intent_path)
++    changes = diff(_load_yaml(intent_path) or {}, data)
++    gaps = lab_gaps(data, _load_yaml(lab_path))
++    fd, tmp = tempfile.mkstemp(suffix=".yml", prefix="intent-preview-")
++    try:
++        with os.fdopen(fd, "w", encoding="utf-8") as fh:
++            fh.write(text)
++        try:
++            code, out = run_plan(tmp)
++            plan = {"exit_code": code, "meaning": actions.meaning("plan", code), "output": _tail(out)}
++        except subprocess.TimeoutExpired:
++            plan = {"exit_code": None, "meaning": "Lập kế hoạch quá lâu nên đã bị dừng.", "output": ""}
++    finally:
++        os.unlink(tmp)
++    unchanged = sha(text) == sha(current)
++    return {"ok": not gaps and not unchanged, "errors": [], "changes": changes, "gaps": gaps, "plan": plan,
++            "unchanged": unchanged, "sha": sha(text), "current_sha": sha(current),
++            "removals": any(c["kind"] == "remove" for c in changes)}
++
++
++# ------------------------------------------------------------------ phiên bản
++def save_version(conn, text: str, actor: str, note: str = "", source: str = "") -> int:
++    cur = conn.execute("INSERT INTO intent_versions (saved_at, actor, sha256, note, source, text) "
++                       "VALUES (?, ?, ?, ?, ?, ?)", (maintenance.now(), actor, sha(text), note, source, text))
++    conn.commit()
++    return cur.lastrowid
++
++
++def list_versions(conn, limit: int = 30) -> list[dict]:
++    rows = conn.execute("SELECT id, saved_at, actor, sha256, note, source, length(text) FROM intent_versions "
++                        "ORDER BY id DESC LIMIT ?", (max(1, min(int(limit), 200)),)).fetchall()
++    return [{"id": r[0], "saved_at": r[1], "actor": r[2], "sha": r[3], "note": r[4], "source": r[5], "size": r[6]}
++            for r in rows]
++
++
++def get_version(conn, version_id: int):
++    r = conn.execute("SELECT id, saved_at, actor, sha256, note, source, text FROM intent_versions WHERE id = ?",
++                     (version_id,)).fetchone()
++    if r is None:
++        return None
++    return {"id": r[0], "saved_at": r[1], "actor": r[2], "sha": r[3], "note": r[4], "source": r[5], "text": r[6]}
++
++
++def _latest_sha(conn):
++    r = conn.execute("SELECT sha256 FROM intent_versions ORDER BY id DESC LIMIT 1").fetchone()
++    return r[0] if r else None
++
++
++# ------------------------------------------------------------------ nạp
++def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bool = False, note: str = "",
++         run_apply=None, record=None) -> dict:
++    """Nạp và áp dụng. Không ném lỗi ra ngoài: trả {"ok", "stage", "message", "steps", "advice", ...}."""
++    run_apply = run_apply or actions.run_apply
++    record = record or actions.record_audit
++    note = (note or "").strip()[:200]
++    log: list = []
++
++    def step(label, ok, out=""):
++        log.append({"label": label, "ok": ok, "output": _tail(out)[-600:]})
++
++    def refuse(stage, message):
++        return {"ok": False, "stage": stage, "message": message, "steps": log, "advice": ""}
++
++    data, errors = parse(text)
++    if errors:
++        return refuse("kiểm tra", "; ".join(errors))
++    current = _read(intent_path)
++    if sha(text) == sha(current):
++        return refuse("kiểm tra", "Nội dung giống hệt intent đang dùng, không có gì để nạp.")
++    gaps = lab_gaps(data, _load_yaml(lab_path))
++    if gaps:
++        return refuse("hạ tầng", "Lab chưa có đủ máy hoặc cổng cho intent này: " + "; ".join(gaps)
++                      + ". Cần thêm vào lab/topology.clab.yml và dựng lại lab trước.")
++    changes = diff(_load_yaml(intent_path) or {}, data)
++    actor = actions.current_actor.get()
++
++    try:
++        wid = actions.open_maintenance(conn, maintenance.ALL, "Nạp intent mới" + (f": {note}" if note else ""),
++                                       WINDOW_TTL_S, [], db_path, record=record)
++        step("Mở cửa sổ bảo trì", True)
++    except Exception as exc:
++        step("Mở cửa sổ bảo trì", False, str(exc))
++        return refuse("bảo trì", f"Không mở được cửa sổ bảo trì: {exc}")
++
++    def close():
++        try:
++            maintenance.close_window(conn, wid)
++            step("Đóng cửa sổ bảo trì", True)
++        except Exception as exc:
++            step("Đóng cửa sổ bảo trì", False, str(exc))
++
++    def audit(result, extra):
++        detail = {"sha": sha(text)[:12], "previous_sha": sha(current)[:12], "changes": len(changes),
++                  "prune": bool(prune), "note": note}
++        detail.update(extra)
++        try:
++            record(db_path, result, maintenance.ALL, detail)
++            step("Ghi nhật ký kiểm toán", True)
++        except Exception as exc:
++            step("Ghi nhật ký kiểm toán", False, str(exc))
++
++    try:
++        if _latest_sha(conn) != sha(current):
++            save_version(conn, current, actor, "bản đang dùng trước khi nạp", "trước khi nạp")
++        _write(intent_path, text)
++        step("Lưu phiên bản cũ và ghi intent mới", True)
++    except Exception as exc:
++        step("Ghi intent mới", False, str(exc))
++        close()
++        audit("NẠP INTENT LỖI", {"stage": "ghi tệp", "error": str(exc)})
++        return refuse("ghi tệp", f"Không ghi được tệp intent: {exc}")
++
++    try:
++        code, out = run_apply(None, db_path, prune=prune)
++    except subprocess.TimeoutExpired:
++        code, out = None, "apply chạy quá lâu nên đã bị dừng."
++    meaning = actions.meaning("apply", code) if code is not None else out
++    step(f"Áp dụng cấu hình (mã thoát {code}: {meaning})", code == 0, out)
++
++    if code != 0:
++        try:
++            _write(intent_path, current)
++            step("Trả lại intent cũ", True)
++            back = True
++        except OSError as exc:
++            step("Trả lại intent cũ", False, str(exc))
++            back = False
++        close()
++        audit("NẠP INTENT LỖI", {"stage": "áp dụng", "exit_code": code})
++        advice = ("Intent cũ đã được ghi lại. " if back else "KHÔNG ghi lại được intent cũ: lấy bản trong danh sách "
++                  "phiên bản. ")
++        if code == 4:
++            advice += "Thiết bị đã được apply tự hoàn tác."
++        else:
++            advice += ("Thiết bị có thể đã nhận một phần cấu hình mới: chạy Xem trước ở mục Kế hoạch và áp dụng; "
++                       "phần thừa so với intent cũ cần gỡ bằng apply --prune.")
++        return {"ok": False, "stage": "áp dụng", "message": f"apply không thành công (mã {code}): {meaning}",
++                "steps": log, "advice": advice}
++
++    vid = save_version(conn, text, actor, note, "nạp từ web")
++    step(f"Lưu phiên bản mới #{vid}", True)
++    audit("NẠP INTENT", {"version": vid})
++    close()
++    return {"ok": True, "stage": "xong", "message": f"Đã nạp intent mới (phiên bản #{vid}) và áp dụng thành công.",
++            "steps": log, "advice": "" if not any(c["kind"] == "remove" for c in changes) or prune else
++            "Intent mới bỏ bớt một số mục nhưng chưa gỡ chúng khỏi thiết bị (không chọn --prune): "
++            "các sự cố 'thừa' sẽ hiện với nhãn Cần duyệt.", "version_id": vid, "changes": changes}
+diff --git a/src/netauto/static/index.html b/src/netauto/static/index.html
+index ac377dd..af1e4a4 100644
+--- a/src/netauto/static/index.html
++++ b/src/netauto/static/index.html
+@@ -387,6 +387,11 @@
+   .advice { margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg, transparent); font-size: 14px; }
+   .advice p { margin: 0 0 6px; } .advice ol { margin: 6px 0 4px; padding-left: 20px; } .advice li { margin-bottom: 6px; }
+   .advice .adec { font-weight: 600; }
++  textarea.intext { width: 100%; min-height: 320px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; resize: vertical;
++                    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
++                    font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
++  .inchg { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 14px; }
++  .inchg li { padding: 2px 0; } .inchg .add { color: var(--ok); } .inchg .remove { color: var(--bad); } .inchg .change { color: var(--warn); }
+   .cmdline { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
+   .cmdline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 6px; background: var(--idle-bg);
+                   font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@@ -608,6 +613,7 @@
+       <button class="subbtn" role="tab" data-sub="dept" aria-selected="true"><b>Phòng ban</b><span>thêm, xóa VLAN và máy trạm</span></button>
+       <button class="subbtn" role="tab" data-sub="plan" aria-selected="false"><b>Kế hoạch và áp dụng</b><span>xem trước, áp dụng cấu hình</span></button>
+       <button class="subbtn" role="tab" data-sub="maint" aria-selected="false"><b>Bảo trì</b><span>cửa sổ im cảnh báo</span></button>
++      <button class="subbtn" role="tab" data-sub="intent" aria-selected="false"><b>Nạp intent</b><span>nạp cả tệp, xem khác biệt, phiên bản</span></button>
+     </div>
+ 
+     <div class="subpane" data-sub="dept">
+@@ -666,6 +672,35 @@
+       <div class="muted" style="margin-top:8px">Trong cửa sổ bảo trì, monitor vẫn thu thập nhưng giữ lại các lỗi thuộc phạm vi đó, và bộ tự sửa không can thiệp. Cửa sổ tự hết hạn.</div>
+     </div>
+     </div><!-- /subpane -->
++
++    <div class="subpane" data-sub="intent" hidden>
++    <div class="card">
++      <h2>Nạp intent</h2>
++      <div class="muted" style="margin-bottom:10px">Chọn một tệp intent (.yml) hoặc sửa trực tiếp trong ô bên dưới. Hệ thống kiểm tra hợp lệ, cho xem khác biệt so với intent đang dùng và kế hoạch lệnh trên thiết bị, rồi mới cho nạp. Khi nạp: tự mở bảo trì, lưu phiên bản cũ, áp dụng có kiểm chứng; áp dụng không thành công thì tự trả lại intent cũ.</div>
++      <div class="toolbar">
++        <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
++        <button class="btn" id="btn-in-current" type="button">Lấy intent đang dùng</button>
++      </div>
++      <textarea id="in-text" class="intext" spellcheck="false" aria-label="Nội dung intent (YAML)"
++                placeholder="Chọn tệp, bấm Lấy intent đang dùng, hoặc dán nội dung YAML vào đây"></textarea>
++      <div class="toolbar" style="margin-top:10px">
++        <label>Ghi chú <input type="text" id="in-note" maxlength="200" placeholder="vd. thêm VLAN Marketing" size="28"></label>
++        <label><input type="checkbox" id="in-prune"> Gỡ cả phần thừa (--prune)</label>
++        <button class="btn primary" id="btn-in-preview" type="button">Kiểm tra và xem trước</button>
++      </div>
++      <div id="in-result"></div>
++      <div id="in-confirm" class="confirmbar" hidden>
++        <span id="in-confirm-text"></span>
++        <button class="btn danger" id="btn-in-load" type="button">Xác nhận nạp và áp dụng</button>
++        <button class="btn" id="btn-in-cancel" type="button">Hủy</button>
++      </div>
++    </div>
++    <div class="card" style="margin-top:16px">
++      <h2>Các phiên bản intent đã nạp</h2>
++      <div class="tablewrap"><table id="in-versions"></table></div>
++      <div class="muted" style="margin-top:8px">Muốn quay lại một phiên bản: bấm “Đưa vào ô soạn”, rồi Kiểm tra và xem trước, rồi nạp như bình thường.</div>
++    </div>
++    </div><!-- /subpane -->
+   </div>
+ </main>
+ 
+@@ -885,7 +920,7 @@ function renderAlert(status) {
+   var a = $("alert"), b = $("nav-badge");
+   a.hidden = !n; b.hidden = !n;
+   if (n) {
+-    a.textContent = "⚠ " + n + " sự cố đang mở";
++    a.textContent = "⚠ " + n + " sự cố";
+     a.className = "pill alertpill " + tone;
+     b.textContent = String(n);
+     b.className = "navbadge " + tone;
+@@ -1898,6 +1933,114 @@ function initActionNav() {
+   choose(buttons.some(function (b) { return b.getAttribute("data-sub") === saved; }) ? saved : "dept");
+ }
+ 
++// ---- Ngày 37: nạp intent (xem trước bắt buộc; sửa nội dung sau khi xem trước thì phải xem trước lại)
++var inPlanned = null;
++var IN_SIGN = {add: "+ ", remove: "− ", change: "~ "};
++function inReset() { inPlanned = null; $("in-confirm").hidden = true; }
++function inBox(title, tone) {
++  var c = el("div", "dpbox dp-" + tone);
++  c.appendChild(el("div", "dptitle", title));
++  $("in-result").appendChild(c);
++  return c;
++}
++function inList(box, items, cls) {
++  var ul = el("ul", cls || "dplist");
++  items.forEach(function (t) { ul.appendChild(typeof t === "string" ? el("li", "", t) : t); });
++  box.appendChild(ul);
++}
++function renderIntentPreview(p) {
++  clear($("in-result"));
++  if (p.errors && p.errors.length) { inList(inBox("Intent không hợp lệ: chưa nạp được", "bad"), p.errors); return; }
++  if (p.unchanged) { inBox("Nội dung giống hệt intent đang dùng: không có gì để nạp.", "info"); return; }
++  if (p.gaps.length) {
++    var g = inBox("Lab chưa có đủ máy hoặc cổng: apply sẽ bị chặn, nên chưa cho nạp", "bad");
++    inList(g, p.gaps);
++    g.appendChild(el("div", "muted", "Thêm máy và dây nối vào lab/topology.clab.yml rồi dựng lại lab, hoặc dùng mục Phòng ban (tự tạo máy trạm)."));
++  }
++  var c = inBox(p.changes.length + " thay đổi so với intent đang dùng", p.gaps.length ? "info" : "ok");
++  inList(c, p.changes.map(function (x) { return el("li", x.kind, (IN_SIGN[x.kind] || "") + x.text); }), "inchg");
++  if (p.removals) c.appendChild(el("div", "muted", "Có mục bị bỏ. Không chọn --prune thì cấu hình cũ vẫn nằm trên thiết bị "
++    + "và hiện thành sự cố 'thừa' (nhãn Cần duyệt); chọn --prune thì gỡ luôn khi nạp."));
++  if (p.plan) {
++    var pl = inBox("Kế hoạch trên thiết bị: " + p.plan.meaning, "info");
++    var pre = el("pre", "out", p.plan.output || "(không có đầu ra)"); pl.appendChild(pre);
++  }
++  if (p.ok) {
++    $("in-confirm-text").textContent = "Sẽ ghi intent mới và áp dụng cho mọi thiết bị" + ($("in-prune").checked ? ", GỠ cả phần thừa" : "")
++      + ". Có kiểm chứng; áp dụng hỏng thì tự trả lại intent cũ.";
++    $("in-confirm").hidden = false;
++  }
++}
++function renderIntentLoad(r) {
++  clear($("in-result"));
++  var b = inBox(r.message, r.ok ? "ok" : "bad");
++  inList(b, (r.steps || []).map(function (s) { return (s.ok ? "✓ " : "✗ ") + s.label; }));
++  if (r.advice) b.appendChild(el("div", "muted", r.advice));
++}
++function refreshIntentVersions() {
++  return getJSON("/api/intent").then(function (d) {
++    var t = $("in-versions"); clear(t);
++    var head = el("tr");
++    ["#", "Lúc", "Người", "Ghi chú", "Mã (sha)", ""].forEach(function (h) { head.appendChild(el("th", "", h)); });
++    t.appendChild(head);
++    if (!d.versions.length) {
++      var tr0 = el("tr"); var td0 = el("td", "muted", "Chưa có phiên bản nào: phiên bản đầu tiên được lưu ở lần nạp đầu.");
++      td0.colSpan = 6; tr0.appendChild(td0); t.appendChild(tr0); return d;
++    }
++    d.versions.forEach(function (v) {
++      var tr = el("tr");
++      tr.appendChild(el("td", "", "#" + v.id));
++      tr.appendChild(el("td", "", stamp(v.saved_at)));
++      tr.appendChild(el("td", "", v.actor));
++      tr.appendChild(el("td", "", (v.note || v.source || "") + (v.sha === d.sha ? " (đang dùng)" : "")));
++      tr.appendChild(el("td", "", v.sha.substr(0, 12)));
++      var td = el("td", ""); var b = el("button", "btn", "Đưa vào ô soạn"); b.type = "button";
++      b.addEventListener("click", function () {
++        getJSON("/api/intent/versions/" + v.id).then(function (x) {
++          $("in-text").value = x.text; inReset(); clear($("in-result"));
++          inBox("Đã đưa phiên bản #" + v.id + " vào ô soạn. Bấm Kiểm tra và xem trước để quay lại bản này.", "info");
++        });
++      });
++      td.appendChild(b); tr.appendChild(td); t.appendChild(tr);
++    });
++    return d;
++  });
++}
++function initIntent() {
++  var buttons = ["btn-in-preview", "btn-in-load", "btn-in-current"];
++  $("in-text").addEventListener("input", inReset);
++  $("in-prune").addEventListener("change", inReset);
++  $("in-file").addEventListener("change", function () {
++    var f = $("in-file").files[0]; if (!f) return;
++    var reader = new FileReader();
++    reader.onload = function () { $("in-text").value = String(reader.result); inReset(); clear($("in-result")); };
++    reader.onerror = function () { clear($("in-result")); inBox("Không đọc được tệp đã chọn.", "bad"); };
++    reader.readAsText(f);
++  });
++  $("btn-in-current").addEventListener("click", function () {
++    refreshIntentVersions().then(function (d) { $("in-text").value = d.text; inReset(); clear($("in-result")); });
++  });
++  $("btn-in-preview").addEventListener("click", function () {
++    var text = $("in-text").value;
++    inReset(); busy(buttons, true); clear($("in-result")); inBox("Đang kiểm tra và lập kế hoạch...", "info");
++    postJSON("/api/intent/preview", {text: text}).then(function (p) {
++      renderIntentPreview(p); if (p.ok) inPlanned = text;
++    }).catch(function (e) { clear($("in-result")); inBox("Không xem trước được: " + e.message, "bad"); })
++      .then(function () { busy(buttons, false); });
++  });
++  $("btn-in-cancel").addEventListener("click", inReset);
++  $("btn-in-load").addEventListener("click", function () {
++    if (inPlanned === null) return;
++    var text = inPlanned;
++    busy(buttons, true); $("in-confirm").hidden = true; clear($("in-result")); inBox("Đang nạp và áp dụng (có thể mất một phút)...", "info");
++    postJSON("/api/intent/load", {text: text, confirm: true, prune: $("in-prune").checked, note: $("in-note").value})
++      .then(renderIntentLoad)
++      .catch(function (e) { clear($("in-result")); inBox("Không nạp được: " + e.message, "bad"); })
++      .then(function () { inReset(); busy(buttons, false); refreshIntentVersions(); });
++  });
++  refreshIntentVersions().catch(function () { /* chưa có quyền hoặc lỗi mạng: bảng để trống */ });
++}
++
+ // ---- 32C: thêm phòng ban
+ var dpPlanned = null;
+ function dpValues() {
+@@ -2543,6 +2686,7 @@ Array.prototype.forEach.call(document.querySelectorAll("#cf-subnav .subbtn"), fu
+ });
+ initDepartment();
+ initDepartmentList();
++initIntent();
+ initCharts();
+ Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), function (b) {
+   b.addEventListener("click", function () { evChooseView(b.getAttribute("data-view")); });
+diff --git a/src/netauto/web.py b/src/netauto/web.py
+index 56546f3..1c545ea 100644
+--- a/src/netauto/web.py
++++ b/src/netauto/web.py
+@@ -24,7 +24,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
+ from fastapi.responses import HTMLResponse
+ from pydantic import BaseModel
+ 
+-from netauto import actions, auth, configview, db, department, deptexec, maintenance, webauth, webdata
++from netauto import actions, auth, configview, db, department, deptexec, intentload, maintenance, webauth, webdata
+ from netauto import intent as intent_mod
+ from netauto.intent import INTENT_PATH
+ 
+@@ -63,6 +63,13 @@ class RemoveBody(BaseModel):
+     confirm: bool = False
+ 
+ 
++class IntentBody(BaseModel):
++    text: str = ""
++    confirm: bool = False
++    prune: bool = False
++    note: str = ""
++
++
+ class LoginBody(BaseModel):
+     username: str = ""
+     password: str = ""
+@@ -342,6 +349,52 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
+         except OSError as exc:
+             raise HTTPException(500, f"Không đọc được intent hoặc topology: {exc}") from None
+ 
++    # ------------------------------------------------------------ Ngày 37: nạp intent
++    @app.get("/api/intent")
++    def intent_current():
++        try:
++            text = Path(intent_path).read_text(encoding="utf-8")
++        except OSError as exc:
++            raise HTTPException(500, f"Không đọc được tệp intent: {exc}") from None
++        return {"path": intent_path, "text": text, "sha": intentload.sha(text),
++                "versions": query(intentload.list_versions)}
++
++    @app.get("/api/intent/versions/{version_id}")
++    def intent_version(version_id: int):
++        got = query(intentload.get_version, version_id)
++        if got is None:
++            raise HTTPException(404, "không có phiên bản này")
++        return got
++
++    @app.post("/api/intent/preview", dependencies=[Depends(guard)])
++    def intent_preview(body: IntentBody, request: Request):
++        acting(request)
++        return intentload.preview(body.text, intent_path=intent_path, lab_path=lab_path,
++                                  run_plan=runner.run_plan_intent)
++
++    @app.post("/api/intent/load", dependencies=[Depends(guard)])
++    def intent_load(body: IntentBody, request: Request):
++        acting(request)
++        if not body.confirm:
++            raise HTTPException(400, "Nạp intent phải gửi confirm=true.")
++        if not apply_gate.acquire(blocking=False):
++            raise HTTPException(409, "Đang có một lần áp dụng khác chạy.")
++        try:
++            try:
++                query(actions.check_apply_allowed, maintenance.now())
++            except actions.Busy as exc:
++                raise HTTPException(409, str(exc)) from None
++            conn = db.connect(db_path)
++            try:
++                webdata.ensure_all(conn)
++                return intentload.load(body.text, conn=conn, db_path=db_path, intent_path=intent_path,
++                                       lab_path=lab_path, prune=body.prune, note=body.note,
++                                       run_apply=runner.run_apply)
++            finally:
++                conn.close()
++        finally:
++            apply_gate.release()
++
+     @app.get("/api/departments")
+     def departments():
+         return {"items": department.list_departments(*read_texts())}
+diff --git a/src/netauto/webdata.py b/src/netauto/webdata.py
+index 0a1d85d..33e7f0a 100644
+--- a/src/netauto/webdata.py
++++ b/src/netauto/webdata.py
+@@ -14,7 +14,7 @@ from types import SimpleNamespace
+ import yaml
+ 
+ from netauto import intent as intent_mod
+-from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, maintenance, probe,
++from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, intentload, maintenance, probe,
+                      remediation, runs, service)
+ 
+ DEFAULT_LIMIT = 50
+@@ -42,6 +42,7 @@ def ensure_all(conn) -> None:
+     injections.ensure_schema(conn)
+     probe.ensure_schema(conn)
+     conn.executescript(audit.SCHEMA)
++    intentload.ensure_schema(conn)
+ 
+ 
+ def _health_row(row) -> dict:
+@@ -200,7 +201,8 @@ AUDIT_COLS = ("id", "at", "actor", "result", "exit_code", "nodes", "prune", "dur
+ 
+ 
+ RESULT_TONE = {"THÀNH CÔNG": "ok", "CHƯA HỘI TỤ": "warn", "HOÀN TÁC": "warn", "TỪ CHỐI": "warn", "LỖI": "bad",
+-               "ĐĂNG NHẬP": "ok", "ĐĂNG NHẬP SAI": "warn", "ĐĂNG NHẬP BỊ KHÓA": "bad"}
++               "ĐĂNG NHẬP": "ok", "ĐĂNG NHẬP SAI": "warn", "ĐĂNG NHẬP BỊ KHÓA": "bad",
++               "NẠP INTENT": "ok", "NẠP INTENT LỖI": "bad"}
+ ACTOR_KIND = {"netauto-remediation": "auto", "netauto-web": "web"}
+ # 33F: tab Kiểm toán có hai phần. Đăng nhập là sự kiện về PHIÊN LÀM VIỆC; mọi thứ còn lại (áp dụng, bảo trì,
+ # phòng ban, tài khoản...) là thao tác tác động vào hệ thống.
