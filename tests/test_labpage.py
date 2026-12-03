@@ -24,7 +24,9 @@ class TestMarkup(Base):
         tag = self.tab[self.tab.rindex("<", 0, self.tab.index('id="ms-lab"')):]
         tag = tag[:tag.index(">")]
         self.assertIn("hidden", tag)
-        self.assertLess(self.tab.index('id="ms-lab"'), self.tab.index('id="ms-kpis"'))   # ở trên cùng của tab
+        lab = self.tab.index('data-msview="lab"')                                       # Ngày 42: mục con riêng
+        self.assertLess(lab, self.tab.index('id="ms-lab"'))
+        self.assertLess(self.tab.index('id="ms-lab"'), self.tab.index('data-msview="history"'))
         self.assertIn("Gây lỗi để đo", self.tab)
         self.assertIn("Chế độ lab", self.tab)
 

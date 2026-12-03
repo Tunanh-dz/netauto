@@ -33,7 +33,7 @@ class TestMeasureTableIsClassifiedByFault(unittest.TestCase):
         self.assertIn("data-fault", card)
         show = self.fn("showFaultRuns")
         self.assertIn("msState.fault = fault", show)
-        self.assertIn("open = true", show)
+        self.assertIn('msChooseView("history")', show)            # Ngày 42: bảng nằm ở mục Lịch sử các lần đo
         self.assertIn("scrollIntoView", show)
 
     def test_the_selection_survives_the_five_second_refresh_and_falls_back_when_the_fault_is_gone(self):

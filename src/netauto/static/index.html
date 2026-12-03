@@ -552,6 +552,14 @@
   .labresult.ok { background: var(--ok-bg); } .labresult.bad { background: var(--bad-bg); }
   #lab-confirm .btn { margin-left: 0; } #lab-confirm-text { flex: 1 1 320px; }
   #lab-items { margin-bottom: 12px; }
+  .labclock { font-size: 26px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+  /* Ngày 42: Đo lường chia mục */
+  .msheadline { font-size: 17px; line-height: 1.5; margin: 0 0 14px; max-width: 78ch; }
+  .msgroup + .msgroup { margin-top: 8px; }
+  .msgh { font-size: 16px; margin: 4px 0 2px; } .msgh span { font-weight: 400; color: var(--muted); font-size: 14px; }
+  .msgnote { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+  .mscard .mstech { font-size: 13px; color: var(--muted); margin: -4px 0 8px; }
+  .tag.ms-few { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .labbar span { transition: none; } }
 </style>
 </head>
@@ -719,60 +727,78 @@
   </div>
 
   <div id="tab-measure" class="panel" hidden>
-    <section id="ms-lab" class="card labcard" hidden aria-labelledby="lab-title">
-      <div class="labhead"><h2 id="lab-title">Gây lỗi để đo</h2><span class="pill warn">Chế độ lab</span></div>
-      <p class="muted msnote">Cố ý làm hỏng mạng lab để xem hệ thống phát hiện và tự sửa. Chỉ có ở môi trường thử nghiệm; lỗi luôn được khôi phục, kể cả khi bấm Dừng.</p>
-      <div class="subnav" id="lab-modes" role="tablist" aria-label="Cách đo">
-        <button class="subbtn" role="tab" type="button" data-mode="single" aria-selected="true"><b>Thử một lỗi</b><span>xem từng bước</span></button>
-        <button class="subbtn" role="tab" type="button" data-mode="batch" aria-selected="false"><b>Chạy đợt đo</b><span>nhiều lỗi, nhiều vòng</span></button>
-      </div>
-      <div id="lab-form" class="labform">
-        <div data-pane="single">
-          <label for="lab-fault">Lỗi sẽ gây</label><br>
-          <select id="lab-fault"></select>
+    <div class="subnav" id="ms-subnav" role="tablist" aria-label="Mục của trang Đo lường">
+      <button class="subbtn" role="tab" type="button" data-view="result" aria-selected="true"><b>Kết quả</b><span id="ms-count-result">-</span></button>
+      <button class="subbtn" role="tab" type="button" data-view="faults" aria-selected="false"><b>Theo loại lỗi</b><span id="ms-count-faults">-</span></button>
+      <button class="subbtn" role="tab" type="button" data-view="lab" aria-selected="false" id="ms-tab-lab" hidden><b>Gây lỗi để đo</b><span id="ms-count-lab">chế độ lab</span></button>
+      <button class="subbtn" role="tab" type="button" data-view="history" aria-selected="false"><b>Lịch sử các lần đo</b><span id="ms-count-history">-</span></button>
+    </div>
+    <div data-msview="result">
+      <p id="ms-headline" class="msheadline"></p>
+      <div id="ms-kpis" class="evkpis"></div>
+      <div class="muted msnote">Đo trên lab bằng cách cố ý gây lỗi rồi bấm giờ. Thời gian tính từ lúc gây lỗi, không phải từ lúc hệ thống thấy lỗi.</div>
+      <p class="muted msnote" id="ms-tried-note"></p>
+      <details class="tableview" id="ms-scope-box" hidden><summary>Phạm vi và giới hạn của số liệu</summary>
+        <p class="muted msnote" id="ms-scope"></p>
+      </details>
+    </div>
+    <div data-msview="faults" hidden>
+      <p class="muted msnote">Mỗi thẻ là một loại lỗi đã gây thật trên lab, gom theo thiết bị bị gây lỗi. Mở “Xem từng lần đo” để thấy từng lần.</p>
+      <div id="ms-faults"></div>
+    </div>
+    <div data-msview="lab" hidden>
+      <section id="ms-lab" class="card labcard" hidden aria-labelledby="lab-title">
+        <div class="labhead"><h2 id="lab-title">Gây lỗi để đo</h2><span class="pill warn">Chế độ lab</span></div>
+        <p class="muted msnote">Cố ý làm hỏng mạng lab để xem hệ thống phát hiện và tự sửa. Chỉ có ở môi trường thử nghiệm; lỗi luôn được khôi phục, kể cả khi bấm Dừng.</p>
+        <div class="subnav" id="lab-modes" role="tablist" aria-label="Cách đo">
+          <button class="subbtn" role="tab" type="button" data-mode="single" aria-selected="true"><b>Thử một lỗi</b><span>xem từng bước</span></button>
+          <button class="subbtn" role="tab" type="button" data-mode="batch" aria-selected="false"><b>Chạy đợt đo</b><span>nhiều lỗi, nhiều vòng</span></button>
         </div>
-        <div data-pane="batch" hidden>
-          <fieldset><legend>Các lỗi</legend><div id="lab-faults" class="labchecks"></div></fieldset>
-          <div class="labrow" style="margin-top:10px">
-            <label for="lab-runs">Số vòng</label>
-            <input id="lab-runs" type="number" min="1" max="20" value="3">
-            <span id="lab-estimate" class="muted"></span>
+        <div id="lab-form" class="labform">
+          <div data-pane="single">
+            <label for="lab-fault">Lỗi sẽ gây</label><br>
+            <select id="lab-fault"></select>
+          </div>
+          <div data-pane="batch" hidden>
+            <fieldset><legend>Các lỗi</legend><div id="lab-faults" class="labchecks"></div></fieldset>
+            <div class="labrow" style="margin-top:10px">
+              <label for="lab-runs">Số vòng</label>
+              <input id="lab-runs" type="number" min="1" max="20" value="3">
+              <span id="lab-estimate" class="muted"></span>
+            </div>
+          </div>
+          <label class="labcheck"><input type="checkbox" id="lab-remediate" checked>
+            <span>Để hệ thống tự sửa (đo cả thời gian khắc phục) <span id="lab-rem-note" class="muted"></span></span></label>
+          <div id="lab-ready" class="labready muted" role="status"></div>
+          <div class="labrow"><button class="btn danger" id="btn-lab-start" type="button">Gây lỗi</button></div>
+          <div id="lab-confirm" class="applybar" hidden>
+            <span id="lab-confirm-text"></span>
+            <button class="btn" id="btn-lab-cancel" type="button">Hủy</button>
+            <button class="btn danger" id="btn-lab-go" type="button">Xác nhận gây lỗi</button>
           </div>
         </div>
-        <label class="labcheck"><input type="checkbox" id="lab-remediate" checked>
-          <span>Để hệ thống tự sửa (đo cả thời gian khắc phục) <span id="lab-rem-note" class="muted"></span></span></label>
-        <div id="lab-ready" class="labready muted" role="status"></div>
-        <div class="labrow"><button class="btn danger" id="btn-lab-start" type="button">Gây lỗi</button></div>
-        <div id="lab-confirm" class="applybar" hidden>
-          <span id="lab-confirm-text"></span>
-          <button class="btn" id="btn-lab-cancel" type="button">Hủy</button>
-          <button class="btn danger" id="btn-lab-go" type="button">Xác nhận gây lỗi</button>
-        </div>
-      </div>
-      <div id="lab-run" hidden aria-live="polite">
-        <div class="labrow"><b id="lab-run-title"></b><span id="lab-run-count" class="muted"></span></div>
+        <div id="lab-run" hidden aria-live="polite">
+          <div class="labrow"><b id="lab-run-title"></b><span id="lab-run-count" class="muted"></span></div>
+          <div id="lab-clock" class="labclock" hidden aria-hidden="true"></div>
         <div class="labbar" id="lab-bar" role="progressbar" aria-label="Tiến độ đợt đo" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span id="lab-bar-fill"></span></div>
-        <ol id="lab-steps" class="labsteps"></ol>
-        <div id="lab-run-result"></div>
-        <div class="tablewrap" id="lab-items"></div>
-        <div class="labrow">
-          <button class="btn" id="btn-lab-stop" type="button">Dừng và khôi phục</button>
-          <button class="btn primary" id="btn-lab-new" type="button" hidden>Đo tiếp</button>
+          <ol id="lab-steps" class="labsteps"></ol>
+          <div id="lab-run-result"></div>
+          <div class="tablewrap" id="lab-items"></div>
+          <div class="labrow">
+            <button class="btn" id="btn-lab-stop" type="button">Dừng và khôi phục</button>
+            <button class="btn primary" id="btn-lab-new" type="button" hidden>Đo tiếp</button>
+          </div>
+          <details class="tableview"><summary>Đầu ra của bộ tiêm lỗi</summary><pre id="lab-log" class="rawout"></pre></details>
         </div>
-        <details class="tableview"><summary>Đầu ra của bộ tiêm lỗi</summary><pre id="lab-log" class="rawout"></pre></details>
+      </section>
+    </div>
+    <div data-msview="history" hidden>
+      <div id="ms-tableview">
+        <div class="msfilter" id="ms-filter" role="group" aria-label="Lọc theo loại lỗi"></div>
+        <div class="muted msnote" id="ms-table-note"></div>
+        <div class="tablewrap" id="ms-table"></div>
       </div>
-    </section>
-    <div id="ms-kpis" class="evkpis"></div>
-    <div class="muted msnote">Đo trên lab bằng cách cố ý gây lỗi rồi bấm giờ. Thời gian tính từ lúc gây lỗi, không phải từ lúc hệ thống thấy lỗi.</div>
-    <details class="tableview" id="ms-scope-box" hidden><summary>Phạm vi và giới hạn của số liệu</summary>
-      <p class="muted msnote" id="ms-scope"></p>
-    </details>
-    <div id="ms-faults" class="msgrid"></div>
-    <details class="tableview" id="ms-tableview"><summary>Xem dạng bảng: các lần đo gần nhất</summary>
-      <div class="msfilter" id="ms-filter" role="group" aria-label="Lọc theo loại lỗi"></div>
-      <div class="muted msnote" id="ms-table-note"></div>
-      <div class="tablewrap" id="ms-table"></div>
-    </details>
+    </div>
   </div>
 
   <div id="tab-audit" class="panel" hidden>
@@ -1610,27 +1636,46 @@ function strip(caption, values, median) {
 }
 var msOpen = {};                                      // thẻ lỗi nào đang mở "Xem từng lần đo": nhớ qua lần dựng lại
 var msLast = "";                                      // câu trả lời lần trước, giống thì không dựng lại trang
-var msState = {fault: "all", data: null};            // loại lỗi đang xem trong bảng; nhớ qua lần tự làm mới 5 giây
+var msState = {fault: "all", data: null, view: "result", want: "result"};   // loại lỗi đang xem trong bảng; mục con đang mở (Ngày 42)
+var GROUP_VN = {router: "Router", switch: "Switch", host: "Máy trạm", other: "Thiết bị khác"};
+var GROUP_HELP = {router: "cổng ra của các phòng ban và liên kết giữa hai khu", switch: "VLAN trên các cổng của switch",
+                  host: "cấu hình trên máy của người dùng", other: ""};
+
+// Ngày 42: tab Đo lường chia mục con, mỗi lúc chỉ hiện một mục; mục đang mở ghi vào địa chỉ (#measure/faults)
+function msChooseView(view) {
+  msState.want = view;
+  if (["result", "faults", "lab", "history"].indexOf(view) < 0 || (view === "lab" && $("ms-tab-lab").hidden)) view = "result";
+  msState.view = view;
+  Array.prototype.forEach.call(document.querySelectorAll("#ms-subnav .subbtn"), function (b) {
+    b.setAttribute("aria-selected", b.getAttribute("data-view") === view ? "true" : "false");
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#tab-measure [data-msview]"), function (p) {
+    p.hidden = p.getAttribute("data-msview") !== view;
+  });
+  if (currentTab() === "measure" && msState.want === view) {
+    try { history.replaceState(null, "", "#measure/" + view); } catch (e) { /* không đổi được địa chỉ thì thôi */ }
+  }
+}
 var STATUS_VN = {detected: "Đã phát hiện", missed: "Bỏ sót", invalid: "Không hợp lệ", running: "Đang chạy"};
 var MODE_VN = {detect: "Chỉ đo phát hiện", remediate: "Đo cả tự sửa"};
 function markSelectedCard() {
-  Array.prototype.forEach.call($("ms-faults").children, function (c) {
+  Array.prototype.forEach.call(document.querySelectorAll("#ms-faults .mscard"), function (c) {
     c.classList.toggle("sel", msState.fault !== "all" && c.getAttribute("data-fault") === msState.fault);
   });
 }
 function showFaultRuns(fault, scroll) {
   msState.fault = fault;
   renderMeasureTable(); markSelectedCard();
-  var view = $("ms-tableview"); view.open = true;
-  if (scroll) view.scrollIntoView({block: "start", behavior: "smooth"});
+  if (scroll) { msChooseView("history"); $("ms-tableview").scrollIntoView({block: "start", behavior: "smooth"}); }
 }
 function renderMeasureTable() {
   var d = msState.data; if (!d) return;
   var names = [], count = {}, label = {};
   d.items.forEach(function (r) { if (!count[r.fault]) { count[r.fault] = 0; names.push(r.fault); } count[r.fault]++; });
-  names.sort();
+  var rank = {}; d.per_fault.forEach(function (p, i) { rank[p.fault] = i; });       // cùng thứ tự với mục Theo loại lỗi
+  names.sort(function (a, b) { return (a in rank ? rank[a] : 999) - (b in rank ? rank[b] : 999) || (a < b ? -1 : 1); });
   if (msState.fault !== "all" && !count[msState.fault]) msState.fault = "all";
-  d.per_fault.forEach(function (p) { label[p.fault] = p.description || p.fault; });
+  d.per_fault.forEach(function (p) { label[p.fault] = p.label || p.description || p.fault; });
   var bar = $("ms-filter"); clear(bar);
   [["all", "Tất cả (" + d.items.length + ")"]].concat(names.map(function (n) { return [n, (label[n] || n) + " (" + count[n] + ")"]; }))
     .forEach(function (x) {
@@ -1647,7 +1692,7 @@ function renderMeasureTable() {
   table($("ms-table"),
     ["#", "Lỗi", "Gây lúc", "Kết quả", "Thấy lỗi sau", "Cảnh báo sau", "Sửa xong sau", "Chế độ"],
     rows.map(function (r) {
-      return [{text: r.id}, {text: r.fault}, {text: stamp(r.injected_at)}, {text: STATUS_VN[r.status] || r.status},
+      return [{text: r.id}, {text: label[r.fault] || r.fault}, {text: stamp(r.injected_at)}, {text: STATUS_VN[r.status] || r.status},
               {text: num(r.observed_seconds) + " giây"}, {text: num(r.seconds) + " giây"},
               {text: r.fix_seconds === null || r.fix_seconds === undefined ? "-" : num(r.fix_seconds) + " giây"},
               {text: MODE_VN[r.mode] || r.mode}];
@@ -1657,16 +1702,23 @@ function renderMeasureTable() {
 function faultCard(p) {
   var card = el("div", "mscard");
   card.setAttribute("data-fault", p.fault);
-  card.appendChild(el("h3", "", p.description || "Lỗi không còn trong danh mục"));
+  card.appendChild(el("h3", "", p.label || p.description || "Lỗi không còn trong danh mục"));
   card.appendChild(el("div", "code", p.fault + " · " + p.node));
+  if (p.description && p.description !== p.label) card.appendChild(el("div", "mstech", p.description));
   var row = el("div", "msrow");
   row.appendChild(el("span", "tag " + (p.missed ? "ms-bad" : "ms-ok"), "Phát hiện " + p.detected + "/" + p.runs + " (" + num(p.detect_pct, 0) + "%)"));
   if (p.missed) row.appendChild(el("span", "tag ms-bad", "Bỏ sót " + p.missed));
   if (p.fix_attempts) row.appendChild(el("span", "tag " + (p.fixed === p.fix_attempts ? "ms-ok" : "ms-bad"),
     "Tự sửa " + p.fixed + "/" + p.fix_attempts + " (" + num(p.fix_pct, 0) + "%)"));
+  if (p.few) {
+    var few = el("span", "tag ms-few", "Ít mẫu (" + p.runs + " lần)");
+    few.title = "Dưới 10 lần đo: trung vị chưa đáng tin, nên đo thêm.";
+    row.appendChild(few);
+  }
   card.appendChild(row);
   card.appendChild(el("div", "msline", "Phát hiện lỗi sau " + num(p.alert_median) + " giây (trung vị)"));
   if (p.fix_values.length) card.appendChild(el("div", "msline", "Tự sửa xong sau " + num(p.fix_median) + " giây (trung vị)"));
+  if (p.detect_only) card.appendChild(el("div", "msline muted", p.detect_only + " lần chỉ đo phát hiện, không thử tự sửa."));
   var more = el("details", "msmore"), sum = el("summary", "", "Xem từng lần đo");
   more.appendChild(sum);
   more.appendChild(strip("Phát hiện lỗi sau", p.alert_values, p.alert_median));
@@ -1692,15 +1744,45 @@ function renderMeasure(d) {
   box.appendChild(ringKpi("Tự sửa thành công", fx, fx === null ? "-" : Math.round(fx) + "%", tried ? s.fixed + "/" + tried + " lần thử tự sửa" : "chưa có lần đo tự sửa"));
   $("ms-scope-box").hidden = !d.per_fault.length;
   $("ms-scope").textContent = d.per_fault.length
-    ? "Đã đo " + d.per_fault.length + " loại lỗi: " + d.per_fault.map(function (p) { return p.fault; }).join(", ") +
+    ? "Đã đo " + d.per_fault.length + " loại lỗi: " + d.per_fault.map(function (p) { return p.label || p.fault; }).join("; ") +
       ". Chưa đo: các lỗi khác (VLAN sai trên switch, OSPF, vòng lặp, DHCP...). Kết quả chỉ áp dụng cho các lỗi đã đo, trên lab mô phỏng."
+    : "";
+  $("ms-headline").textContent = msHeadline(d);
+  $("ms-tried-note").textContent = tried && s.runs > tried
+    ? "Tự sửa chỉ được thử ở " + tried + " lần đo chế độ “đo cả tự sửa”; " + (s.runs - tried) + " lần còn lại chỉ đo phát hiện nên không tính vào tỉ lệ tự sửa."
     : "";
   var g = $("ms-faults"); clear(g);
   if (!d.per_fault.length) g.appendChild(el("div", "muted", "Chưa có lần đo nào. Dùng: python3 -m netauto.injector --all --yes"));
-  d.per_fault.forEach(function (p) { g.appendChild(faultCard(p)); });
+  var groups = [], byGroup = {};
+  d.per_fault.forEach(function (p) {                  // máy chủ đã xếp: router, switch, máy trạm
+    var key = p.group || "other";
+    if (!byGroup[key]) { byGroup[key] = []; groups.push(key); }
+    byGroup[key].push(p);
+  });
+  groups.forEach(function (key) {
+    var sec = el("section", "msgroup"), h = el("h2", "msgh", GROUP_VN[key] + " ");
+    h.appendChild(el("span", "", "· " + byGroup[key].length + " loại lỗi"));
+    sec.appendChild(h);
+    if (GROUP_HELP[key]) sec.appendChild(el("p", "msgnote", "Lỗi ở " + GROUP_HELP[key] + "."));
+    var grid = el("div", "msgrid");
+    byGroup[key].forEach(function (p) { grid.appendChild(faultCard(p)); });
+    sec.appendChild(grid); g.appendChild(sec);
+  });
+  $("ms-count-result").textContent = s.runs + " lần đo";
+  $("ms-count-faults").textContent = d.per_fault.length + " loại lỗi";
+  $("ms-count-history").textContent = d.items.length + " lần gần nhất";
   msState.data = d;
   renderMeasureTable(); markSelectedCard();
 }
+// Một câu tóm tắt bằng lời cho mục Kết quả: người xem đọc câu này trước khi nhìn các con số
+function msHeadline(d) {
+  var s = d.summary, tried = s.fixed + s.unfixed;
+  if (!s.runs) return "Chưa có lần đo nào. Hãy gây lỗi để đo (mục Gây lỗi để đo ở chế độ lab) hoặc chạy python3 -m netauto.injector --all --yes.";
+  return "Trên " + s.runs + " lần gây lỗi thật thuộc " + d.per_fault.length + " loại, hệ thống phát hiện " +
+    (s.missed ? s.detected + " lần (bỏ sót " + s.missed + ")" : "tất cả") + ", trung vị sau " + num(s.median) + " giây" +
+    (tried ? "; tự sửa thành công " + s.fixed + "/" + tried + " lần thử, mạng khỏe lại sau trung vị " + num(s.fix_median) + " giây" : "") + ".";
+}
+
 function refreshMeasure() {
   return Promise.all([refreshLab(), getJSON("/api/injections?limit=200").then(function (d) {
     var now = JSON.stringify(d);
@@ -1710,18 +1792,26 @@ function refreshMeasure() {
 }
 
 // ---- Ngày 41: gây lỗi để đo từ web. Chỉ hiện với quản trị khi máy chủ bật chế độ lab (không bật thì /api/lab trả 404).
-var labState = {off: false, data: null, mode: "single", filled: false, pending: null, dismissed: 0, timer: null};
+var labState = {off: false, data: null, mode: "single", filled: false, pending: null, dismissed: 0, timer: null, tick: null};
 
 function refreshLab() {
   if (labState.off || ME.role !== "admin") { $("ms-lab").hidden = true; return Promise.resolve(); }
   return fetch("/api/lab").then(function (r) {
-    if (r.status === 404 || r.status === 403) { labState.off = true; $("ms-lab").hidden = true; return null; }
+    if (r.status === 404 || r.status === 403) {
+      labState.off = true; $("ms-lab").hidden = true; $("ms-tab-lab").hidden = true;
+      if (msState.view === "lab") msChooseView("result");
+      return null;
+    }
     if (r.status === 401) { location.reload(); throw new Error("Hết phiên đăng nhập"); }
     if (!r.ok) throw new Error("/api/lab -> " + r.status);
     return r.json();
   }).then(function (d) {
     if (!d) return;
     $("ms-lab").hidden = false;
+    var wasHidden = $("ms-tab-lab").hidden;
+    $("ms-tab-lab").hidden = false;
+    if (wasHidden && msState.want === "lab") msChooseView("lab");      // địa chỉ #measure/lab: mở mục này khi biết có chế độ lab
+    $("ms-count-lab").textContent = d.job && d.job.status === "running" ? "đang chạy" : "chế độ lab";
     renderLab(d);
   });
 }
@@ -1875,12 +1965,10 @@ function renderLab(d) {
   else if (running) steps.appendChild(el("li", "wait", "Đang kiểm tra điều kiện và chuẩn bị gây lỗi..."));
   var res = $("lab-run-result"); clear(res);
   if (!running) {
-    var sm = job.summary || {}, ok = job.status === "done";
+    var ok = job.status === "done", text = labResultText(job);
     var box = el("div", "labresult " + (ok ? "ok" : "bad"));
     box.appendChild(el("b", "", job.status_text));
-    if (sm.runs) box.appendChild(el("div", "", "Phát hiện " + sm.detected + "/" + sm.runs +
-      (sm.median !== undefined ? ", trung vị " + num(sm.median) + " giây" : "") +
-      (job.remediate ? "; tự sửa " + sm.fixed + "/" + sm.detected + (sm.fix_median !== undefined ? ", trung vị " + num(sm.fix_median) + " giây" : "") : "") + "."));
+    if (text) box.appendChild(el("div", "", text));
     if (job.status === "failed" || job.status === "lost") box.appendChild(el("div", "", "Nếu mạng chưa khỏe, chạy: bash scripts/ensure.sh"));
     res.appendChild(box);
   }
@@ -1889,8 +1977,37 @@ function renderLab(d) {
   $("btn-lab-stop").hidden = !running;
   $("btn-lab-stop").textContent = job.stopping ? "Đang dừng..." : "Dừng và khôi phục";
   $("btn-lab-new").hidden = running;
+  labTick();
+  if (running && !labState.tick) labState.tick = setInterval(labTick, 1000);          // đồng hồ đếm giây trong lúc chờ
+  if (!running && labState.tick) { clearInterval(labState.tick); labState.tick = null; }
   if (running && !labState.timer && currentTab() === "measure")
     labState.timer = setTimeout(function () { labState.timer = null; refreshLab(); }, 1500);   // đang đo: cập nhật nhanh hơn chu kỳ 5 giây
+}
+
+// Kết quả của một đợt: một lần thì ghi thẳng số giây; nhiều lần thì ghi trung vị
+function labResultText(job) {
+  if (job.kind === "single") {
+    var r = job.items[job.items.length - 1];
+    if (!r) return "";
+    var seen = r.seconds !== null && r.seconds !== undefined ? "Phát hiện sau " + num(r.seconds) + " giây" : "Không phát hiện được";
+    if (!job.remediate) return seen + "; lỗi đã được khôi phục.";
+    return seen + (r.fix_seconds !== null && r.fix_seconds !== undefined ? "; tự sửa xong sau " + num(r.fix_seconds) + " giây."
+                                                                          : "; máy không tự sửa kịp, lỗi đã được khôi phục.");
+  }
+  var sm = job.summary || {};
+  if (!sm.runs) return "";
+  return "Phát hiện " + sm.detected + "/" + sm.runs + (sm.median !== undefined ? ", trung vị " + num(sm.median) + " giây" : "") +
+    (job.remediate ? "; tự sửa " + sm.fixed + "/" + sm.detected + (sm.fix_median !== undefined ? ", trung vị " + num(sm.fix_median) + " giây" : "") : "") + ".";
+}
+
+// Đồng hồ lớn: đã bao nhiêu giây kể từ lúc gây lỗi (chỉ chạy khi lỗi còn đó)
+function labTick() {
+  var job = labState.data && labState.data.job, row = job && job.current, box = $("lab-clock");
+  var waiting = job && job.status === "running" && row && (row.fix_seconds === null || row.fix_seconds === undefined) && !row.restored_at;
+  if (!waiting) { box.hidden = true; return; }
+  var sec = Math.max(0, (Date.now() - Date.parse(row.injected_at)) / 1000);
+  box.hidden = false;
+  box.textContent = "Đã " + Math.floor(sec) + " giây kể từ lúc gây lỗi";
 }
 
 function initLab() {
@@ -3466,6 +3583,7 @@ function applyHashView() {
   // "#incidents" luôn mở phần Đang diễn ra, "#incidents/history" mở thẳng phần Lịch sử
   var parts = (location.hash || "").substr(1).split("/");
   if (parts[0] === "incidents") evSetView(parts[1] === "history" ? "history" : "open");
+  if (parts[0] === "measure" && parts[1]) msChooseView(parts[1]);         // Ngày 42: #measure/faults mở thẳng mục đó
 }
 window.addEventListener("hashchange", function () { applyHashView(); showTab(); refresh(); });
 function applyTheme(t) {
@@ -3500,6 +3618,9 @@ initDepartmentList();
 initIntent();
 initCharts();
 initLab();
+Array.prototype.forEach.call(document.querySelectorAll("#ms-subnav .subbtn"), function (b) {
+  b.addEventListener("click", function () { msChooseView(b.getAttribute("data-view")); });
+});
 Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { evChooseView(b.getAttribute("data-view")); });
 });

@@ -155,6 +155,22 @@ def remediation_list(conn, limit=None, now: str | None = None) -> dict:
 MAX_MEASURE_RUNS = 2000
 
 
+FEW_RUNS = 10                       # Ngày 42: dưới số lần đo này, thẻ lỗi gắn nhãn "Ít mẫu"
+GROUP_ORDER = {"router": 0, "switch": 1, "host": 2, "other": 3}
+
+
+def device_group(node: str) -> str:
+    """Nhóm thiết bị theo cách đặt tên của lab: r1, r2 là router; sw1, sw2 là switch; h-... là máy trạm."""
+    node = node or ""
+    if node.startswith("sw"):
+        return "switch"
+    if node.startswith("h-"):
+        return "host"
+    if node.startswith("r"):
+        return "router"
+    return "other"
+
+
 def _per_fault(rows: list) -> list:
     """Thống kê từng loại lỗi trên các lần đo đã có kết quả hợp lệ (detected/missed). rows: mới nhất trước."""
     groups: dict = {}
@@ -170,8 +186,11 @@ def _per_fault(rows: list) -> list:
         tried = [r for r in hit if r.get("mode") == "remediate"]
         fixed = sum(1 for r in tried if r.get("fix_seconds") is not None)
         fault = injections.FAULTS.get(name)
+        node = runs[-1]["node"]
         out.append({
-            "fault": name, "description": fault.desc if fault else "", "node": runs[-1]["node"],
+            "fault": name, "description": fault.desc if fault else "", "node": node,
+            "label": injections.LABELS.get(name) or (fault.desc if fault else name), "group": device_group(node),
+            "detect_only": sum(1 for r in runs if r.get("mode") == "detect"), "few": len(runs) < FEW_RUNS,
             "runs": len(runs), "detected": len(hit), "missed": len(runs) - len(hit),
             "detect_pct": round(100.0 * len(hit) / len(runs), 1),
             "alert_values": alert, "alert_median": statistics.median(alert) if alert else None,
@@ -180,6 +199,8 @@ def _per_fault(rows: list) -> list:
             "fix_attempts": len(tried), "fixed": fixed,
             "fix_pct": round(100.0 * fixed / len(tried), 1) if tried else None,
         })
+    rank = {n: i for i, n in enumerate(injections.LABELS)}
+    out.sort(key=lambda p: (GROUP_ORDER[p["group"]], rank.get(p["fault"], len(rank)), p["fault"]))
     return out
 
 

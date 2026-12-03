@@ -51,18 +51,7 @@ CREATE TABLE IF NOT EXISTS lab_jobs (
 );
 """
 
-# Tên dễ hiểu cho từng lỗi (người xem không cần biết eth1.10 là gì)
-LABELS = {
-    "r1-subif-down": "Phòng Sales mất cổng ra: r1 tắt giao diện VLAN 10",
-    "r2-subif-down": "Phòng Engineering mất cổng ra: r2 tắt giao diện VLAN 20",
-    "r1-uplink-down": "Đứt liên kết giữa hai khu: r1 tắt cổng eth2",
-    "r1-subif-addr-del": "Cổng ra của phòng Sales mất địa chỉ gateway (r1)",
-    "r1-uplink-addr-del": "Liên kết giữa hai khu mất địa chỉ (r1 eth2)",
-    "sw1-access-vlan-del": "Máy phòng Sales rơi khỏi VLAN 10 (sw1 cổng eth2)",
-    "sw1-trunk-vlan-del": "Trunk của sw1 mất VLAN 30 (phòng Guest)",
-    "h-sales-eth1-down": "Máy h-sales tắt card mạng",
-    "h-sales-gw-del": "Máy h-sales mất đường mặc định",
-}
+LABELS = injections.LABELS      # Ngày 42: tên dễ hiểu nằm cạnh danh mục lỗi, trang Đo lường dùng chung
 
 STATUS_TEXT = {"running": "Đang chạy", "done": "Đã xong", "stopped": "Đã dừng, lỗi đã được khôi phục",
                "refused": "Bị từ chối, chưa gây lỗi", "failed": "Lỗi khi khôi phục: cần kiểm tra lab",

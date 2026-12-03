@@ -90,7 +90,7 @@ class TestMeasure(Base):
 
     def test_each_fault_card_leads_with_the_description_and_keeps_the_code_name_small(self):
         body = self.fn("faultCard")
-        self.assertRegex(body, r'el\("h3", "", p\.description')
+        self.assertRegex(body, r'el\("h3", "", p\.label \|\| p\.description')    # Ngày 42: tên dễ hiểu đứng đầu, mô tả kỹ thuật là dòng nhỏ
         self.assertIn("p.fault", body)
         self.assertIn('"code"', body)
 
