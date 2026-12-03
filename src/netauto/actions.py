@@ -61,6 +61,11 @@ def run_plan(node, db_path: str, timeout_s: float = PLAN_TIMEOUT_S):
     return _run(["netauto.plan", *(["--node", node] if node else [])], timeout_s)
 
 
+def run_plan_json(node, timeout_s: float = PLAN_TIMEOUT_S):
+    """Ngày 39: xem trước, in dạng JSON (trang web vẽ bảng thay vì hiện chữ). Chỉ đọc."""
+    return _run(["netauto.plan", "--json", *(["--node", node] if node else [])], timeout_s)
+
+
 def run_plan_intent(path: str, timeout_s: float = PLAN_TIMEOUT_S):
     """Ngày 37: xem trước theo một tệp intent KHÁC (nội dung đang định nạp). Chỉ đọc."""
     return _run(["netauto.plan", "--intent", path], timeout_s)

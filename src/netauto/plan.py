@@ -209,6 +209,18 @@ def has_changes(items: list[PlanItem]) -> bool:
 
 
 LABEL = {"add": "THÊM", "remove": "GỠ", "blocked": "CHẶN"}
+ACTIONS = ("ok", "add", "remove", "blocked", "unknown")
+
+
+def plan_json(items: list[PlanItem]) -> dict:
+    """Ngày 39: kế hoạch dạng dữ liệu cho trang web: từng mục, tổng theo thiết bị (giữ thứ tự) và toàn mạng."""
+    per: dict = {}
+    for i in items:
+        row = per.setdefault(i.node, {"node": i.node, **{a: 0 for a in ACTIONS}})
+        row[i.action] = row.get(i.action, 0) + 1
+    summary = {"devices": len(per), **{a: sum(r[a] for r in per.values()) for a in ACTIONS}}
+    summary["has_changes"] = has_changes(items)
+    return {"items": [asdict(i) for i in items], "summary": summary, "devices": list(per.values())}
 
 
 def print_plan(items: list[PlanItem], verbose: bool = False) -> None:
@@ -255,6 +267,7 @@ def main():
     ap.add_argument("--snapshot", help="đọc snapshot từ file JSON thay vì thu thập trực tiếp")
     ap.add_argument("--node", help="chỉ lập kế hoạch cho một thiết bị")
     ap.add_argument("--verbose", action="store_true", help="in cả các mục đã đúng")
+    ap.add_argument("--json", action="store_true", help="in kế hoạch dạng JSON một dòng (cho trang web)")
     args = ap.parse_args()
 
     intent = load_intent(args.intent)
@@ -267,7 +280,10 @@ def main():
         snapshot = asdict(collect_all(inventory_from_intent(intent)))
 
     items = build_plan(intent, snapshot, {args.node} if args.node else None)
-    print_plan(items, args.verbose)
+    if args.json:
+        print(json.dumps(plan_json(items), ensure_ascii=False))
+    else:
+        print_plan(items, args.verbose)
     sys.exit(2 if has_changes(items) else 0)
 
 

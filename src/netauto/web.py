@@ -13,6 +13,7 @@ Tài liệu API tự sinh: http://127.0.0.1:8000/docs
 """
 import argparse
 import hmac
+import json
 import secrets
 import subprocess
 import threading
@@ -38,6 +39,7 @@ CONFIG_CACHE_S = 3
 
 class PlanBody(BaseModel):
     node: str | None = None
+    structured: bool = False          # Ngày 39: true = trả kế hoạch dạng dữ liệu (plan --json)
 
 
 class ApplyBody(BaseModel):
@@ -95,6 +97,18 @@ class PasswordBody(BaseModel):
 
 class CloseBody(BaseModel):
     id: int | None = None
+
+
+def parse_plan_json(text: str):
+    """Dòng JSON cuối cùng trong đầu ra của plan --json; None nếu không có (lỗi, cảnh báo lạ): trang sẽ hiện chữ."""
+    for line in reversed((text or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except ValueError:
+                return None
+    return None
 
 
 def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=actions,
@@ -254,10 +268,13 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         acting(request)
         node = checked_node(body.node)
         try:
-            code, text = runner.run_plan(node, db_path)
+            code, text = runner.run_plan_json(node) if body.structured else runner.run_plan(node, db_path)
         except subprocess.TimeoutExpired:
             raise HTTPException(504, "Lập kế hoạch quá lâu nên đã bị dừng.") from None
-        return shown("plan", code, text)
+        result = shown("plan", code, text)
+        if body.structured:
+            result["plan"] = parse_plan_json(text)
+        return result
 
     @app.post("/api/apply", dependencies=[Depends(guard)])
     def apply(body: ApplyBody, request: Request):

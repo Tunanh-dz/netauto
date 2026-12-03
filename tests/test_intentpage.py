@@ -9,9 +9,10 @@ class TestIntentPane(unittest.TestCase):
     def setUp(self):
         self.html = PAGE.read_text(encoding="utf-8")
 
-    def test_has_its_own_sub_tab(self):
-        self.assertIn('data-sub="intent"', self.html)
-        self.assertIn("Nạp intent", self.html)
+    def test_has_its_own_place_in_change_network(self):
+        # Ngày 39: "Nạp intent" là một trong hai cách của việc "Thay đổi mạng" (cạnh Thêm phòng ban)
+        self.assertIn('data-mode="intent"', self.html)
+        self.assertIn("Nạp tệp intent", self.html)
 
     def test_file_picker_and_editor(self):
         self.assertIn('id="in-file"', self.html)
