@@ -1,4 +1,5 @@
-"""Ngày 45: xuất mẫu huấn luyện từ các lần thu dữ liệu (injections mode = 'collect')."""
+"""Ngày 45: xuất mẫu huấn luyện từ các lần thu dữ liệu (injections mode = 'collect').
+Ngày 46: đặc trưng theo kiểu lỗi, bỏ vòng lẫn lúc khôi phục, mẫu 'normal' cắt từ lịch sử."""
 import contextlib
 import copy
 import io
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 
-from netauto import dataset, db, injections, probe
+from netauto import dataset, db, health, incidents, injections, probe
 from netauto.check import check_snapshot
 from netauto.intent import load_intent
 
@@ -50,11 +51,15 @@ def healthy_devices():
     return devs
 
 
-def snapshot(at, r1_subif_down=False, trunk_extra=False):
+def snapshot(at, r1_subif_down=False, trunk_extra=False, r1_subif_addr_del=False):
     devs = healthy_devices()
-    if r1_subif_down:
+    if r1_subif_down or r1_subif_addr_del:
         r1 = next(d for d in devs if d["node"] == "r1")
-        next(i for i in r1["interfaces"] if i["name"] == "eth1.10")["state"] = "DOWN"
+        sub = next(i for i in r1["interfaces"] if i["name"] == "eth1.10")
+        if r1_subif_down:
+            sub["state"] = "DOWN"
+        else:
+            sub["addresses"] = []
     if trunk_extra:
         sw1 = next(d for d in devs if d["node"] == "sw1")
         sw1["vlans"][0]["vlans"].append({"vid": 20, "pvid": False, "untagged": False})
@@ -117,13 +122,25 @@ class TestFeatureNames(unittest.TestCase):
     def test_names_follow_the_intent(self):
         names = dataset.feature_names(INTENT)
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(names), 37)            # 28 kiểm tra + 4 luồng × 2 + điểm sức khỏe
-        self.assertIn("router.subinterface@r1", names)
-        self.assertIn("switch.trunk@sw2", names)
-        self.assertIn("host.gateway@h-mgmt", names)
+        self.assertEqual(len(names), 69)            # 60 (kiểm tra, thiết bị, kiểu lỗi) + 4 luồng × 2 + sức khỏe
+        self.assertIn("router.subinterface@r1:down", names)
+        self.assertIn("router.subinterface@r1:wrong", names)
+        self.assertIn("switch.trunk@sw2:extra", names)
+        self.assertIn("host.gateway@h-mgmt:wrong", names)
+        self.assertNotIn("router.ospf@r1:down", names)   # kiểm tra OSPF chỉ có kiểu 'missing'
         self.assertIn("loss@h-sales>h-eng", names)
         self.assertIn("rtt@h-eng>h-mgmt", names)
         self.assertEqual(names[-1], "health")
+
+    def test_every_kind_the_checks_can_emit_has_a_column(self):
+        """Mọi (kiểm tra, kiểu) mà check.py có thể sinh ra đều phải có cột, nếu không sẽ mất thông tin."""
+        import re
+        src = open(os.path.join(os.path.dirname(dataset.__file__), "check.py"), encoding="utf-8").read()
+        emitted = set(re.findall(r'Finding\([^,]+,\s*"([a-z.]+)",\s*"[a-z]+",\s*"([a-z]+)"', src))
+        emitted.discard(("device.unknown", "extra"))       # thiết bị lạ không thuộc intent: không có cột
+        known = {(c, k) for _, checks in dataset.CHECK_KINDS for c, kinds in checks for k in kinds}
+        self.assertTrue(emitted)
+        self.assertEqual(emitted - known, set())
 
 
 class TestStepVector(unittest.TestCase):
@@ -141,8 +158,9 @@ class TestStepVector(unittest.TestCase):
 
     def test_r1_subif_down_lights_up_its_check_and_the_two_sales_flows(self):
         v = self.vec(snapshot(iso(0), r1_subif_down=True), probe_rows(SALES_DOWN))
-        self.assertEqual(v["router.subinterface@r1"], 1.0)
-        self.assertEqual(v["router.subinterface@r2"], 0.0)
+        self.assertEqual(v["router.subinterface@r1:down"], 1.0)
+        self.assertEqual(v["router.subinterface@r1:wrong"], 0.0)
+        self.assertEqual(v["router.subinterface@r2:down"], 0.0)
         self.assertEqual(v["loss@h-sales>h-eng"], 1.0)
         self.assertEqual(v["loss@h-sales>h-guest"], 1.0)
         self.assertEqual(v["loss@h-guest>h-mgmt"], 0.0)
@@ -151,7 +169,15 @@ class TestStepVector(unittest.TestCase):
 
     def test_a_warning_counts_half(self):
         v = self.vec(snapshot(iso(0), trunk_extra=True), probe_rows())
-        self.assertEqual(v["switch.trunk@sw1"], 0.5)
+        self.assertEqual(v["switch.trunk@sw1:extra"], 0.5)
+
+    def test_subif_down_and_subif_addr_del_no_longer_look_the_same(self):
+        """Ngày 45 gộp hai lỗi này thành một vector; Ngày 46 tách bằng kiểu lỗi."""
+        down = self.vec(snapshot(iso(0), r1_subif_down=True), probe_rows(SALES_DOWN))
+        gone = self.vec(snapshot(iso(0), r1_subif_addr_del=True), probe_rows(SALES_DOWN))
+        self.assertEqual(gone["router.subinterface@r1:wrong"], 1.0)
+        self.assertEqual(gone["router.subinterface@r1:down"], 0.0)
+        self.assertNotEqual(down, gone)
 
     def test_a_missing_probe_counts_as_a_lost_flow(self):
         v = self.vec(snapshot(iso(0)), probe_rows()[1:])
@@ -183,7 +209,7 @@ class TestBuild(unittest.TestCase):
         self.lab.collect_run(start=100)
         s = self.build()["samples"][0]
         names = self.build()["feature_names"]
-        i = names.index("router.subinterface@r1")
+        i = names.index("router.subinterface@r1:down")
         self.assertTrue(all(st["x"][i] == 1.0 for st in s["steps"]))   # không lẫn ảnh chụp lúc khỏe
 
     def test_a_snapshot_stamped_just_before_the_inject_still_belongs_to_the_sample(self):
@@ -200,6 +226,19 @@ class TestBuild(unittest.TestCase):
         s = self.build()["samples"][0]
         self.assertEqual(s["steps"][0]["snapshot_id"], early)
         self.assertLess(s["steps"][0]["t"], 0)
+
+    def test_a_snapshot_taken_right_before_the_restore_is_left_out(self):
+        """Snapshot bắt đầu chụp < 2 giây trước lúc khôi phục đọc được trạng thái ĐANG GỠ lỗi (Ngày 45, #171)."""
+        before = self.lab.snap(iso(96))
+        inj = injections.start_injection(self.lab.conn, injections.FAULTS["r1-subif-down"],
+                                         iso(100, ms=True), before, "collect")
+        kept = [self.lab.snap(iso(102 + 6 * k), fault=True) for k in range(4)]   # 102 .. 120
+        late = self.lab.snap(iso(129), fault=True)                               # 1 giây trước khôi phục
+        injections.mark_status(self.lab.conn, inj, "detected", seen_at=iso(103))
+        injections.mark_restored(self.lab.conn, inj, iso(130, ms=True))
+        ids = [st["snapshot_id"] for st in self.build(normal=0)["samples"][0]["steps"]]
+        self.assertEqual(ids, kept)
+        self.assertNotIn(late, ids)
 
     def test_dirty_runs_are_skipped_with_a_reason(self):
         dirty = self.lab.collect_run(start=100, dirty_at=12)
@@ -262,6 +301,96 @@ class TestCli(unittest.TestCase):
     def test_show_prints_the_timeline_of_one_run(self):
         code, out = self.run_main(["--show", str(self.inj)])
         self.assertEqual(code, 0)
-        self.assertIn("router.subinterface@r1", out)
+        self.assertIn("router.subinterface@r1:down", out)
         self.assertIn("h-sales>h-eng", out)
         self.assertNotIn("router.subinterface@r2", out)     # chỉ in những gì khác bình thường
+
+
+class TestNormalSamples(unittest.TestCase):
+    """Mẫu 'normal' cắt từ những đoạn monitor chạy lúc mạng khỏe: không gây lỗi, không sự cố, không bảo trì."""
+
+    def setUp(self):
+        self.lab = Lab()
+        health.ensure_schema(self.lab.conn)
+        incidents.ensure_schema(self.lab.conn)
+
+    def tearDown(self):
+        self.lab.close()
+
+    def healthy_run(self, start, n, gap=7, maintenance=False):
+        ids = []
+        for k in range(n):
+            at = iso(start + gap * k)
+            sid = self.lab.snap(at)
+            if maintenance:
+                health.save_health(self.lab.conn, sid, at, {"score": 100, "grade": "TỐT", "critical": 0,
+                                                            "warning": 0, "flows_down": 0,
+                                                            "flows_degraded": 0}, maintenance_id=1)
+            ids.append(sid)
+        return ids
+
+    def normals(self, **kw):
+        return [s for s in dataset.build(self.lab.conn, INTENT, **kw)["samples"] if s["label"] == "normal"]
+
+    def test_healthy_history_gives_normal_samples_of_five_steps(self):
+        ids = self.healthy_run(0, 12)
+        self.lab.collect_run(start=400)
+        got = self.normals(normal=2)
+        self.assertEqual(len(got), 2)
+        self.assertTrue(all(len(s["steps"]) == dataset.NORMAL_STEPS for s in got))
+        used = [st["snapshot_id"] for s in got for st in s["steps"]]
+        self.assertEqual(len(used), len(set(used)))                 # hai mẫu không dùng chung snapshot
+        self.assertTrue(set(used) <= set(ids))
+        self.assertIsNone(got[0]["injection_id"])
+
+    def test_auto_count_matches_the_fault_classes(self):
+        self.healthy_run(0, 30)
+        self.lab.collect_run(start=400)
+        self.lab.collect_run(start=600)
+        self.assertEqual(len(self.normals()), 2)                    # bằng số mẫu của nhãn lỗi (trung vị)
+        self.assertEqual(self.normals(normal=0), [])
+
+    def test_no_collect_run_means_no_normal_samples(self):
+        self.healthy_run(0, 30)
+        self.assertEqual(self.normals(normal=3), [])
+
+    def test_an_open_incident_spoils_the_window(self):
+        ids = self.healthy_run(0, 10)
+        self.lab.conn.execute("INSERT INTO incidents (node, check_code, severity, kind, message, opened_at, "
+                              "opened_snapshot, closed_at) VALUES ('r1', 'router.ospf', 'critical', 'missing', "
+                              "'x', ?, 1, ?)", (iso(15), iso(40)))
+        self.lab.collect_run(start=400)
+        used = {st["snapshot_id"] for s in self.normals(normal=5) for st in s["steps"]}
+        self.assertTrue(used.isdisjoint(ids[2:6]))                  # các snapshot 14..35 giây nằm trong sự cố
+
+    def test_snapshots_around_an_injection_are_not_normal(self):
+        self.lab.collect_run(start=0)
+        after = self.healthy_run(40, 10)                            # ngay sau khi khôi phục: mạng đang hồi phục
+        later = self.healthy_run(400, 10)
+        used = {st["snapshot_id"] for s in self.normals(normal=5) for st in s["steps"]}
+        self.assertTrue(used.isdisjoint(after))
+        self.assertTrue(used and used <= set(later))
+
+    def test_a_monitoring_gap_breaks_the_window(self):
+        self.healthy_run(0, 3)
+        self.healthy_run(300, 3)                                    # 3 + 3 vòng nhưng cách nhau 5 phút
+        self.lab.collect_run(start=900)
+        self.assertEqual(self.normals(normal=3), [])
+
+    def test_maintenance_snapshots_are_not_normal(self):
+        self.healthy_run(0, 10, maintenance=True)
+        self.lab.collect_run(start=400)
+        self.assertEqual(self.normals(normal=3), [])
+
+    def test_history_long_before_the_collection_is_ignored(self):
+        self.healthy_run(-3 * 86400, 10)                            # 3 ngày trước: intent có thể đã khác
+        self.lab.collect_run(start=400)
+        self.assertEqual(self.normals(normal=3), [])
+
+    def test_summary_lists_the_normal_class(self):
+        self.healthy_run(0, 12)
+        self.lab.collect_run(start=400)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            dataset.main(["--db", self.lab.path, "--normal", "2"])
+        self.assertIn("normal", buf.getvalue())

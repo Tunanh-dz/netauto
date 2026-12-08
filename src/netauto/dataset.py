@@ -8,18 +8,29 @@ Cửa sổ của một mẫu: các snapshot có id LỚN HƠN before_snapshot (s
 gây lỗi) và chụp TRƯỚC restored_at. Dùng id thay cho giờ ở đầu cửa sổ vì snapshot ghi giờ tròn
 giây lúc BẮT ĐẦU thu thập: snapshot thấy lỗi có thể mang giờ sớm hơn lúc gây lỗi (Ngày 44, "0.0 giây").
 
+Cuối cửa sổ: bỏ snapshot bắt đầu chụp trong END_GUARD_S giây trước lúc khôi phục, vì nó đọc
+được trạng thái ĐANG GỠ lỗi (Ngày 46). Vòng chuyển tiếp ở ĐẦU cửa sổ thì giữ: ngoài đời ta cũng
+gặp lỗi lúc mới chớm.
+
 Vector của một vòng (tên cột lấy từ feature_names, thứ tự cố định theo intent):
-  <kiểm tra>@<thiết bị>  1.0 = có lỗi nghiêm trọng, 0.5 = chỉ có cảnh báo, 0.0 = bình thường.
-                         Tính lại bằng check_snapshot (hàm thuần) nên không cần lưu finding.
+  <kiểm tra>@<thiết bị>:<kiểu>  1.0 = lỗi nghiêm trọng, 0.5 = cảnh báo, 0.0 = không có.
+                         Kiểu = missing/down/wrong/extra (Ngày 46: tách kiểu để "cổng tắt" khác
+                         "cổng mất IP"). Tính lại bằng check_snapshot (hàm thuần), không cần lưu finding.
   loss@<nguồn>><đích>    tỉ lệ mất gói 0..1 (thiếu kết quả ping thì coi như mất hết: 1.0)
   rtt@<nguồn>><đích>     RTT trung bình, mili giây (0.0 khi không có gói nào về)
   health                 điểm sức khỏe / 100, tính lại từ chính các lỗi và kết quả ping trên
 
+Nhãn 'normal' (Ngày 46): cắt từ lịch sử monitor những đoạn NORMAL_STEPS vòng liên tiếp lúc mạng
+khỏe (không có lần gây lỗi nào gần đó, không có sự cố mở, không bảo trì, không có khoảng trống
+giám sát), chỉ trong khoảng từ NORMAL_LOOKBACK_S trước lần thu đầu tiên. Mặc định lấy số mẫu bằng
+trung vị số mẫu của các nhãn lỗi để các lớp cân bằng.
+
 Chạy:  python3 -m netauto.dataset                          (xem trước: đếm mẫu, không ghi file)
        python3 -m netauto.dataset --show 155               (xem từng vòng của một lần gây lỗi)
-       python3 -m netauto.dataset --out /data/netauto/datasets/ds.json
+       python3 -m netauto.dataset --out /data/netauto/datasets/ds.json [--normal N]
 """
 import argparse
+import bisect
 import json
 import statistics
 from collections import Counter
@@ -29,21 +40,34 @@ from netauto import db, health, incidents, injections, probe, runs, timefmt
 from netauto.check import check_snapshot
 from netauto.intent import INTENT_PATH, load_intent
 
-VERSION = 1
+VERSION = 2
 MIN_STEPS = 3
+END_GUARD_S = 2.0            # snapshot bắt đầu chụp sát lúc khôi phục: không thuộc mẫu
+NORMAL_STEPS = 5             # độ dài một mẫu 'normal' (bằng số vòng thường gặp của mẫu lỗi)
+NORMAL_MAX_GAP_S = 20.0      # hai vòng liên tiếp cách nhau quá mức này = khoảng trống giám sát
+NORMAL_LOOKBACK_S = 86400.0  # chỉ lấy lịch sử từ 1 ngày trước lần thu đầu tiên (intent cũ có thể khác)
+INJECTION_MARGIN_S = 120.0   # quanh mỗi lần gây lỗi: mạng đang hỏng hoặc đang hồi phục
 SEVERITY_VALUE = {"critical": 1.0, "warning": 0.5}
-CHECKS_BY_ROLE = (
-    ("routers", ("device.reachable", "router.subinterface", "router.uplink", "router.ospf",
-                 "router.route")),
-    ("switches", ("device.reachable", "switch.trunk", "switch.access")),
-    ("hosts", ("device.reachable", "host.interface", "host.gateway")),
+# (vai trò, ((kiểm tra, (các kiểu lỗi mà check.py có thể sinh ra)), ...)); test đối chiếu với check.py
+CHECK_KINDS = (
+    ("routers", (("device.reachable", ("missing", "down")),
+                 ("router.subinterface", ("missing", "down", "wrong")),
+                 ("router.uplink", ("missing", "down", "wrong")),
+                 ("router.ospf", ("missing",)),
+                 ("router.route", ("missing",)))),
+    ("switches", (("device.reachable", ("missing", "down")),
+                  ("switch.trunk", ("missing", "extra", "wrong")),
+                  ("switch.access", ("missing", "wrong", "extra")))),
+    ("hosts", (("device.reachable", ("missing", "down")),
+               ("host.interface", ("missing", "down", "wrong")),
+               ("host.gateway", ("wrong",)))),
 )
 SKIP_REASONS = ("chưa xong", "không hợp lệ", "bẩn", "quá ít vòng")
 
 
 def check_names(intent: dict) -> list[str]:
-    return [f"{check}@{node}" for section, checks in CHECKS_BY_ROLE
-            for node in intent[section] for check in checks]
+    return [f"{check}@{node}:{kind}" for section, checks in CHECK_KINDS
+            for node in intent[section] for check, kinds in checks for kind in kinds]
 
 
 def feature_names(intent: dict) -> list[str]:
@@ -58,7 +82,7 @@ def step_vector(snapshot: dict, probes: list, intent: dict) -> list[float]:
     findings = check_snapshot(snapshot, intent)
     level = {}
     for f in findings:
-        key = f"{f.check}@{f.node}"
+        key = f"{f.check}@{f.node}:{f.kind}"
         level[key] = max(level.get(key, 0.0), SEVERITY_VALUE.get(f.severity, 0.0))
     x = [level.get(name, 0.0) for name in check_names(intent)]
     by_flow = {(p.src, p.dst): p for p in probes}
@@ -84,7 +108,7 @@ def window(conn, inj: dict) -> list[tuple]:
     cur = conn.execute("SELECT id, taken_at, data FROM snapshots WHERE id > ? ORDER BY id",
                        (inj["before_snapshot"],))
     for sid, taken_at, data in cur:
-        if incidents.duration_s(taken_at, inj["restored_at"]) <= 0:
+        if incidents.duration_s(taken_at, inj["restored_at"]) <= END_GUARD_S:
             break
         out.append((sid, taken_at, json.loads(data)))
     return out
@@ -121,8 +145,82 @@ def make_sample(conn, inj: dict, intent: dict) -> dict:
             "steps": steps}
 
 
-def build(conn, intent: dict, min_steps: int = MIN_STEPS) -> dict:
+def _epoch(iso: str) -> float:
+    return timefmt.parse(iso).timestamp()
+
+
+def _merge(spans: list) -> list:
+    out = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _inside(spans: list, starts: list, t: float) -> bool:
+    i = bisect.bisect_right(starts, t) - 1
+    return i >= 0 and t <= spans[i][1]
+
+
+def normal_windows(conn, count: int, steps: int = NORMAL_STEPS) -> list[list[tuple]]:
+    """Chọn `count` đoạn `steps` vòng liên tiếp lúc mạng khỏe, rải đều theo thời gian.
+    Trả về danh sách đoạn, mỗi đoạn là [(id, taken_at), ...]. Không có lần thu nào → []."""
+    if count <= 0:
+        return []
+    runs_ = conn.execute("SELECT injected_at, restored_at, mode FROM injections").fetchall()
+    collect_starts = [_epoch(a) for a, _, m in runs_ if m == "collect"]
+    if not collect_starts:
+        return []
+    t_from = min(collect_starts) - NORMAL_LOOKBACK_S
+    bad = [(_epoch(a) - INJECTION_MARGIN_S,
+            _epoch(r) + INJECTION_MARGIN_S if r else _epoch(a) + 10 * INJECTION_MARGIN_S)
+           for a, r, _ in runs_]
+    bad += [(_epoch(o), _epoch(c) if c else float("inf"))
+            for o, c in conn.execute("SELECT opened_at, closed_at FROM incidents")]
+    spans = _merge(bad)
+    starts = [a for a, _ in spans]
+    # bảng health không có chỉ mục theo snapshot_id: lấy riêng tập snapshot đang bảo trì (nhỏ)
+    held = {sid for (sid,) in conn.execute(
+        "SELECT snapshot_id FROM health WHERE maintenance_id IS NOT NULL")}
+    rows = conn.execute("SELECT id, taken_at FROM snapshots ORDER BY id").fetchall()
+    candidates, current, last_t = [], [], None
+    for sid, taken_at in rows:
+        t = _epoch(taken_at)
+        ok = t >= t_from and sid not in held and not _inside(spans, starts, t)
+        if not ok or (last_t is not None and t - last_t > NORMAL_MAX_GAP_S):
+            current = []
+        if ok:
+            current.append((sid, taken_at))
+            if len(current) == steps:          # đoạn đủ dài: cắt ra, đoạn sau bắt đầu lại từ đầu
+                candidates.append(current)
+                current = []
+        last_t = t
+    if len(candidates) <= count:
+        return candidates
+    if count == 1:
+        return [candidates[len(candidates) // 2]]
+    picks = sorted({round(i * (len(candidates) - 1) / (count - 1)) for i in range(count)})
+    return [candidates[i] for i in picks]
+
+
+def normal_sample(conn, win: list[tuple], intent: dict) -> dict:
+    first = win[0][1]
+    steps = []
+    for sid, taken_at in win:
+        data = json.loads(conn.execute("SELECT data FROM snapshots WHERE id = ?", (sid,)).fetchone()[0])
+        steps.append({"snapshot_id": sid, "t": round(incidents.duration_s(first, taken_at), 1),
+                      "x": step_vector(data, _probes_of(conn, sid), intent)})
+    return {"injection_id": None, "label": "normal", "node": None, "status": "normal",
+            "injected_at": first, "restored_at": None, "detected_s": None, "steps": steps}
+
+
+def build(conn, intent: dict, min_steps: int = MIN_STEPS, normal=None) -> dict:
+    """normal: số mẫu 'normal' (None = tự chọn bằng trung vị số mẫu các nhãn lỗi; 0 = không lấy)."""
     probe.ensure_schema(conn)
+    health.ensure_schema(conn)
+    incidents.ensure_schema(conn)
     samples, skipped = [], {r: [] for r in SKIP_REASONS}
     for inj in collect_runs(conn):
         reason = skip_reason(inj)
@@ -133,6 +231,10 @@ def build(conn, intent: dict, min_steps: int = MIN_STEPS) -> dict:
             skipped[reason].append(inj["id"])
         else:
             samples.append(sample)
+    if normal is None:
+        per_label = Counter(s["label"] for s in samples)
+        normal = round(statistics.median(per_label.values())) if per_label else 0
+    samples += [normal_sample(conn, w, intent) for w in normal_windows(conn, normal)]
     return {"version": VERSION, "created_at": runs.now(),
             "min_steps": min_steps, "feature_names": feature_names(intent),
             "samples": samples, "skipped": skipped}
@@ -187,13 +289,15 @@ def main(argv=None) -> int:
     ap.add_argument("--min-steps", type=int, default=MIN_STEPS,
                     help=f"bỏ mẫu có ít hơn N vòng (mặc định {MIN_STEPS})")
     ap.add_argument("--show", type=int, metavar="ID", help="in từng vòng của một lần thu")
+    ap.add_argument("--normal", type=int, default=None, metavar="N",
+                    help="số mẫu 'normal' cắt từ lịch sử (mặc định: bằng trung vị các nhãn lỗi; 0 = không lấy)")
     args = ap.parse_args(argv)
     intent = load_intent(args.intent)
     conn = db.connect(args.db)
     try:
         if args.show is not None:
             return show(conn, intent, args.show)
-        ds = build(conn, intent, args.min_steps)
+        ds = build(conn, intent, args.min_steps, args.normal)
     finally:
         conn.close()
     print_summary(ds)
