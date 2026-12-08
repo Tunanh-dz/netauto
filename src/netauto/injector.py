@@ -244,7 +244,7 @@ def main(argv=None) -> int:
         print("\nBị ngắt. Lỗi đang gây (nếu có) đã được khôi phục.")
         code = EXIT_INTERRUPTED
     finally:
-        rows = [r for r in injections.list_injections(conn, 500) if r["id"] in set(ids)]
+        rows = [r for r in injections.list_injections(conn, max(500, len(ids) + 5)) if r["id"] in set(ids)]
         if rows:
             print()
             injections.print_table(rows)

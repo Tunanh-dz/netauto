@@ -170,7 +170,9 @@ def summarize(rows: list[dict]) -> dict:
                    median=statistics.median(times))
     if seen:
         out.update(obs_mean=statistics.mean(seen), obs_max=max(seen))
-    fixes = [r["fix_seconds"] for r in hit if r.get("fix_seconds") is not None]
+    # chỉ lần thử tự sửa mới có thời gian sửa; closed_at của lần thu dữ liệu là dấu mẫu bẩn
+    fixes = [r["fix_seconds"] for r in hit
+             if r.get("mode", "remediate") == "remediate" and r.get("fix_seconds") is not None]
     out["fixed"] = len(fixes)
     out["unfixed"] = sum(1 for r in hit
                          if r.get("mode") == "remediate" and r.get("fix_seconds") is None)
@@ -184,9 +186,12 @@ COLS = ("id", "fault", "node", "expect_check", "injected_at", "before_snapshot",
         "restored_at", "status", "incident_id", "detected_at", "seen_at", "closed_at", "mode")
 
 
-def list_injections(conn, limit: int = 20) -> list[dict]:
-    rows = conn.execute(f"SELECT {', '.join(COLS)} FROM injections ORDER BY id DESC LIMIT ?",
-                        (limit,)).fetchall()
+def list_injections(conn, limit: int = 20, exclude_mode: str | None = None) -> list[dict]:
+    """exclude_mode: bỏ một chế độ (vd. 'collect': lần thu dữ liệu không phải phép đo)."""
+    where = "WHERE mode != ? " if exclude_mode else ""
+    params = ((exclude_mode,) if exclude_mode else ()) + (limit,)
+    rows = conn.execute(f"SELECT {', '.join(COLS)} FROM injections {where}ORDER BY id DESC LIMIT ?",
+                        params).fetchall()
     out = []
     for r in rows:
         d = dict(zip(COLS, r))

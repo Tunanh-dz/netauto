@@ -206,10 +206,14 @@ def _per_fault(rows: list) -> list:
 
 
 def injection_list(conn, limit=None) -> dict:
-    rows = injections.list_injections(conn, clamp_limit(limit))
-    every = injections.list_injections(conn, MAX_MEASURE_RUNS)   # thống kê tính trên mọi lần đo, không theo limit
+    # Ngày 45: lần thu dữ liệu (mode collect) là dữ liệu huấn luyện, không phải phép đo; tách ra
+    # để vài trăm lần thu mỗi đêm không đẩy các lần đo phát hiện/tự sửa ra khỏi MAX_MEASURE_RUNS
+    rows = injections.list_injections(conn, clamp_limit(limit), exclude_mode="collect")
+    every = injections.list_injections(conn, MAX_MEASURE_RUNS, exclude_mode="collect")
     done = [r for r in every if r["status"] != "running"]       # ô tổng và các thẻ phải cùng phạm vi
-    return {"items": rows, "summary": injections.summarize(done), "per_fault": _per_fault(every)}
+    collected = conn.execute("SELECT COUNT(*) FROM injections WHERE mode = 'collect'").fetchone()[0]
+    return {"items": rows, "summary": injections.summarize(done), "per_fault": _per_fault(every),
+            "collected": collected}
 
 
 def maintenance_list(conn, limit=None, now: str | None = None) -> dict:

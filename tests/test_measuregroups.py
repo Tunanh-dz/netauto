@@ -51,14 +51,37 @@ class TestExplainCounts(unittest.TestCase):
         p = per_fault(conn)["r1-subif-down"]
         self.assertEqual((p["detected"], p["fix_attempts"], p["detect_only"]), (6, 5, 1))
 
-    def test_collect_runs_count_as_detect_only(self):
-        """Ngày 44: lần thu dữ liệu (giữ lỗi, không tự sửa) cũng là lần chỉ đo phát hiện."""
+    def test_collect_runs_stay_out_of_the_measure_tab(self):
+        """Ngày 45: lần thu dữ liệu là dữ liệu huấn luyện, không phải phép đo trong báo cáo."""
         conn = make_conn()
         add(conn, "r1-subif-down", mode="collect")
         add(conn, "r1-subif-down", mode="detect", start=100)
         add(conn, "r1-subif-down", fix=25, start=200)
-        p = per_fault(conn)["r1-subif-down"]
-        self.assertEqual((p["runs"], p["fix_attempts"], p["detect_only"]), (3, 1, 2))
+        data = webdata.injection_list(conn)
+        p = {x["fault"]: x for x in data["per_fault"]}["r1-subif-down"]
+        self.assertEqual((p["runs"], p["fix_attempts"], p["detect_only"]), (2, 1, 1))
+        self.assertEqual(data["summary"]["runs"], 2)
+        self.assertTrue(all(r["mode"] != "collect" for r in data["items"]))
+        self.assertEqual(data["collected"], 1)
+
+    def test_many_collect_runs_do_not_push_out_the_report_numbers(self):
+        """Một đêm thu được vài trăm lần: các lần đo tự sửa cũ vẫn phải nằm trong thống kê."""
+        conn = make_conn()
+        add(conn, "r1-subif-down", fix=25)
+        for k in range(webdata.MAX_MEASURE_RUNS + 1):
+            add(conn, "r2-subif-down", mode="collect", start=100 + k)
+        p = {x["fault"]: x for x in webdata.injection_list(conn)["per_fault"]}
+        self.assertIn("r1-subif-down", p)
+        self.assertEqual(p["r1-subif-down"]["fixed"], 1)
+        self.assertNotIn("r2-subif-down", p)
+
+    def test_summary_counts_fixes_only_from_remediate_runs(self):
+        """Tổng kết ở dòng lệnh (python3 -m netauto.injections) đọc mọi chế độ: mẫu bẩn không phải lần sửa."""
+        conn = make_conn()
+        add(conn, "r1-subif-down", mode="collect", fix=12)
+        add(conn, "r1-subif-down", fix=25, start=100)
+        s = injections.summarize(injections.list_injections(conn, 10))
+        self.assertEqual((s["fixed"], s["fix_median"]), (1, 25.0))
 
     def test_dirty_collect_run_is_not_a_fix(self):
         """Lần thu dữ liệu bị ai đó sửa giữa chừng có closed_at, nhưng đó không phải máy tự sửa."""
