@@ -437,6 +437,53 @@ class TestHoldCli(unittest.TestCase):
         self.assertIn("remediation", out.lower())
 
 
+
+class TestPerfCli(unittest.TestCase):
+    """Ngày 48: --all vẫn là 9 lỗi cấu hình như cũ; --perf là 4 lỗi hiệu năng."""
+
+    def run_main(self, argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = injector.main(argv)
+        return code, buf.getvalue()
+
+    def test_all_still_means_the_config_faults(self):
+        code, out = self.run_main(["--all"])
+        self.assertEqual(code, injector.EXIT_OK)
+        self.assertIn(f"× {len(injections.CONFIG_FAULTS)} lỗi", out)
+        self.assertNotIn("r1-uplink-delay", out)
+
+    def test_perf_selects_the_perf_faults_and_combines_with_all(self):
+        code, out = self.run_main(["--perf"])
+        self.assertIn(f"× {len(injections.PERF_FAULTS)} lỗi", out)
+        self.assertIn("r1-uplink-delay", out)
+        code, out = self.run_main(["--all", "--perf"])
+        self.assertIn(f"× {len(injections.FAULTS)} lỗi", out)
+
+    def test_remediate_is_refused_for_perf_faults(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(["--perf", "--remediate"])
+        with self.assertRaises(SystemExit):
+            self.run_main(["--fault", "r1-uplink-loss", "--remediate"])
+
+    def test_detection_of_a_perf_fault_uses_the_flow_source(self):
+        """Lỗi gây trên r1 nhưng sự cố mở trên h-sales (nguồn của luồng bị chậm)."""
+        w = World()
+        f = injections.FAULTS["r1-uplink-delay"]
+        state = {"t": 0}
+
+        def monitor(w):
+            state["t"] += 1
+            if state["t"] == 4:
+                w.open_incident(check="perf.flow", node="h-sales")
+            if f.restore in [c[1] for c in w.cmds]:
+                w.close_all()
+        w.on_tick = monitor
+        r = injector.run_once(w.conn, f, run=w.run, clock=w.clock, sleep=w.sleep, settle_s=0)
+        self.assertEqual(r["status"], "detected")
+        self.assertEqual(r["node"], "r1")                   # lỗi vẫn ghi là của r1
+
+
 class TestExitCodes(unittest.TestCase):
     def run_main(self, argv):
         with contextlib.redirect_stdout(io.StringIO()):

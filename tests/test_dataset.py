@@ -240,6 +240,17 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(ids, kept)
         self.assertNotIn(late, ids)
 
+    def test_a_sample_with_a_monitoring_gap_is_skipped(self):
+        """Ngày 48: máy ngủ giữa lúc giữ lỗi: hai vòng liên tiếp cách nhau quá xa thì bỏ mẫu."""
+        before = self.lab.snap(iso(96))
+        inj = injections.start_injection(self.lab.conn, injections.FAULTS["r1-subif-down"],
+                                         iso(100, ms=True), before, "collect")
+        for at in (102, 108, 114, 1400):                   # vòng cuối sau khi máy thức dậy
+            self.lab.snap(iso(at), fault=True)
+        injections.mark_status(self.lab.conn, inj, "detected", seen_at=iso(103))
+        injections.mark_restored(self.lab.conn, inj, iso(1410, ms=True))
+        self.assertIn(inj, self.build(normal=0)["skipped"]["có khoảng trống"])
+
     def test_dirty_runs_are_skipped_with_a_reason(self):
         dirty = self.lab.collect_run(start=100, dirty_at=12)
         ds = self.build()
@@ -297,6 +308,24 @@ class TestCli(unittest.TestCase):
                 ds = json.load(fh)
         self.assertEqual(len(ds["samples"]), 1)
         self.assertEqual(ds["feature_names"], dataset.feature_names(INTENT))
+
+    def test_show_prints_a_slow_flow(self):
+        """Ngày 48: lỗi trễ không làm kiểm tra nào lỗi; --show phải in độ trễ vượt ngưỡng."""
+        before = self.lab.snap(iso(296))
+        inj = injections.start_injection(self.lab.conn, injections.FAULTS["r1-uplink-delay"],
+                                         iso(300, ms=True), before, "collect")
+        for k in range(4):
+            at = iso(302 + 6 * k)
+            sid = db.save_snapshot(self.lab.conn, snapshot(at))
+            rows = [probe.ProbeResult(s, d, ip, 5, 5, 50.0, 50.4, 51.0) if (s, d) == ("h-sales", "h-eng")
+                    else probe.ProbeResult(s, d, ip, 5, 5, 0.1, 0.2, 0.3) for s, d, ip in FLOWS]
+            probe.save_probes(self.lab.conn, sid, at, rows)
+        injections.mark_status(self.lab.conn, inj, "detected", seen_at=iso(305))
+        injections.mark_restored(self.lab.conn, inj, iso(330, ms=True))
+        self.lab.conn.commit()
+        code, out = self.run_main(["--show", str(inj)])
+        self.assertIn("rtt@h-sales>h-eng=50ms", out)
+        self.assertNotIn("rtt@h-eng>h-mgmt", out)
 
     def test_show_prints_the_timeline_of_one_run(self):
         code, out = self.run_main(["--show", str(self.inj)])

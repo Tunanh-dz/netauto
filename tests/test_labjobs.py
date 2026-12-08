@@ -57,6 +57,13 @@ class TestValidate(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 labjobs.validate(bad)
 
+    def test_remediate_is_refused_for_perf_faults(self):
+        """Ngày 48: lỗi hiệu năng không có cách tự sửa; đo tự sửa với nó chỉ ra số liệu sai."""
+        with self.assertRaises(ValueError):
+            labjobs.validate({"kind": "single", "faults": ["r1-uplink-delay"], "remediate": True})
+        ok = labjobs.validate({"kind": "single", "faults": ["r1-uplink-delay"]})
+        self.assertFalse(ok["remediate"])
+
     def test_argv_is_what_a_person_would_type(self):
         single = labjobs.validate({"kind": "single", "faults": ["r1-subif-down"], "remediate": True})
         self.assertEqual(labjobs.argv_for(single, "d.db"),

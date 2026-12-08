@@ -99,6 +99,8 @@ def validate(spec: dict) -> dict:
     if not faults:
         raise ValueError("Hãy chọn ít nhất một lỗi.")
     remediate = bool(spec.get("remediate"))
+    if remediate and any(injections.FAULTS[f].perf for f in faults):
+        raise ValueError("Lỗi hiệu năng không có cách tự sửa; bỏ chọn \"đo tự sửa\" để đo phát hiện.")
     if kind == "single":
         if len(faults) != 1:
             raise ValueError("Thử một lỗi thì chọn đúng một lỗi.")

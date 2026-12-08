@@ -30,7 +30,7 @@ import random
 import time
 from collections import Counter
 
-from netauto import db, injections, rootcause
+from netauto import db, health, injections, rootcause
 
 SEED = 42
 SPLIT = (0.70, 0.15, 0.15)
@@ -46,6 +46,10 @@ FAULT_KIND = {
     "r1-subif-addr-del": "wrong", "r1-uplink-addr-del": "wrong",
     "sw1-access-vlan-del": "missing", "sw1-trunk-vlan-del": "missing",
     "h-sales-eth1-down": "down", "h-sales-gw-del": "wrong",
+    # Ngày 48: lỗi hiệu năng chỉ làm luồng chậm hoặc mất gói một phần (perf.flow, kiểu degraded);
+    # vector không có cột kiểm tra nào cho chúng, nên luật không bao giờ gọi được tên.
+    "r1-uplink-delay": "degraded", "r1-uplink-loss": "degraded",
+    "sw1-trunk-delay": "degraded", "h-sales-eth1-loss": "degraded",
 }
 
 
@@ -71,9 +75,12 @@ def split(samples: list, seed: int = SEED, ratios=SPLIT) -> tuple[list, list, li
     return train, val, test
 
 
-def aggregate(sample: dict, k: int | None = None) -> list[float]:
-    """Gộp k vòng đầu (None = tất cả) thành một vector: [max của từng đặc trưng] + [trung bình]."""
+def aggregate(sample: dict, k: int | None = None, cols: list | None = None) -> list[float]:
+    """Gộp k vòng đầu (None = tất cả) thành một vector: [max của từng đặc trưng] + [trung bình].
+    cols: chỉ giữ các cột này (thử bỏ đặc trưng)."""
     steps = [st["x"] for st in (sample["steps"][:k] if k else sample["steps"])]
+    if cols is not None:
+        steps = [[x[i] for i in cols] for x in steps]
     cols = list(zip(*steps))
     return [max(c) for c in cols] + [sum(c) / len(c) for c in cols]
 
@@ -91,13 +98,13 @@ def rule_table() -> dict:
 def rule_predict(vector_max: list[float], names: list[str], table: dict | None = None) -> str:
     table = table or rule_table()
     active = []
-    lost = False
+    lost = False                # có luồng mất gói hoặc chậm: luật biết có chuyện nhưng chưa gọi được tên
     for name, v in zip(names, vector_max):
-        if v < 0.5:
-            continue
         if name.startswith("loss@"):
-            lost = True
-        elif "@" in name and ":" in name:
+            lost = lost or v > 0
+        elif name.startswith("rtt@"):
+            lost = lost or v > health.RTT_DEGRADED_MS
+        elif v >= 0.5 and "@" in name and ":" in name:
             check, rest = name.split("@", 1)
             node, kind = rest.split(":", 1)
             active.append((check, node, kind))
@@ -124,29 +131,32 @@ def scores(y_true: list, y_pred: list, labels: list) -> dict:
 
 
 # ---------------------------------------------------------------- huấn luyện và đánh giá
-def train_rf(train: list, seed: int = SEED, k_max: int = K_MAX):
+def train_rf(train: list, seed: int = SEED, k_max: int = K_MAX, cols: list | None = None):
     from sklearn.ensemble import RandomForestClassifier
     X, y = [], []
     for s in train:
         for k in range(1, min(k_max, len(s["steps"])) + 1):
-            X.append(aggregate(s, k))
+            X.append(aggregate(s, k, cols))
             y.append(s["label"])
     model = RandomForestClassifier(n_estimators=N_TREES, random_state=seed, n_jobs=-1)
     model.fit(X, y)
     return model
 
 
-def evaluate(ds: dict, seed: int = SEED) -> dict:
+def evaluate(ds: dict, seed: int = SEED, drop: tuple = ()) -> dict:
+    """drop: tiền tố tên đặc trưng bỏ khỏi Random Forest (luật vẫn thấy đủ), vd. ("rtt@",)."""
     names = ds["feature_names"]
+    cols = [i for i, n in enumerate(names) if not n.startswith(tuple(drop))] if drop else None
+    kept = [names[i] for i in cols] if cols is not None else names
     train, val, test = split(ds["samples"], seed)
     if not train or not test:
         raise ValueError("chưa đủ mẫu để chia (mỗi nhãn cần ít nhất 3 mẫu)")
     labels = sorted({s["label"] for s in ds["samples"]})
     table = rule_table()
-    model = train_rf(train, seed)
+    model = train_rf(train, seed, cols=cols)
 
     def rf_on(samples, k=None):
-        return list(model.predict([aggregate(s, k) for s in samples])) if samples else []
+        return list(model.predict([aggregate(s, k, cols) for s in samples])) if samples else []
 
     def rule_on(samples, k=None):
         return [rule_predict(aggregate(s, k)[:len(names)], names, table) for s in samples]
@@ -163,8 +173,8 @@ def evaluate(ds: dict, seed: int = SEED) -> dict:
         early.append({"k": k,
                       "rf": scores(y, rf_on(test, k), labels)["accuracy"],
                       "rule": scores(y, rule_on(test, k), labels)["accuracy"]})
-    imp = sorted(zip(aggregate_names(names), model.feature_importances_), key=lambda p: -p[1])
-    return {"seed": seed, "labels": labels,
+    imp = sorted(zip(aggregate_names(kept), model.feature_importances_), key=lambda p: -p[1])
+    return {"seed": seed, "labels": labels, "dropped": list(drop),
             "sizes": {"train": len(train), "val": len(val), "test": len(test),
                       "per_label": dict(Counter(s["label"] for s in ds["samples"]))},
             "rf": scores(y, rf_pred, labels) | {"ms_per_sample": rf_ms,
@@ -184,6 +194,8 @@ def print_report(res: dict) -> None:
     z = res["sizes"]
     print(f"Chia mẫu (hạt giống {res['seed']}): huấn luyện {z['train']}, kiểm định {z['val']}, "
           f"kiểm tra {z['test']}")
+    if res.get("dropped"):
+        print("Bỏ nhóm đặc trưng: " + ", ".join(res["dropped"]) + " (chỉ với Random Forest)")
     print(f"\n{'':<22}{'Luật bốn tầng':>15}{'Random Forest':>15}")
     print(f"{'Độ chính xác':<22}{res['rule']['accuracy']:>15.1%}{res['rf']['accuracy']:>15.1%}")
     print(f"{'macro-F1':<22}{res['rule']['macro_f1']:>15.3f}{res['rf']['macro_f1']:>15.3f}")
@@ -217,6 +229,8 @@ def main(argv=None) -> int:
     ap.add_argument("--db", default=db.DB_PATH)
     ap.add_argument("--seed", type=int, default=SEED)
     ap.add_argument("--report", help="ghi kết quả ra file JSON")
+    ap.add_argument("--drop", action="append", default=[], metavar="TIỀN_TỐ",
+                    help="bỏ các đặc trưng có tên bắt đầu bằng tiền tố này khỏi Random Forest, vd. rtt@")
     args = ap.parse_args(argv)
     if args.data:
         with open(args.data, encoding="utf-8") as fh:
@@ -230,7 +244,7 @@ def main(argv=None) -> int:
         finally:
             conn.close()
     try:
-        res = evaluate(ds, args.seed)
+        res = evaluate(ds, args.seed, tuple(args.drop))
     except ValueError as exc:
         print(f"Chưa đánh giá được: {exc}")
         return 1

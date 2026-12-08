@@ -124,6 +124,14 @@ class TestRule(unittest.TestCase):
         self.assertEqual(self.predict("normal"), rca_ml.NORMAL)
         self.assertEqual(self.predict("r1-subif-down", k=1), rca_ml.UNKNOWN)
 
+    def test_a_slow_or_lossy_flow_without_config_fault_is_unknown_not_normal(self):
+        """Ngày 48: luật thấy luồng chậm hoặc mất gói một phần nhưng không gọi được tên nguyên nhân."""
+        slow = vec({})
+        slow[NAMES.index("rtt@h-sales>h-eng")] = 50.0
+        lossy = vec({"loss@h-sales>h-eng": 0.2})
+        self.assertEqual(rca_ml.rule_predict(slow, NAMES), rca_ml.UNKNOWN)
+        self.assertEqual(rca_ml.rule_predict(lossy, NAMES), rca_ml.UNKNOWN)
+
 
 @unittest.skipUnless(HAVE_SKLEARN, "cần scikit-learn (sudo apt install python3-sklearn)")
 class TestEvaluate(unittest.TestCase):
@@ -149,6 +157,13 @@ class TestEvaluate(unittest.TestCase):
         self.assertEqual(len(res["top_features"]), 10)
         json.dumps(res)
 
+    def test_dropping_a_feature_group_removes_it_from_the_forest(self):
+        """Thử bỏ đặc trưng (ablation): bỏ hẳn nhóm rtt@ rồi huấn luyện lại."""
+        res = rca_ml.evaluate(make_ds(20), drop=("rtt@",))
+        self.assertTrue(all("rtt@" not in n for n, _ in res["top_features"]))
+        self.assertEqual(res["dropped"], ["rtt@"])
+        self.assertEqual(res["rf"]["accuracy"], 1.0)
+
     def test_too_few_samples_is_a_clear_error(self):
         with self.assertRaises(ValueError):
             rca_ml.evaluate(make_ds(1, labels=["normal", "r1-subif-down"]))
@@ -163,7 +178,7 @@ class TestCli(unittest.TestCase):
                 json.dump(make_ds(10), fh)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = rca_ml.main(["--data", data, "--report", out])
+                code = rca_ml.main(["--data", data, "--report", out, "--drop", "rtt@"])
             with open(out, encoding="utf-8") as fh:
                 saved = json.load(fh)
         self.assertEqual(code, 0)
@@ -171,3 +186,4 @@ class TestCli(unittest.TestCase):
         for word in ("Luật bốn tầng", "Random Forest", "macro-F1", "Chẩn đoán sớm", "Ma trận nhầm lẫn"):
             self.assertIn(word, text)
         self.assertIn("rf", saved)
+        self.assertIn("Bỏ nhóm đặc trưng: rtt@", text)

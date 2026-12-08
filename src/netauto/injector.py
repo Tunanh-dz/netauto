@@ -104,7 +104,7 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
             injections.mark_status(conn, inj_id, "invalid")
             return injections.list_injections(conn, 1)[0] | {
                 "note": f"không gây được lỗi: {res.stderr.strip()}"}
-        inj = {"id": inj_id, "node": fault.node, "expect_check": fault.expect_check,
+        inj = {"id": inj_id, "node": fault.where_detected, "expect_check": fault.expect_check,
                "injected_at": t0, "before_snapshot": before}
         found, seen_at = None, None
         while incidents.duration_s(t0, clock()) < detect_timeout:
@@ -161,7 +161,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="netauto.injector")
     ap.add_argument("--fault", action="append", choices=sorted(injections.FAULTS),
                     help="tên lỗi (có thể lặp lại)")
-    ap.add_argument("--all", action="store_true", help="dùng mọi lỗi")
+    ap.add_argument("--all", action="store_true", help="dùng mọi lỗi cấu hình (9 lỗi, như trước Ngày 48)")
+    ap.add_argument("--perf", action="store_true", help="dùng mọi lỗi hiệu năng (tc netem, Ngày 48)")
     ap.add_argument("--runs", type=int, default=10, help="số vòng (mỗi vòng chạy mỗi lỗi một lần)")
     ap.add_argument("--yes", action="store_true", help="thật sự gây lỗi (mặc định chỉ xem trước)")
     ap.add_argument("--detect-timeout", type=float, default=45)
@@ -184,10 +185,15 @@ def main(argv=None) -> int:
     if args.hold > 0 and args.remediate:
         ap.error("--hold và --remediate không dùng cùng lúc (thu dữ liệu thì không tự sửa)")
 
-    names = sorted(injections.FAULTS) if args.all else (args.fault or [])
+    names = ((sorted(injections.CONFIG_FAULTS) if args.all else [])
+             + (sorted(injections.PERF_FAULTS) if args.perf else []) + (args.fault or []))
+    names = list(dict.fromkeys(names))
     if not names:
-        sys.exit("Chọn lỗi bằng --fault TÊN hoặc --all. Có: " + ", ".join(sorted(injections.FAULTS)))
+        sys.exit("Chọn lỗi bằng --fault TÊN, --all hoặc --perf. Có: " + ", ".join(sorted(injections.FAULTS)))
     faults = [injections.FAULTS[n] for n in names]
+    if args.remediate and any(f.perf for f in faults):
+        ap.error("lỗi hiệu năng không có cách tự sửa: bỏ --remediate, hoặc bỏ các lỗi "
+                 + ", ".join(f.name for f in faults if f.perf))
 
     print(f"Kế hoạch: {args.runs} vòng × {len(faults)} lỗi = {args.runs * len(faults)} lần đo")
     for f in faults:

@@ -160,6 +160,8 @@ class TestExtendedFaults(unittest.TestCase):
         nodes = {*intent["routers"], *intent["switches"], *intent["hosts"]}
         codes = {code for code, _ in rem.REMEDIABLE}
         for f in inj.FAULTS.values():
+            if f.perf:                      # Ngày 48: lỗi hiệu năng cố ý không có cách tự sửa
+                continue
             self.assertIn(f.node, nodes, f.name)
             self.assertIn(f.expect_check, codes, f.name)
 
@@ -257,3 +259,46 @@ class TestPurge(unittest.TestCase):
         conn = sqlite3.connect(":memory:")
         inj.ensure_schema(conn)
         self.assertEqual(inj.purge(conn, now=NOW), 0)
+
+
+class TestPerfFaults(unittest.TestCase):
+    """Ngày 48: lỗi hiệu năng bằng tc netem: không cổng nào tắt, chỉ chậm hoặc mất gói một phần."""
+
+    PERF = {"r1-uplink-delay", "r1-uplink-loss", "sw1-trunk-delay", "h-sales-eth1-loss"}
+
+    def test_the_four_perf_faults_exist_and_are_marked(self):
+        self.assertEqual({n for n, f in inj.FAULTS.items() if f.perf}, self.PERF)
+        self.assertEqual(sorted(inj.CONFIG_FAULTS), sorted(set(inj.FAULTS) - self.PERF))
+        self.assertEqual(sorted(inj.PERF_FAULTS), sorted(self.PERF))
+
+    def test_perf_faults_use_netem_and_restore_the_same_port(self):
+        for name in self.PERF:
+            f = inj.FAULTS[name]
+            self.assertEqual(f.inject[:3], ("tc", "qdisc", "replace"), name)
+            self.assertEqual(f.inject[3:5], ("dev", f.inject[4]), name)
+            self.assertIn("netem", f.inject, name)
+            self.assertEqual(f.restore, ("tc", "qdisc", "del", "dev", f.inject[4], "root"), name)
+
+    def test_perf_faults_are_detected_as_a_slow_flow_on_a_host(self):
+        from netauto import remediation as rem
+        from netauto.intent import load_intent
+        hosts = set(load_intent()["hosts"])
+        fixable = {code for code, _ in rem.REMEDIABLE}
+        for name in self.PERF:
+            f = inj.FAULTS[name]
+            self.assertEqual(f.expect_check, "perf.flow", name)
+            self.assertIn(f.detect_node, hosts, name)
+            self.assertNotIn("perf.flow", fixable)     # tự sửa không bao giờ đụng tới lỗi hiệu năng
+
+    def test_config_faults_detect_on_their_own_node(self):
+        for f in inj.FAULTS.values():
+            if not f.perf:
+                self.assertEqual(f.where_detected, f.node, f.name)
+        self.assertEqual(inj.FAULTS["r1-uplink-delay"].where_detected, "h-sales")
+
+    def test_find_detection_looks_on_the_detect_node(self):
+        f = inj.FAULTS["r1-uplink-delay"]
+        rec = {"id": 1, "node": f.where_detected, "expect_check": f.expect_check, "before_snapshot": 5}
+        rows = [{"id": 7, "node": "r1", "check_code": "perf.flow", "opened_snapshot": 6},
+                {"id": 8, "node": "h-sales", "check_code": "perf.flow", "opened_snapshot": 7}]
+        self.assertEqual(inj.find_detection(rec, rows)["id"], 8)

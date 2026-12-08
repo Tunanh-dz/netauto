@@ -62,7 +62,7 @@ CHECK_KINDS = (
                ("host.interface", ("missing", "down", "wrong")),
                ("host.gateway", ("wrong",)))),
 )
-SKIP_REASONS = ("chưa xong", "không hợp lệ", "bẩn", "quá ít vòng")
+SKIP_REASONS = ("chưa xong", "không hợp lệ", "bẩn", "quá ít vòng", "có khoảng trống")
 
 
 def check_names(intent: dict) -> list[str]:
@@ -227,6 +227,9 @@ def build(conn, intent: dict, min_steps: int = MIN_STEPS, normal=None) -> dict:
         sample = None if reason else make_sample(conn, inj, intent)
         if sample is not None and len(sample["steps"]) < min_steps:
             reason = "quá ít vòng"
+        elif sample is not None and any(b["t"] - a["t"] > NORMAL_MAX_GAP_S
+                                        for a, b in zip(sample["steps"], sample["steps"][1:])):
+            reason = "có khoảng trống"      # Ngày 48: máy ngủ hoặc monitor dừng giữa lúc giữ lỗi
         if reason:
             skipped[reason].append(inj["id"])
         else:
@@ -270,9 +273,12 @@ def show(conn, intent: dict, inj_id: int) -> int:
     for st in sample["steps"]:
         parts = []
         for name, v in zip(names, st["x"]):
-            if name.startswith("rtt@") or name == "health":
+            if name == "health":
                 continue
-            if v:
+            if name.startswith("rtt@"):          # độ trễ chỉ in khi vượt ngưỡng "chậm" (Ngày 48)
+                if v > health.RTT_DEGRADED_MS:
+                    parts.append(f"{name}={v:.0f}ms")
+            elif v:
                 parts.append(f"{name}={v:g}")
         hp = st["x"][-1]
         print(f"  t={st['t']:>5.1f}s  snapshot #{st['snapshot_id']}  sức khỏe {hp * 100:.0f}  "

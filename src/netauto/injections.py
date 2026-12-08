@@ -41,8 +41,21 @@ class Fault:
     node: str
     inject: tuple          # lệnh chạy trong container để GÂY lỗi
     restore: tuple         # lệnh để KHÔI PHỤC
-    expect_check: str      # sự cố monitor phải mở: (node, expect_check)
+    expect_check: str      # sự cố monitor phải mở: (where_detected, expect_check)
     desc: str
+    detect_node: str = ""  # thiết bị nơi sự cố mở, nếu khác nơi gây lỗi (lỗi hiệu năng: nguồn luồng ping)
+    perf: bool = False     # lỗi hiệu năng (Ngày 48): chỉ chậm hoặc mất gói một phần, không có cách tự sửa
+
+    @property
+    def where_detected(self) -> str:
+        return self.detect_node or self.node
+
+
+def _netem(name, node, port, effect, detect_node, desc):
+    """Lỗi hiệu năng: thêm hàng đợi netem vào chiều ra của một cổng; khôi phục = xóa hàng đợi đó."""
+    return Fault(name, node, ("tc", "qdisc", "replace", "dev", port, "root", "netem", *effect),
+                 ("tc", "qdisc", "del", "dev", port, "root"), "perf.flow", desc,
+                 detect_node=detect_node, perf=True)
 
 
 FAULTS = {f.name: f for f in [
@@ -75,7 +88,19 @@ FAULTS = {f.name: f for f in [
     Fault("h-sales-gw-del", "h-sales", ("ip", "route", "del", "default"),
           ("ip", "route", "replace", "default", "via", "192.168.10.1"), "host.gateway",
           "h-sales mất đường mặc định (gateway 192.168.10.1)"),
+    # Ngày 48: lỗi hiệu năng. Chỉ một chiều bị ảnh hưởng (chiều ra của cổng), nên mỗi lỗi làm
+    # một tập luồng khác nhau chậm đi hoặc mất gói: đủ để phân biệt, nhưng luật không gọi được tên.
+    _netem("r1-uplink-delay", "r1", "eth2", ("delay", "50ms"), "h-sales",
+           "r1 làm chậm 50 ms chiều ra cổng uplink eth2 (liên kết r1-r2)"),
+    _netem("r1-uplink-loss", "r1", "eth2", ("loss", "40%"), "h-sales",
+           "r1 làm mất 40% gói chiều ra cổng uplink eth2"),
+    _netem("sw1-trunk-delay", "sw1", "eth1", ("delay", "50ms"), "h-sales",
+           "sw1 làm chậm 50 ms chiều ra cổng trunk eth1 (lên r1)"),
+    _netem("h-sales-eth1-loss", "h-sales", "eth1", ("loss", "40%"), "h-sales",
+           "h-sales làm mất 40% gói chiều ra cổng eth1"),
 ]}
+CONFIG_FAULTS = [n for n, f in FAULTS.items() if not f.perf]   # --all: 9 lỗi cấu hình như trước
+PERF_FAULTS = [n for n, f in FAULTS.items() if f.perf]         # --perf
 
 # Tên dễ hiểu cho từng lỗi (người xem không cần biết eth1.10 là gì); Ngày 41 khu gây lỗi, Ngày 42 thẻ kết quả.
 # Thứ tự ở đây là thứ tự hiển thị trong mỗi nhóm thiết bị.
@@ -89,6 +114,10 @@ LABELS = {
     "sw1-trunk-vlan-del": "Trunk của sw1 mất VLAN 30 (phòng Guest)",
     "h-sales-eth1-down": "Máy h-sales tắt card mạng",
     "h-sales-gw-del": "Máy h-sales mất đường mặc định",
+    "r1-uplink-delay": "Liên kết giữa hai khu chậm 50 ms (r1 eth2)",
+    "r1-uplink-loss": "Liên kết giữa hai khu mất 40% gói (r1 eth2)",
+    "sw1-trunk-delay": "Trunk của sw1 lên r1 chậm 50 ms",
+    "h-sales-eth1-loss": "Card mạng h-sales mất 40% gói",
 }
 
 
