@@ -182,15 +182,16 @@ def _per_fault(rows: list) -> list:
         runs = groups[name]
         hit = [r for r in runs if r["status"] == "detected"]
         alert = [round(r["seconds"], 1) for r in hit if r.get("seconds") is not None]
-        fixes = [round(r["fix_seconds"], 1) for r in hit if r.get("fix_seconds") is not None]
         tried = [r for r in hit if r.get("mode") == "remediate"]
+        # chỉ lần thử tự sửa mới có "thời gian sửa"; lần thu dữ liệu bị đóng giữa chừng là mẫu bẩn
+        fixes = [round(r["fix_seconds"], 1) for r in tried if r.get("fix_seconds") is not None]
         fixed = sum(1 for r in tried if r.get("fix_seconds") is not None)
         fault = injections.FAULTS.get(name)
         node = runs[-1]["node"]
         out.append({
             "fault": name, "description": fault.desc if fault else "", "node": node,
             "label": injections.LABELS.get(name) or (fault.desc if fault else name), "group": device_group(node),
-            "detect_only": sum(1 for r in runs if r.get("mode") == "detect"), "few": len(runs) < FEW_RUNS,
+            "detect_only": sum(1 for r in runs if r.get("mode") in ("detect", "collect")), "few": len(runs) < FEW_RUNS,
             "runs": len(runs), "detected": len(hit), "missed": len(runs) - len(hit),
             "detect_pct": round(100.0 * len(hit) / len(runs), 1),
             "alert_values": alert, "alert_median": statistics.median(alert) if alert else None,

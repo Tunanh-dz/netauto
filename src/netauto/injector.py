@@ -9,6 +9,11 @@ Cần monitor đang chạy ở terminal khác, dùng CÙNG file DB. Mỗi lần 
 
 Chạy:  python3 -m netauto.injector --fault r1-subif-down --runs 10          (xem trước)
        python3 -m netauto.injector --all --runs 4 --yes                     (chạy thật)
+       python3 -m netauto.injector --all --runs 50 --hold 30 --jitter 6 --yes  (thu dữ liệu, Ngày 44)
+
+Chế độ thu dữ liệu (--hold N): giữ lỗi ít nhất N giây kể từ lúc gây lỗi rồi mới khôi phục,
+để monitor ghi đủ nhiều vòng cho học máy. Bắt buộc TẮT remediation, nếu không nó sửa lỗi
+giữa chừng và mẫu bị cắt ngắn. Dòng injections ghi mode = 'collect'.
 """
 import argparse
 import random
@@ -69,21 +74,29 @@ def closed_at_of(conn, incident_id: int):
 def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, poll_s=0.5,
              detect_timeout=45.0, recover_timeout=90.0, settle_s=10.0,
              remediate=False, fix_timeout=120.0, remediation_alive=None,
-             jitter_s=0.0, rng=random.random) -> dict:
+             jitter_s=0.0, rng=random.random, hold_s=0.0) -> dict:
     """Một lần đo. Trả về dòng injections (dict). Ném NotClean / RecoveryFailed.
 
     remediate=False: đo phát hiện, rồi TỰ khôi phục lỗi (như trước).
     remediate=True : giữ lỗi để remediation tự sửa; chỉ khi quá fix_timeout mà chưa sửa
-    xong mới khôi phục bằng tay (và ghi nhận là máy không sửa kịp)."""
+    xong mới khôi phục bằng tay (và ghi nhận là máy không sửa kịp).
+    hold_s > 0     : chế độ thu dữ liệu: giữ lỗi ít nhất hold_s giây kể từ lúc gây lỗi
+    (dù phát hiện hay bỏ sót) rồi mới khôi phục; remediation phải đang tắt."""
+    if hold_s > 0 and remediate:
+        raise ValueError("hold_s và remediate không dùng cùng lúc: thu dữ liệu thì không tự sửa")
     before = check_clean(conn, clock())
     if remediate and remediation_alive is not None and not remediation_alive():
         raise NotClean("remediation không chạy (chạy: python3 -m netauto.remediation --loop "
                        "hoặc systemctl --user start netauto-remediation).")
+    if hold_s > 0 and remediation_alive is not None and remediation_alive():
+        raise NotClean("remediation đang chạy: nó sẽ sửa lỗi giữa lúc giữ, mẫu bị cắt ngắn. "
+                       "Tắt nó trước (systemctl --user stop netauto-remediation, "
+                       "hoặc Ctrl+C ở terminal chạy remediation --loop).")
     if jitter_s > 0:                       # lệch pha so với chu kỳ monitor; không tính vào số đo
         sleep(rng() * jitter_s)
     t0 = clock()
-    inj_id = injections.start_injection(conn, fault, t0, before,
-                                        "remediate" if remediate else "detect")
+    mode = "remediate" if remediate else ("collect" if hold_s > 0 else "detect")
+    inj_id = injections.start_injection(conn, fault, t0, before, mode)
     fixed_by_machine = False
     try:
         res = run(fault.node, list(fault.inject))
@@ -109,6 +122,17 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
                     injections.mark_closed(conn, inj_id, closed)
                     fixed_by_machine = True
                     break
+                sleep(poll_s)
+        if hold_s > 0:
+            # giữ lỗi tới đủ hold_s giây tính từ t0; nếu sự cố khớp bị đóng giữa chừng (ai đó
+            # đã sửa) thì ghi closed_at: closed_at trước restored_at = mẫu bẩn, lúc xuất sẽ loại
+            closed_seen = False
+            while incidents.duration_s(t0, clock()) < hold_s:
+                if found and not closed_seen:
+                    closed = closed_at_of(conn, found["id"])
+                    if closed:
+                        injections.mark_closed(conn, inj_id, closed)
+                        closed_seen = True
                 sleep(poll_s)
     finally:
         # luôn khôi phục, kể cả khi Ctrl+C hay lỗi bất ngờ; trừ khi máy đã tự sửa xong
@@ -149,10 +173,16 @@ def main(argv=None) -> int:
                     help="chờ máy tự sửa tối đa chừng này giây rồi mới khôi phục bằng tay")
     ap.add_argument("--jitter", type=float, default=0,
                     help="chờ ngẫu nhiên 0..N giây trước mỗi lần gây lỗi (nên >= chu kỳ monitor)")
+    ap.add_argument("--hold", type=float, default=0,
+                    help="thu dữ liệu: giữ lỗi ít nhất N giây kể từ lúc gây lỗi (cần TẮT remediation)")
     ap.add_argument("--db", default=db.DB_PATH)
     args = ap.parse_args(argv)
     if args.jitter < 0:
         ap.error("--jitter không được âm")
+    if args.hold < 0:
+        ap.error("--hold không được âm")
+    if args.hold > 0 and args.remediate:
+        ap.error("--hold và --remediate không dùng cùng lúc (thu dữ liệu thì không tự sửa)")
 
     names = sorted(injections.FAULTS) if args.all else (args.fault or [])
     if not names:
@@ -162,6 +192,9 @@ def main(argv=None) -> int:
     print(f"Kế hoạch: {args.runs} vòng × {len(faults)} lỗi = {args.runs * len(faults)} lần đo")
     for f in faults:
         print(f"  {f.name:<16} {f.desc}")
+    if args.hold > 0:
+        print(f"Chế độ thu dữ liệu: giữ lỗi {args.hold:g} giây mỗi lần, không tự sửa "
+              f"(mỗi lần khoảng {args.hold + args.settle + args.jitter / 2:.0f} giây + thời gian mạng hồi phục)")
     if not args.yes:
         print("\nXEM TRƯỚC: chưa gây lỗi nào. Thêm --yes để chạy (cần monitor đang chạy cùng DB).")
         return EXIT_OK
@@ -169,6 +202,10 @@ def main(argv=None) -> int:
     if args.remediate and not remediation_running(args.db):
         print("\nDỪNG, chưa gây lỗi: remediation không chạy. Chạy ở terminal khác: "
               "python3 -m netauto.remediation --loop")
+        return EXIT_REFUSED
+    if args.hold > 0 and remediation_running(args.db):
+        print("\nDỪNG, chưa gây lỗi: remediation đang chạy, nó sẽ sửa lỗi giữa lúc giữ. Tắt trước: "
+              "systemctl --user stop netauto-remediation (hoặc Ctrl+C ở terminal chạy remediation --loop)")
         return EXIT_REFUSED
     conn = db.connect(args.db)
     incidents.ensure_schema(conn)
@@ -184,13 +221,16 @@ def main(argv=None) -> int:
                              recover_timeout=args.recover_timeout, settle_s=args.settle,
                              remediate=args.remediate, fix_timeout=args.fix_timeout,
                              remediation_alive=lambda: remediation_running(args.db),
-                             jitter_s=args.jitter)
+                             jitter_s=args.jitter, hold_s=args.hold)
                 ids.append(r["id"])
                 seen = f"{r['observed_seconds']:.1f}" if r["observed_seconds"] is not None else "-"
                 took = f"{r['seconds']:.1f}" if r["seconds"] is not None else "-"
                 fix = (f", sửa xong sau {r['fix_seconds']:.1f} giây"
                        if r.get("fix_seconds") is not None
                        else (", MÁY KHÔNG SỬA KỊP (đã khôi phục bằng tay)" if args.remediate else ""))
+                if args.hold > 0:
+                    fix = f", giữ {args.hold:g} giây" + (
+                        " (CÓ AI ĐÓ SỬA GIỮA CHỪNG: mẫu bẩn)" if r.get("closed_at") else "")
                 print(f"[{n}/{total}] {f.name:<16} {r['status']:<9} thấy lỗi sau {seen} giây, "
                       f"cảnh báo sau {took} giây{fix}"
                       + (f"  ({r['note']})" if r.get("note") else ""))

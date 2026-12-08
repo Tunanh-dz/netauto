@@ -51,6 +51,24 @@ class TestExplainCounts(unittest.TestCase):
         p = per_fault(conn)["r1-subif-down"]
         self.assertEqual((p["detected"], p["fix_attempts"], p["detect_only"]), (6, 5, 1))
 
+    def test_collect_runs_count_as_detect_only(self):
+        """Ngày 44: lần thu dữ liệu (giữ lỗi, không tự sửa) cũng là lần chỉ đo phát hiện."""
+        conn = make_conn()
+        add(conn, "r1-subif-down", mode="collect")
+        add(conn, "r1-subif-down", mode="detect", start=100)
+        add(conn, "r1-subif-down", fix=25, start=200)
+        p = per_fault(conn)["r1-subif-down"]
+        self.assertEqual((p["runs"], p["fix_attempts"], p["detect_only"]), (3, 1, 2))
+
+    def test_dirty_collect_run_is_not_a_fix(self):
+        """Lần thu dữ liệu bị ai đó sửa giữa chừng có closed_at, nhưng đó không phải máy tự sửa."""
+        conn = make_conn()
+        add(conn, "r1-subif-down", mode="collect", fix=12)
+        add(conn, "r1-subif-down", fix=25, start=100)
+        p = per_fault(conn)["r1-subif-down"]
+        self.assertEqual(p["fix_values"], [25.0])
+        self.assertEqual((p["fix_attempts"], p["fixed"]), (1, 1))
+
     def test_few_runs_are_flagged(self):
         conn = make_conn()
         for i in range(webdata.FEW_RUNS - 1):

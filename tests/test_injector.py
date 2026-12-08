@@ -317,6 +317,126 @@ class TestRemediateMode(unittest.TestCase):
         self.assertIn("remediation", buf.getvalue().lower())
 
 
+class TestHoldMode(unittest.TestCase):
+    """Ngày 44: giữ lỗi đủ lâu để thu dữ liệu huấn luyện (chế độ collect, không tự sửa)."""
+
+    def detect_at(self, w, tick=4, close_tick=None):
+        """Monitor giả: mở sự cố ở nhịp `tick`; đóng khi thấy lệnh khôi phục (hoặc ở `close_tick`)."""
+        state = {"ticks": 0}
+
+        def monitor(w):
+            state["ticks"] += 1
+            if state["ticks"] == tick:
+                w.open_incident()
+            if close_tick is not None and state["ticks"] == close_tick:
+                w.close_all()
+            if FAULT.restore in [c[1] for c in w.cmds]:
+                w.close_all()
+        w.on_tick = monitor
+        return state
+
+    @staticmethod
+    def held_seconds(r):
+        return incidents.duration_s(r["injected_at"], r["restored_at"])
+
+    def test_hold_keeps_the_fault_at_least_hold_seconds_after_inject(self):
+        w = World()
+        self.detect_at(w)                                    # phát hiện sau 2 giây
+        r = w.go(hold_s=30, remediation_alive=lambda: False)
+        self.assertEqual(r["status"], "detected")
+        self.assertGreaterEqual(self.held_seconds(r), 30.0)
+        self.assertLess(self.held_seconds(r), 31.0)          # không giữ quá lâu
+        self.assertEqual([c[1] for c in w.cmds], [FAULT.inject, FAULT.restore])
+
+    def test_hold_rows_are_marked_collect(self):
+        w = World()
+        self.detect_at(w)
+        r = w.go(hold_s=10, remediation_alive=lambda: False)
+        self.assertEqual(r["mode"], "collect")
+
+    def test_without_hold_the_fault_is_restored_right_after_detection(self):
+        w = World()
+        self.detect_at(w)
+        r = w.go()
+        self.assertEqual(r["mode"], "detect")
+        self.assertLess(self.held_seconds(r), 5.0)           # hành vi cũ giữ nguyên
+
+    def test_missed_fault_is_still_held_then_restored(self):
+        w = World()
+        w.on_tick = lambda w: w.close_all()
+        r = w.go(hold_s=20, detect_timeout=10, remediation_alive=lambda: False)
+        self.assertEqual(r["status"], "missed")
+        self.assertGreaterEqual(self.held_seconds(r), 20.0)
+        self.assertEqual([c[1] for c in w.cmds], [FAULT.inject, FAULT.restore])
+
+    def test_hold_refuses_while_remediation_is_running(self):
+        w = World()
+        with self.assertRaises(injector.NotClean) as cm:
+            w.go(hold_s=30, remediation_alive=lambda: True)
+        self.assertIn("remediation", str(cm.exception).lower())
+        self.assertEqual(w.cmds, [])                         # chưa gây lỗi gì
+
+    def test_hold_and_remediate_cannot_be_combined(self):
+        w = World()
+        with self.assertRaises(ValueError):
+            w.go(hold_s=30, remediate=True)
+        self.assertEqual(w.cmds, [])
+
+    def test_incident_closed_during_hold_is_recorded(self):
+        """Ai đó sửa lỗi giữa lúc giữ: mẫu bị bẩn. Ghi closed_at (trước restored_at) để lúc xuất mẫu loại ra."""
+        w = World()
+        self.detect_at(w, tick=4, close_tick=20)             # đóng ở giây 10, không qua lệnh khôi phục
+        r = w.go(hold_s=30, remediation_alive=lambda: False)
+        self.assertIsNotNone(r["closed_at"])
+        self.assertLess(incidents.duration_s(r["closed_at"], r["restored_at"]), 30.0)
+        self.assertGreater(incidents.duration_s(r["closed_at"], r["restored_at"]), 0.0)
+        self.assertEqual([c[1] for c in w.cmds], [FAULT.inject, FAULT.restore])
+
+    def test_interrupt_during_hold_still_restores(self):
+        w = World()
+        state = self.detect_at(w)
+        orig = w.on_tick
+
+        def tick(w):
+            orig(w)
+            if state["ticks"] == 30:                         # đang giữ lỗi thì Ctrl+C
+                raise KeyboardInterrupt
+        w.on_tick = tick
+        with self.assertRaises(KeyboardInterrupt):
+            w.go(hold_s=60, remediation_alive=lambda: False)
+        self.assertEqual([c[1] for c in w.cmds], [FAULT.inject, FAULT.restore])
+
+
+class TestHoldCli(unittest.TestCase):
+    def run_main(self, argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = injector.main(argv)
+        return code, buf.getvalue()
+
+    def test_preview_mentions_the_hold(self):
+        code, out = self.run_main(["--fault", "r1-subif-down", "--hold", "30"])
+        self.assertEqual(code, injector.EXIT_OK)
+        self.assertIn("giữ lỗi 30", out)
+
+    def test_negative_hold_is_rejected(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(["--all", "--hold", "-1"])
+
+    def test_hold_with_remediate_is_rejected(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(["--all", "--hold", "30", "--remediate"])
+
+    def test_hold_refused_while_remediation_holds_the_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.db")
+            with service.InstanceLock(path, "remediation"):
+                code, out = self.run_main(["--fault", "r1-subif-down", "--runs", "1", "--yes",
+                                           "--hold", "30", "--db", path])
+        self.assertEqual(code, injector.EXIT_REFUSED)
+        self.assertIn("remediation", out.lower())
+
+
 class TestExitCodes(unittest.TestCase):
     def run_main(self, argv):
         with contextlib.redirect_stdout(io.StringIO()):
