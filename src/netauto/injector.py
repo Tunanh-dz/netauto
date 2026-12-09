@@ -30,6 +30,10 @@ class NotClean(Exception):
     """Điều kiện thí nghiệm không sạch: không được gây lỗi."""
 
 
+class _SecondFailed(Exception):
+    """Không gây được lỗi thứ hai của một lỗi kép."""
+
+
 class RecoveryFailed(Exception):
     """Sau khi khôi phục, mạng không về bình thường: cần người xem lab."""
 
@@ -84,6 +88,12 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
     (dù phát hiện hay bỏ sót) rồi mới khôi phục; remediation phải đang tắt."""
     if hold_s > 0 and remediate:
         raise ValueError("hold_s và remediate không dùng cùng lúc: thu dữ liệu thì không tự sửa")
+    second = fault.second
+    if second and remediate:
+        raise ValueError("lỗi kép chỉ dùng để thu dữ liệu, không đo tự sửa")
+    if second and hold_s < fault.second_after_s + injections.DOUBLE_MIN_BOTH_S:
+        raise ValueError(f"lỗi kép cần giữ ít nhất {fault.second_after_s + injections.DOUBLE_MIN_BOTH_S:g} "
+                         "giây để cả hai lỗi cùng có trong vài vòng giám sát")
     before = check_clean(conn, clock())
     if remediate and remediation_alive is not None and not remediation_alive():
         raise NotClean("remediation không chạy (chạy: python3 -m netauto.remediation --loop "
@@ -98,6 +108,18 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
     mode = "remediate" if remediate else ("collect" if hold_s > 0 else "detect")
     inj_id = injections.start_injection(conn, fault, t0, before, mode)
     fixed_by_machine = False
+    second_on, note = False, None
+
+    def wait():
+        """sleep, và đúng lúc thì gây lỗi thứ hai của lỗi kép (Ngày 49)."""
+        nonlocal second_on
+        if second and not second_on and incidents.duration_s(t0, clock()) >= fault.second_after_s:
+            r2 = run(second.node, list(second.inject))
+            if not r2.ok:
+                raise _SecondFailed(r2.stderr.strip() or "lỗi không rõ")
+            second_on = True
+        sleep(poll_s)
+
     try:
         res = run(fault.node, list(fault.inject))
         if not res.ok:
@@ -107,42 +129,52 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
         inj = {"id": inj_id, "node": fault.where_detected, "expect_check": fault.expect_check,
                "injected_at": t0, "before_snapshot": before}
         found, seen_at = None, None
-        while incidents.duration_s(t0, clock()) < detect_timeout:
-            found = injections.find_detection(inj, injections.incidents_since(conn, before))
-            if found:
-                seen_at = clock()          # lúc cảnh báo thật sự có mặt trong DB
-                break
-            sleep(poll_s)
-        injections.mark_status(conn, inj_id, "detected" if found else "missed", found, seen_at)
-        if remediate and found:
-            t_wait = clock()
-            while incidents.duration_s(t_wait, clock()) < fix_timeout:
-                closed = closed_at_of(conn, found["id"])
-                if closed:
-                    injections.mark_closed(conn, inj_id, closed)
-                    fixed_by_machine = True
+        try:
+            while incidents.duration_s(t0, clock()) < detect_timeout:
+                found = injections.find_detection(inj, injections.incidents_since(conn, before))
+                if found:
+                    seen_at = clock()          # lúc cảnh báo thật sự có mặt trong DB
                     break
-                sleep(poll_s)
-        if hold_s > 0:
-            # giữ lỗi tới đủ hold_s giây tính từ t0; nếu sự cố khớp bị đóng giữa chừng (ai đó
-            # đã sửa) thì ghi closed_at: closed_at trước restored_at = mẫu bẩn, lúc xuất sẽ loại
-            closed_seen = False
-            while incidents.duration_s(t0, clock()) < hold_s:
-                if found and not closed_seen:
+                wait()
+            injections.mark_status(conn, inj_id, "detected" if found else "missed", found, seen_at)
+            if remediate and found:
+                t_wait = clock()
+                while incidents.duration_s(t_wait, clock()) < fix_timeout:
                     closed = closed_at_of(conn, found["id"])
                     if closed:
                         injections.mark_closed(conn, inj_id, closed)
-                        closed_seen = True
-                sleep(poll_s)
+                        fixed_by_machine = True
+                        break
+                    sleep(poll_s)
+            if hold_s > 0:
+                # giữ lỗi tới đủ hold_s giây tính từ t0; nếu sự cố khớp bị đóng giữa chừng (ai đó
+                # đã sửa) thì ghi closed_at: closed_at trước restored_at = mẫu bẩn, lúc xuất sẽ loại
+                closed_seen = False
+                while incidents.duration_s(t0, clock()) < hold_s:
+                    if found and not closed_seen:
+                        closed = closed_at_of(conn, found["id"])
+                        if closed:
+                            injections.mark_closed(conn, inj_id, closed)
+                            closed_seen = True
+                    wait()
+        except _SecondFailed as exc:
+            injections.mark_status(conn, inj_id, "invalid")
+            note = f"không gây được lỗi thứ hai ({second.name}): {exc}"
     finally:
         # luôn khôi phục, kể cả khi Ctrl+C hay lỗi bất ngờ; trừ khi máy đã tự sửa xong
-        # (khi đó restored_at để trống: dấu hiệu "không cần người cứu")
+        # (khi đó restored_at để trống: dấu hiệu "không cần người cứu"). Lỗi kép: gỡ lỗi thứ hai trước.
         if not fixed_by_machine:
+            errors = []
+            if second_on:
+                back2 = run(second.node, list(second.restore))
+                if not back2.ok:
+                    errors.append(f"lệnh khôi phục thất bại trên {second.node}: {back2.stderr.strip()}")
             back = run(fault.node, list(fault.restore))
             injections.mark_restored(conn, inj_id, clock())
             if not back.ok:
-                raise RecoveryFailed(
-                    f"lệnh khôi phục thất bại trên {fault.node}: {back.stderr.strip()}")
+                errors.append(f"lệnh khôi phục thất bại trên {fault.node}: {back.stderr.strip()}")
+            if errors:
+                raise RecoveryFailed("; ".join(errors))
 
     t1 = clock()
     # sau một lần tự sửa còn cửa sổ bảo trì + 45 giây ân hạn; chưa hết thì lần đo sau bị từ chối
@@ -151,7 +183,8 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
             raise RecoveryFailed(f"sau {recover_timeout:.0f} giây vẫn còn sự cố mở")
         sleep(poll_s)
     sleep(settle_s)
-    return injections.list_injections(conn, 1)[0]
+    row = injections.list_injections(conn, 1)[0]
+    return row | {"note": note} if note else row
 
 
 EXIT_OK, EXIT_REFUSED, EXIT_RECOVERY, EXIT_INTERRUPTED = 0, 2, 3, 130
@@ -159,10 +192,13 @@ EXIT_OK, EXIT_REFUSED, EXIT_RECOVERY, EXIT_INTERRUPTED = 0, 2, 3, 130
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="netauto.injector")
-    ap.add_argument("--fault", action="append", choices=sorted(injections.FAULTS),
+    ap.add_argument("--fault", action="append",
+                    choices=sorted(injections.FAULTS) + sorted(injections.DOUBLES),
                     help="tên lỗi (có thể lặp lại)")
     ap.add_argument("--all", action="store_true", help="dùng mọi lỗi cấu hình (9 lỗi, như trước Ngày 48)")
     ap.add_argument("--perf", action="store_true", help="dùng mọi lỗi hiệu năng (tc netem, Ngày 48)")
+    ap.add_argument("--double", action="store_true",
+                    help="dùng mọi lỗi kép (Ngày 49; chỉ để thu dữ liệu, cần --hold)")
     ap.add_argument("--runs", type=int, default=10, help="số vòng (mỗi vòng chạy mỗi lỗi một lần)")
     ap.add_argument("--yes", action="store_true", help="thật sự gây lỗi (mặc định chỉ xem trước)")
     ap.add_argument("--detect-timeout", type=float, default=45)
@@ -186,14 +222,22 @@ def main(argv=None) -> int:
         ap.error("--hold và --remediate không dùng cùng lúc (thu dữ liệu thì không tự sửa)")
 
     names = ((sorted(injections.CONFIG_FAULTS) if args.all else [])
-             + (sorted(injections.PERF_FAULTS) if args.perf else []) + (args.fault or []))
+             + (sorted(injections.PERF_FAULTS) if args.perf else [])
+             + (sorted(injections.DOUBLES) if args.double else []) + (args.fault or []))
     names = list(dict.fromkeys(names))
     if not names:
-        sys.exit("Chọn lỗi bằng --fault TÊN, --all hoặc --perf. Có: " + ", ".join(sorted(injections.FAULTS)))
-    faults = [injections.FAULTS[n] for n in names]
-    if args.remediate and any(f.perf for f in faults):
-        ap.error("lỗi hiệu năng không có cách tự sửa: bỏ --remediate, hoặc bỏ các lỗi "
-                 + ", ".join(f.name for f in faults if f.perf))
+        sys.exit("Chọn lỗi bằng --fault TÊN, --all, --perf hoặc --double. Có: "
+                 + ", ".join(sorted(injections.FAULTS) + sorted(injections.DOUBLES)))
+    faults = [injections.fault_by_name(n) for n in names]
+    if args.remediate and any(f.perf or f.second for f in faults):
+        ap.error("lỗi hiệu năng và lỗi kép không đo tự sửa được: bỏ --remediate, hoặc bỏ các lỗi "
+                 + ", ".join(f.name for f in faults if f.perf or f.second))
+    doubles = [f for f in faults if f.second]
+    need = max((f.second_after_s + injections.DOUBLE_MIN_BOTH_S for f in doubles), default=0)
+    if doubles and args.hold < need:
+        ap.error(f"lỗi kép cần --hold {need:g} trở lên (lỗi thứ hai gây sau "
+                 f"{injections.DOUBLE_AFTER_S:g} giây, cả hai cùng có ít nhất "
+                 f"{injections.DOUBLE_MIN_BOTH_S:g} giây); nên dùng --hold 40")
 
     print(f"Kế hoạch: {args.runs} vòng × {len(faults)} lỗi = {args.runs * len(faults)} lần đo")
     for f in faults:

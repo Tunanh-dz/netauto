@@ -90,6 +90,11 @@ def aggregate_names(names: list[str]) -> list[str]:
 
 
 # ---------------------------------------------------------------- luật bốn tầng trên vector
+def combo_table() -> dict:
+    """{tên lỗi thứ nhất, tên lỗi thứ hai} → tên lỗi kép (Ngày 49)."""
+    return {frozenset((name.split("+")[0], f.second.name)): name for name, f in injections.DOUBLES.items()}
+
+
 def rule_table() -> dict:
     """(kiểm tra, thiết bị, kiểu) → tên lỗi, lấy từ danh sách lỗi của bộ tiêm lỗi."""
     return {(f.expect_check, f.node, FAULT_KIND[f.name]): f.name for f in injections.FAULTS.values()}
@@ -114,7 +119,9 @@ def rule_predict(vector_max: list[float], names: list[str], table: dict | None =
     labels = {table[a] for a in active if rootcause.layer_of(a[0]) == low and a in table}
     if len(labels) == 1:
         return labels.pop()
-    return AMBIGUOUS if labels else UNKNOWN
+    if len(labels) > 1:                    # nhiều gốc cùng tầng: có thể là một lỗi kép đã biết
+        return combo_table().get(frozenset(labels), AMBIGUOUS)
+    return UNKNOWN
 
 
 # ---------------------------------------------------------------- chỉ số

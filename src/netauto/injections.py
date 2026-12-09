@@ -45,6 +45,8 @@ class Fault:
     desc: str
     detect_node: str = ""  # thiết bị nơi sự cố mở, nếu khác nơi gây lỗi (lỗi hiệu năng: nguồn luồng ping)
     perf: bool = False     # lỗi hiệu năng (Ngày 48): chỉ chậm hoặc mất gói một phần, không có cách tự sửa
+    second: "Fault | None" = None   # lỗi kép (Ngày 49): lỗi thứ hai, gây sau second_after_s giây
+    second_after_s: float = 0.0
 
     @property
     def where_detected(self) -> str:
@@ -101,6 +103,31 @@ FAULTS = {f.name: f for f in [
 ]}
 CONFIG_FAULTS = [n for n, f in FAULTS.items() if not f.perf]   # --all: 9 lỗi cấu hình như trước
 PERF_FAULTS = [n for n, f in FAULTS.items() if f.perf]         # --perf
+
+# Ngày 49: lỗi kép. Lỗi thứ hai gây sau DOUBLE_AFTER_S giây, nên các vòng đầu trông như lỗi đơn
+# thứ nhất; thứ tự đó là manh mối cho mô hình đọc chuỗi. Phát hiện = phát hiện lỗi thứ nhất.
+DOUBLE_AFTER_S = 10.0
+DOUBLE_MIN_BOTH_S = 20.0     # cả hai lỗi cùng có ít nhất chừng này giây (khoảng 3 vòng giám sát)
+
+
+def _double(a: str, b: str) -> Fault:
+    fa, fb = FAULTS[a], FAULTS[b]
+    return Fault(f"{a}+{b}", fa.node, fa.inject, fa.restore, fa.expect_check,
+                 f"{fa.desc}; {DOUBLE_AFTER_S:g} giây sau: {fb.desc}", detect_node=fa.detect_node,
+                 perf=fa.perf or fb.perf, second=fb, second_after_s=DOUBLE_AFTER_S)
+
+
+DOUBLES = {f.name: f for f in [
+    _double("r2-subif-down", "sw1-trunk-vlan-del"),      # hai lỗi cấu hình, hai VLAN khác nhau
+    _double("r1-subif-addr-del", "sw1-access-vlan-del"),  # hai lỗi cấu hình cùng VLAN 10
+    _double("sw1-trunk-vlan-del", "r1-uplink-delay"),     # cấu hình + hiệu năng
+    _double("r1-uplink-loss", "h-sales-eth1-loss"),       # hai lỗi hiệu năng chồng một luồng
+]}
+
+
+def fault_by_name(name: str) -> Fault:
+    """Lỗi đơn hoặc lỗi kép theo tên; không có thì KeyError."""
+    return FAULTS[name] if name in FAULTS else DOUBLES[name]
 
 # Tên dễ hiểu cho từng lỗi (người xem không cần biết eth1.10 là gì); Ngày 41 khu gây lỗi, Ngày 42 thẻ kết quả.
 # Thứ tự ở đây là thứ tự hiển thị trong mỗi nhóm thiết bị.

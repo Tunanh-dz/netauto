@@ -484,6 +484,106 @@ class TestPerfCli(unittest.TestCase):
         self.assertEqual(r["node"], "r1")                   # lỗi vẫn ghi là của r1
 
 
+
+class TestDoubleRunOnce(unittest.TestCase):
+    """Ngày 49: gây lỗi A, sau DOUBLE_AFTER_S giây gây thêm lỗi B; khôi phục B rồi mới tới A."""
+
+    def setUp(self):
+        self.PAIR = injections.DOUBLES["r2-subif-down+sw1-trunk-vlan-del"]
+        self.w = World()
+        self.times = {}
+        f = self.PAIR
+
+        def run(node, cmd):
+            self.times.setdefault(tuple(cmd), self.w.clock())
+            return self.w.run(node, cmd)
+        self.run = run
+
+        def monitor(w):
+            if len(w.cmds) == 1 and not w.conn.execute("SELECT COUNT(*) FROM incidents").fetchone()[0]:
+                w.open_incident(check=f.expect_check, node=f.where_detected)
+            if f.restore in [c[1] for c in w.cmds]:
+                w.close_all()
+        self.w.on_tick = monitor
+
+    def go(self, **kw):
+        kw.setdefault("hold_s", 40)
+        return injector.run_once(self.w.conn, self.PAIR, run=self.run, clock=self.w.clock,
+                                 sleep=self.w.sleep, settle_s=0, remediation_alive=lambda: False, **kw)
+
+    def test_second_fault_comes_later_and_is_restored_first(self):
+        f = self.PAIR
+        r = self.go()
+        self.assertEqual(r["status"], "detected")
+        self.assertEqual(r["fault"], f.name)
+        self.assertEqual([c[1] for c in self.w.cmds],
+                         [f.inject, f.second.inject, f.second.restore, f.restore])
+        gap = incidents.duration_s(self.times[f.inject], self.times[f.second.inject])
+        self.assertGreaterEqual(gap, injections.DOUBLE_AFTER_S)
+        self.assertLess(gap, injections.DOUBLE_AFTER_S + 1)
+
+    def test_a_double_needs_a_long_enough_hold(self):
+        with self.assertRaises(ValueError):
+            self.go(hold_s=20)
+        with self.assertRaises(ValueError):
+            injector.run_once(self.w.conn, self.PAIR, run=self.run, clock=self.w.clock,
+                              sleep=self.w.sleep, settle_s=0, remediate=True)
+        self.assertEqual(self.w.cmds, [])
+
+    def test_if_the_second_fault_cannot_be_made_the_run_is_invalid_and_the_first_is_restored(self):
+        f = self.PAIR
+
+        def run(node, cmd):
+            self.w.cmds.append((node, tuple(cmd)))
+            return Result(tuple(cmd) != f.second.inject, "", "boom", 0)
+        r = injector.run_once(self.w.conn, f, run=run, clock=self.w.clock, sleep=self.w.sleep,
+                              settle_s=0, hold_s=40, remediation_alive=lambda: False)
+        self.assertEqual(r["status"], "invalid")
+        self.assertIn("boom", r["note"])
+        self.assertEqual([c[1] for c in self.w.cmds], [f.inject, f.second.inject, f.restore])
+
+    def test_interrupt_after_the_second_fault_restores_both(self):
+        f = self.PAIR
+        orig = self.w.on_tick
+        ticks = {"n": 0}
+
+        def tick(w):
+            orig(w)
+            ticks["n"] += 1
+            if ticks["n"] == 50:                              # 25 giây: cả hai lỗi đang có
+                raise KeyboardInterrupt
+        self.w.on_tick = tick
+        with self.assertRaises(KeyboardInterrupt):
+            self.go()
+        self.assertEqual([c[1] for c in self.w.cmds][-2:], [f.second.restore, f.restore])
+
+
+class TestDoubleCli(unittest.TestCase):
+    def run_main(self, argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = injector.main(argv)
+        return code, buf.getvalue()
+
+    def test_double_selects_the_four_pairs(self):
+        code, out = self.run_main(["--double", "--hold", "40"])
+        self.assertEqual(code, injector.EXIT_OK)
+        self.assertIn(f"× {len(injections.DOUBLES)} lỗi", out)
+        self.assertIn("r2-subif-down+sw1-trunk-vlan-del", out)
+
+    def test_a_pair_can_be_named_with_fault(self):
+        code, out = self.run_main(["--fault", "r1-uplink-loss+h-sales-eth1-loss", "--hold", "40"])
+        self.assertIn("× 1 lỗi", out)
+
+    def test_doubles_need_hold_and_refuse_remediate(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(["--double"])
+        with self.assertRaises(SystemExit):
+            self.run_main(["--double", "--hold", "20"])
+        with self.assertRaises(SystemExit):
+            self.run_main(["--double", "--remediate"])
+
+
 class TestExitCodes(unittest.TestCase):
     def run_main(self, argv):
         with contextlib.redirect_stdout(io.StringIO()):

@@ -302,3 +302,40 @@ class TestPerfFaults(unittest.TestCase):
         rows = [{"id": 7, "node": "r1", "check_code": "perf.flow", "opened_snapshot": 6},
                 {"id": 8, "node": "h-sales", "check_code": "perf.flow", "opened_snapshot": 7}]
         self.assertEqual(inj.find_detection(rec, rows)["id"], 8)
+
+
+class TestDoubleFaults(unittest.TestCase):
+    """Ngày 49: lỗi kép = hai lỗi đã có, lỗi thứ hai gây sau lỗi thứ nhất một khoảng thời gian."""
+
+    PAIRS = {("r2-subif-down", "sw1-trunk-vlan-del"), ("r1-subif-addr-del", "sw1-access-vlan-del"),
+             ("sw1-trunk-vlan-del", "r1-uplink-delay"), ("r1-uplink-loss", "h-sales-eth1-loss")}
+
+    def test_the_four_pairs_exist_with_readable_names(self):
+        got = {(f.name.split("+")[0], f.second.name) for f in inj.DOUBLES.values()}
+        self.assertEqual(got, self.PAIRS)
+        for name, f in inj.DOUBLES.items():
+            a, b = name.split("+")
+            self.assertEqual(f.inject, inj.FAULTS[a].inject)
+            self.assertEqual(f.second, inj.FAULTS[b])
+            self.assertEqual(f.second_after_s, inj.DOUBLE_AFTER_S)
+
+    def test_doubles_are_kept_apart_from_single_faults(self):
+        """Không lẫn vào --all, danh sách tự sửa hay khu gây lỗi trên web."""
+        self.assertTrue(set(inj.DOUBLES).isdisjoint(inj.FAULTS))
+        for name in inj.DOUBLES:
+            self.assertIs(inj.fault_by_name(name), inj.DOUBLES[name])
+        self.assertIs(inj.fault_by_name("r1-subif-down"), inj.FAULTS["r1-subif-down"])
+        with self.assertRaises(KeyError):
+            inj.fault_by_name("khong-co")
+
+    def test_the_two_faults_of_a_pair_touch_different_things(self):
+        """Khôi phục lỗi này không được vô tình gỡ lỗi kia."""
+        for f in inj.DOUBLES.values():
+            first = (f.node, f.inject[f.inject.index("dev") + 1] if "dev" in f.inject else f.inject[3])
+            second = (f.second.node, f.second.inject[f.second.inject.index("dev") + 1]
+                      if "dev" in f.second.inject else f.second.inject[3])
+            self.assertNotEqual(first, second, f.name)
+
+    def test_single_faults_have_no_second(self):
+        for f in inj.FAULTS.values():
+            self.assertIsNone(f.second, f.name)

@@ -120,6 +120,16 @@ class TestRule(unittest.TestCase):
         """eth1 tắt kéo theo mất default route: host.interface và host.gateway cùng tầng 1."""
         self.assertEqual(self.predict("h-sales-eth1-down"), rca_ml.AMBIGUOUS)
 
+    def test_two_roots_that_form_a_known_pair_name_the_pair(self):
+        """Ngày 49: hai gốc cùng tầng ở hai chỗ khác nhau, đúng một cặp lỗi kép đã biết."""
+        v = vec({"router.subinterface@r2:down": 1, "switch.trunk@sw1:missing": 1})
+        self.assertEqual(rca_ml.rule_predict(v, NAMES), "r2-subif-down+sw1-trunk-vlan-del")
+
+    def test_a_config_fault_hides_a_perf_fault_from_the_rule(self):
+        v = vec({"switch.trunk@sw1:missing": 1, "loss@h-guest>h-mgmt": 1})
+        v[NAMES.index("rtt@h-sales>h-eng")] = 50.0
+        self.assertEqual(rca_ml.rule_predict(v, NAMES), "sw1-trunk-vlan-del")
+
     def test_healthy_is_normal_and_loss_alone_is_unknown(self):
         self.assertEqual(self.predict("normal"), rca_ml.NORMAL)
         self.assertEqual(self.predict("r1-subif-down", k=1), rca_ml.UNKNOWN)
