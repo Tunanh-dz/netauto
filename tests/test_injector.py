@@ -392,6 +392,30 @@ class TestHoldMode(unittest.TestCase):
         self.assertGreater(incidents.duration_s(r["closed_at"], r["restored_at"]), 0.0)
         self.assertEqual([c[1] for c in w.cmds], [FAULT.inject, FAULT.restore])
 
+    def test_an_incident_replaced_by_a_heavier_one_is_not_a_fix(self):
+        """Ngày 50: monitor đóng sự cố "chập chờn" và mở "mất kết nối" (successor_id) cho cùng luồng:
+        lỗi vẫn còn, mẫu không bẩn."""
+        w = World()
+        state = {"t": 0}
+
+        def monitor(w):
+            state["t"] += 1
+            if state["t"] == 4:
+                w.open_incident()
+            if state["t"] == 20:
+                old = w.conn.execute("SELECT MAX(id) FROM incidents").fetchone()[0]
+                w.open_incident()
+                new = w.conn.execute("SELECT MAX(id) FROM incidents").fetchone()[0]
+                w.conn.execute("UPDATE incidents SET closed_at = ?, close_reason = 'escalated', successor_id = ? "
+                               "WHERE id = ?", (w.t.isoformat(timespec="seconds"), new, old))
+                w.conn.commit()
+            if FAULT.restore in [c[1] for c in w.cmds]:
+                w.close_all()
+        w.on_tick = monitor
+        r = w.go(hold_s=30, remediation_alive=lambda: False)
+        self.assertEqual(r["status"], "detected")
+        self.assertIsNone(r["closed_at"])
+
     def test_interrupt_during_hold_still_restores(self):
         w = World()
         state = self.detect_at(w)

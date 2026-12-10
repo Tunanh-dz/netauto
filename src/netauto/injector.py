@@ -154,8 +154,12 @@ def run_once(conn, fault, *, run=transport.run, clock=now, sleep=time.sleep, pol
                     if found and not closed_seen:
                         closed = closed_at_of(conn, found["id"])
                         if closed:
-                            injections.mark_closed(conn, inj_id, closed)
-                            closed_seen = True
+                            nxt = injections.follow_successor(conn, found["id"])
+                            if nxt != found["id"]:     # đổi mức độ, lỗi vẫn còn: theo sự cố mới
+                                found = {"id": nxt}
+                            else:
+                                injections.mark_closed(conn, inj_id, closed)
+                                closed_seen = True
                     wait()
         except _SecondFailed as exc:
             injections.mark_status(conn, inj_id, "invalid")

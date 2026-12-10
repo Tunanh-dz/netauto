@@ -251,6 +251,35 @@ class TestBuild(unittest.TestCase):
         injections.mark_restored(self.lab.conn, inj, iso(1410, ms=True))
         self.assertIn(inj, self.build(normal=0)["skipped"]["có khoảng trống"])
 
+    def _run_with_incident(self, replaced):
+        """Lần thu có sự cố khớp bị đóng ở giây 12; replaced=True: có sự cố thay thế (đổi mức độ)."""
+        incidents.ensure_schema(self.lab.conn)
+        before = self.lab.snap(iso(96))
+        inj = injections.start_injection(self.lab.conn, injections.FAULTS["r1-uplink-loss"],
+                                         iso(100, ms=True), before, "collect")
+        for k in range(5):
+            self.lab.snap(iso(102 + 6 * k), fault=True)
+        ins = ("INSERT INTO incidents (node, check_code, severity, kind, message, opened_at, opened_snapshot, "
+               "closed_at, successor_id) VALUES ('h-sales', 'perf.flow', ?, ?, 'x', ?, 1, ?, ?)")
+        new = self.lab.conn.execute(ins, ("critical", "down", iso(112), iso(140), None)).lastrowid if replaced else None
+        old = self.lab.conn.execute(ins, ("warning", "degraded", iso(103), iso(112), new)).lastrowid
+        injections.mark_status(self.lab.conn, inj, "detected", {"id": old, "opened_at": iso(103)}, iso(104))
+        injections.mark_closed(self.lab.conn, inj, iso(112))
+        injections.mark_restored(self.lab.conn, inj, iso(130, ms=True))
+        self.lab.conn.commit()
+        return inj
+
+    def test_an_incident_replaced_by_a_heavier_one_is_not_dirty(self):
+        """Ngày 50: cứu các mẫu như #628, #770, #773: sự cố đổi mức độ chứ không ai sửa."""
+        inj = self._run_with_incident(replaced=True)
+        ds = self.build(normal=0)
+        self.assertEqual([s["injection_id"] for s in ds["samples"]], [inj])
+        self.assertNotIn(inj, ds["skipped"]["bẩn"])
+
+    def test_an_incident_closed_for_good_is_still_dirty(self):
+        inj = self._run_with_incident(replaced=False)
+        self.assertIn(inj, self.build(normal=0)["skipped"]["bẩn"])
+
     def test_dirty_runs_are_skipped_with_a_reason(self):
         dirty = self.lab.collect_run(start=100, dirty_at=12)
         ds = self.build()

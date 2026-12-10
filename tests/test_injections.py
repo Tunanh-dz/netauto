@@ -339,3 +339,33 @@ class TestDoubleFaults(unittest.TestCase):
     def test_single_faults_have_no_second(self):
         for f in inj.FAULTS.values():
             self.assertIsNone(f.second, f.name)
+
+
+class TestFollowSuccessor(unittest.TestCase):
+    """Ngày 50: sự cố đổi mức độ (chập chờn → mất kết nối) bị đóng và thay bằng sự cố mới (successor_id).
+    Đó vẫn là cùng một vấn đề, không phải có người sửa."""
+
+    def setUp(self):
+        import sqlite3
+        from netauto import incidents
+        self.conn = sqlite3.connect(":memory:")
+        incidents.ensure_schema(self.conn)
+
+    def add(self, succ=None):
+        cur = self.conn.execute("INSERT INTO incidents (node, check_code, severity, kind, message, opened_at, "
+                                "opened_snapshot, successor_id) VALUES ('h-sales', 'perf.flow', 'warning', "
+                                "'degraded', 'x', '2026-12-10T00:00:00+07:00', 1, ?)", (succ,))
+        return cur.lastrowid
+
+    def test_follows_the_chain_to_the_last_incident(self):
+        c = self.add()
+        b = self.add(c)
+        a = self.add(b)
+        self.assertEqual(inj.follow_successor(self.conn, a), c)
+        self.assertEqual(inj.follow_successor(self.conn, c), c)
+
+    def test_a_loop_in_the_chain_does_not_hang(self):
+        a = self.add()
+        b = self.add(a)
+        self.conn.execute("UPDATE incidents SET successor_id = ? WHERE id = ?", (b, a))
+        self.assertIn(inj.follow_successor(self.conn, a), (a, b))

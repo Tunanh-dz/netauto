@@ -114,13 +114,27 @@ def window(conn, inj: dict) -> list[tuple]:
     return out
 
 
-def skip_reason(inj: dict):
+def _really_closed(conn, inj: dict) -> bool:
+    """Sự cố khớp bị đóng trước lúc khôi phục có thật là đã được sửa không? Nếu nó chỉ được thay
+    bằng sự cố khác mức độ (successor_id) và sự cố cuối chuỗi còn mở tới lúc khôi phục: không (Ngày 50)."""
+    if conn is None or not inj.get("incident_id"):
+        return True
+    end = injections.follow_successor(conn, inj["incident_id"])
+    if end == inj["incident_id"]:
+        return True
+    row = conn.execute("SELECT closed_at FROM incidents WHERE id = ?", (end,)).fetchone()
+    end_closed = row[0] if row else None
+    return bool(end_closed) and incidents.duration_s(end_closed, inj["restored_at"]) > 0
+
+
+def skip_reason(inj: dict, conn=None):
     """Lý do bỏ một lần thu trước khi xem snapshot (None = dùng được)."""
     if inj["status"] == "running" or not inj["restored_at"]:
         return "chưa xong"
     if inj["status"] not in ("detected", "missed"):
         return "không hợp lệ"
-    if inj["closed_at"] and incidents.duration_s(inj["closed_at"], inj["restored_at"]) > 0:
+    if (inj["closed_at"] and incidents.duration_s(inj["closed_at"], inj["restored_at"]) > 0
+            and _really_closed(conn, inj)):
         return "bẩn"          # sự cố bị đóng trước khi khôi phục: có ai đó đã sửa giữa chừng
     return None
 
@@ -223,7 +237,7 @@ def build(conn, intent: dict, min_steps: int = MIN_STEPS, normal=None) -> dict:
     incidents.ensure_schema(conn)
     samples, skipped = [], {r: [] for r in SKIP_REASONS}
     for inj in collect_runs(conn):
-        reason = skip_reason(inj)
+        reason = skip_reason(inj, conn)
         sample = None if reason else make_sample(conn, inj, intent)
         if sample is not None and len(sample["steps"]) < min_steps:
             reason = "quá ít vòng"
@@ -265,7 +279,7 @@ def show(conn, intent: dict, inj_id: int) -> int:
         print(f"Không có lần thu dữ liệu #{inj_id} (chỉ xem được dòng mode = collect).")
         return 1
     print(f"#{inj['id']} {inj['fault']} trên {inj['node']}: gây lúc {timefmt.clock(inj['injected_at'])}, "
-          f"kết quả {inj['status']}" + (f", BỎ ({skip_reason(inj)})" if skip_reason(inj) else ""))
+          f"kết quả {inj['status']}" + (f", BỎ ({skip_reason(inj, conn)})" if skip_reason(inj, conn) else ""))
     if not inj["restored_at"]:
         return 0
     names = feature_names(intent)

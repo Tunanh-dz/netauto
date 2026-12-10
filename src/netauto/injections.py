@@ -185,6 +185,19 @@ def mark_status(conn, inj_id: int, status: str, incident=None, seen_at=None) -> 
     conn.commit()
 
 
+def follow_successor(conn, incident_id: int) -> int:
+    """Theo successor_id tới sự cố cuối chuỗi (Ngày 50). Monitor đóng một sự cố và mở sự cố mới khi
+    mức độ đổi (escalated / deescalated / replaced): đó vẫn là cùng một vấn đề, không phải đã sửa."""
+    seen = set()
+    while incident_id not in seen:
+        seen.add(incident_id)
+        row = conn.execute("SELECT successor_id FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+        if not row or not row[0]:
+            return incident_id
+        incident_id = row[0]
+    return incident_id
+
+
 def incidents_since(conn, before_snapshot: int) -> list[dict]:
     """Các sự cố mở ở snapshot sau before_snapshot (ứng viên để find_detection chọn)."""
     cols = ("id", "node", "check_code", "opened_snapshot", "opened_at")
