@@ -7,6 +7,10 @@ Chính sách là hàm thuần decide(): cùng đầu vào thì cùng quyết đ�
 cần lab. Chỉ sửa sự cố GỐC thuộc danh sách REMEDIABLE, và chỉ khi mọi điều kiện an toàn
 đều đạt (đủ tuổi, không bảo trì, chưa quá số lần thử, cầu chì đóng, không có việc khác
 đang chạy). Mỗi lần chỉ sửa MỘT việc.
+
+Ngày 52, phanh an toàn: trước khi sửa, hỏi ý kiến AI (netauto.rca_live). AI chắc chắn là bất đồng
+thì hoãn sửa sự cố đó (lượt chuyển sang sự cố kế tiếp). AI chỉ có quyền chặn; AI hỏng hoặc chưa có
+mô hình thì bộ tự sửa chạy như trước.
 """
 import argparse
 import os
@@ -80,6 +84,7 @@ APPLY_TIMEOUT_S = 300      # apply tối đa 5 phút (bình thường 30–60 gi
 WAIT_CLOSED_S = 45         # sau khi apply xong, đợi monitor đóng sự cố tối đa chừng này
 POLL_S = 2
 OUTPUT_TAIL = 600          # chỉ lưu phần cuối đầu ra của apply
+VETO_PREFIX = "AI phanh:"  # = rca_live.VETO_PREFIX (test giữ hai bên khớp); không nạp rca_live ở đây
 
 OUTCOME_BY_CODE = {1: "failed", 2: "failed", 3: "refused", 4: "rolled_back", 5: "refused"}
 OUTCOME_TEXT = {
@@ -99,6 +104,7 @@ class Policy:
     backoff_s: float = 60          # giãn cách tối thiểu giữa hai lần thử
     breaker_failures: int = 3      # từng này lần thất bại ...
     breaker_window_s: float = 900  # ... trong 15 phút thì ngắt cầu chì
+    ai_brake: bool = True          # Ngày 52: hỏi AI trước khi sửa, AI bất đồng thì hoãn
 
 
 POLICY = Policy()
@@ -149,8 +155,11 @@ def is_busy(history, now: str) -> bool:
 
 
 def decide(open_rows, history, now: str, policy: Policy = POLICY,
-           frozen=frozenset()) -> list[Decision]:
-    """Hàm thuần. Một Decision cho mỗi sự cố GỐC đang mở (triệu chứng không được liệt kê)."""
+           frozen=frozenset(), veto=None) -> list[Decision]:
+    """Hàm thuần. Một Decision cho mỗi sự cố GỐC đang mở (triệu chứng không được liệt kê).
+
+    veto(row) -> lý do hoặc None (Ngày 52): chỉ được hỏi về sự cố ĐÃ qua mọi điều kiện khác; có lý
+    do thì sự cố đó bị hoãn và lượt sửa chuyển sang sự cố kế tiếp."""
     roots = sorted((r for r in open_rows if r.get("root_id") is None), key=lambda r: r["id"])
     breaker = breaker_open(history, now, policy)
     busy = _busy(history, now)
@@ -185,7 +194,11 @@ def decide(open_rows, history, now: str, policy: Policy = POLICY,
             out.append(d("skip", f"giãn cách giữa hai lần thử, còn "
                                  f"{policy.backoff_s - last_gap:.0f} giây"))
         else:
-            out.append(d("fix", f"đủ điều kiện (mở {age:.0f} giây, đã thử {len(tries)} lần)"))
+            held = veto(r) if veto else None
+            if held:
+                out.append(d("skip", held))
+            else:
+                out.append(d("fix", f"đủ điều kiện (mở {age:.0f} giây, đã thử {len(tries)} lần)"))
     # mỗi lần chỉ sửa một việc: giữ việc đầu tiên, các việc khác chờ lượt
     seen = False
     for i, x in enumerate(out):
@@ -298,8 +311,30 @@ def execute(conn, decision, db_path: str, *, run=run_apply, now=maintenance.now,
 LOOP_INTERVAL_S = 5
 
 
+def ask_ai(conn, rows, db_path: str):
+    """Ý kiến AI cho các sự cố gốc có thể sửa: ({id: ý kiến}, ghi chú). Nạp chậm: chỉ khi cần."""
+    from netauto import rca_live
+    return rca_live.opinions_for(conn, rows, db_path)
+
+
+def ai_veto(conn, open_rows, db_path: str, policy: Policy = POLICY, ai=None):
+    """Hàm veto cho decide(), hoặc None khi tắt phanh. AI lỗi thì không phanh (không bao giờ ném)."""
+    if not policy.ai_brake:
+        return None
+    from netauto import rca_live
+    rows = [r for r in open_rows if r.get("root_id") is None
+            and (r["check_code"], r["kind"]) in REMEDIABLE]
+    if not rows:
+        return None
+    try:
+        ops, _note = (ai or ask_ai)(conn, rows, db_path)
+    except Exception:                   # noqa: BLE001 - phanh hỏng không được làm hỏng bộ tự sửa
+        return None
+    return lambda r: rca_live.veto_reason(ops.get(r["id"]))
+
+
 def cycle(conn, db_path: str, *, run=run_apply, now=maintenance.now,
-          sleep=time.sleep, policy: Policy = POLICY):
+          sleep=time.sleep, policy: Policy = POLICY, ai=None):
     """Một vòng: nhìn, quyết, sửa tối đa MỘT việc. Trả về (kết quả hoặc None, ghi chú hoặc None).
 
     Chốt an toàn: monitor không còn sống thì KHÔNG sửa. Lúc đó danh sách sự cố mở có thể
@@ -312,9 +347,14 @@ def cycle(conn, db_path: str, *, run=run_apply, now=maintenance.now,
         return None, f"Monitor không chạy (trạng thái: {state}) nên tạm dừng sửa."
     history = list_history(conn)
     frozen = frozen_nodes(maintenance.windows_at(conn, at))
-    decisions = decide(incidents.open_incidents(conn), history, at, policy, frozen)
+    open_rows = incidents.open_incidents(conn)
+    veto = ai_veto(conn, open_rows, db_path, policy, ai)
+    decisions = decide(open_rows, history, at, policy, frozen, veto=veto)
     fixes = [x for x in decisions if x.action == "fix"]
     if not fixes:
+        held = [x for x in decisions if x.why.startswith(VETO_PREFIX)]
+        if held:
+            return None, f"Hoãn sửa #{held[0].incident_id} ({held[0].node}): {held[0].why}"
         return None, None
     return execute(conn, fixes[0], db_path, run=run, now=now, sleep=sleep), None
 
@@ -335,6 +375,9 @@ def run_loop(db_path: str, interval: float = LOOP_INTERVAL_S, count: int = 0, *,
         service.ensure_schema(conn)
         conn.close()
         _log(f"Remediation tự chạy, chu kỳ {interval:g} giây (PID {os.getpid()}).")
+        if POLICY.ai_brake:
+            from netauto import rca_live
+            _log(rca_live.status_line(db_path))
         last_note, n = None, 0
         while not should_stop():
             n += 1
@@ -424,7 +467,8 @@ def main(argv=None, *, run=run_apply, sleep=time.sleep) -> int:
     p = POLICY
     history = list_history(conn)
     frozen = frozen_nodes(maintenance.windows_at(conn, at))
-    decisions = decide(incidents.open_incidents(conn), history, at, p, frozen)
+    open_rows = incidents.open_incidents(conn)
+    decisions = decide(open_rows, history, at, p, frozen, veto=ai_veto(conn, open_rows, args.db, p))
     print(f"Chính sách: chờ ≥ {p.min_age_s:.0f} giây; tối đa {p.max_attempts} lần/"
           f"{p.attempt_window_s / 60:.0f} phút; giãn cách {p.backoff_s:.0f} giây; "
           f"cầu chì ngắt sau {p.breaker_failures} thất bại/{p.breaker_window_s / 60:.0f} phút")
