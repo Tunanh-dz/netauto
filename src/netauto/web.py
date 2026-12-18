@@ -232,14 +232,15 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
     @app.get("/api/events")
     def incident_events(limit: int | None = None, only_open: bool = False, state: str | None = None):
         try:
-            return query(webdata.incident_events, limit, only_open, state=state)
+            return query(webdata.incident_events, limit, only_open, state=state,
+                         intent_path=intent_path, db_path=db_path)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
 
     @app.get("/api/incidents/{incident_id}/advice")
     def incident_advice(incident_id: int):
         """Ngày 36: cách khắc phục một sự cố (chỉ đọc, không chạy lệnh nào)."""
-        got = query(webdata.incident_advice, incident_id, intent_path=intent_path)
+        got = query(webdata.incident_advice, incident_id, intent_path=intent_path, db_path=db_path)
         if got is None:
             raise HTTPException(status_code=404, detail="không có sự cố này")
         return got

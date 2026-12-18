@@ -22,9 +22,22 @@ Ngày 47–51 chỉ CHẤM ĐIỂM Random Forest trên dữ liệu đã thu. T�
 
 Lưu ý: file mô hình dùng pickle, chỉ nạp file do chính máy này tạo ra (pickle chạy được mã khi nạp).
 
+Ngày 53: ý kiến hiện trên tab Sự cố (web), nhớ đệm ý kiến đã chốt (đủ K_MAX vòng hoặc sự cố đã
+đóng: dữ liệu không đổi nữa), và ĐO giá trị của phanh trên đề thi (--evaluate):
+  với mỗi mẫu kiểm tra, lấy các kiểm tra lỗi ở tầng thấp nhất sau k vòng (gần đúng các sự cố gốc mà
+  bộ tự sửa thấy), giữ những cái thuộc danh sách tự sửa, rồi so quyết định phanh với đáp án:
+    sửa đúng      sự cố do chính lỗi thật gây ra, AI để yên
+    phanh nhầm    sự cố do chính lỗi thật gây ra, AI lại chặn       (cái giá của phanh)
+    phanh đúng    sự cố chỉ là hệ quả, AI chặn                       (cái lợi của phanh)
+    lọt           sự cố chỉ là hệ quả, AI để yên
+  và "sửa thiếu": sửa hết các sự cố gốc mà lỗi thật vẫn còn một phần (lỗi kép có lỗi hiệu năng...);
+  AI có cảnh báo trước không.
+  Mô hình đo ở đây chỉ học tập huấn luyện (giống Ngày 47), KHÔNG phải mô hình trong data/rca_rf.pkl.
+
 Chạy:  python3 -m netauto.rca_live --train [--data ds.json]   huấn luyện và lưu mô hình
        python3 -m netauto.rca_live                           ý kiến cho các sự cố gốc đang mở
        python3 -m netauto.rca_live --incident 5414           ý kiến cho một sự cố (cả sự cố đã đóng)
+       python3 -m netauto.rca_live --evaluate [--k 3]        đo giá trị của phanh trên đề thi
 """
 import argparse
 import json
@@ -34,8 +47,9 @@ import sqlite3
 import time
 from collections import Counter
 
-from netauto import dataset, db, incidents, injections, rca_ml, runs
+from netauto import dataset, db, incidents, injections, rca_ml, rootcause, runs
 from netauto.intent import load_intent
+from netauto.remediation import REMEDIABLE
 
 MODEL_NAME = "rca_rf.pkl"
 FORMAT = 1
@@ -107,6 +121,16 @@ def extra_parts(key: tuple, label: str) -> list[str]:
     return [p for p in label.split("+") if not matches(key, fault_patterns(p))]
 
 
+def label_text(label: str) -> str:
+    """Tên lỗi dễ đọc cho người vận hành (mô tả của bộ tiêm lỗi)."""
+    if label == rca_ml.NORMAL:
+        return "mạng bình thường"
+    try:
+        return " + ".join(injections.FAULTS[p].desc for p in label.split("+"))
+    except KeyError:
+        return label
+
+
 def veto_reason(op) -> str | None:
     """Lý do hoãn sửa, hoặc None (được sửa). Chỉ phanh khi AI CHẮC CHẮN là bất đồng."""
     if not op or op.get("verdict") != DISAGREE or not op.get("sure"):
@@ -163,10 +187,11 @@ def load(path: str) -> dict:
 
 
 # ---------------------------------------------------------------- ý kiến
-def steps_from(conn, intent: dict, first_snapshot: int, n: int = STEPS) -> list[tuple]:
-    """(id snapshot, vector) của tối đa n vòng, bắt đầu từ snapshot sự cố mở."""
-    rows = conn.execute("SELECT id, data FROM snapshots WHERE id >= ? ORDER BY id LIMIT ?",
-                        (first_snapshot, n)).fetchall()
+def steps_from(conn, intent: dict, first_snapshot: int, n: int = STEPS, before=None) -> list[tuple]:
+    """(id snapshot, vector) của tối đa n vòng, bắt đầu từ snapshot sự cố mở. before: snapshot sự cố
+    đóng (không tính nó và các vòng sau: mạng đã lành, đọc vào sẽ pha loãng ý kiến)."""
+    rows = conn.execute("SELECT id, data FROM snapshots WHERE id >= ? AND id < ? ORDER BY id LIMIT ?",
+                        (first_snapshot, before if before is not None else 2 ** 62, n)).fetchall()
     return [(sid, dataset.step_vector(json.loads(data), dataset._probes_of(conn, sid), intent))
             for sid, data in rows]
 
@@ -187,7 +212,7 @@ def opinion(conn, intent: dict, incident: dict, bundle: dict) -> dict | None:
     if bundle["feature_names"] != dataset.feature_names(intent):
         raise ModelError("intent đã đổi so với lúc huấn luyện (danh sách đặc trưng khác); "
                          "cần huấn luyện lại: python3 -m netauto.rca_live --train")
-    steps = steps_from(conn, intent, incident["opened_snapshot"])
+    steps = steps_from(conn, intent, incident["opened_snapshot"], before=incident.get("closed_snapshot"))
     if not steps:
         return None
     p = predict(bundle, [x for _, x in steps])
@@ -195,7 +220,40 @@ def opinion(conn, intent: dict, incident: dict, bundle: dict) -> dict | None:
     v = verdict(key, p["label"], known_patterns(bundle["labels"]))
     return p | {"incident_id": incident["id"], "verdict": v, "verdict_text": VERDICT_TEXT[v],
                 "sure": p["confidence"] >= MIN_CONFIDENCE, "extra": extra_parts(key, p["label"]),
-                "steps": len(steps), "snapshots": [steps[0][0], steps[-1][0]]}
+                "steps": len(steps), "snapshots": [steps[0][0], steps[-1][0]],
+                "final": len(steps) >= STEPS or incident.get("closed_snapshot") is not None}
+
+
+_OPINIONS: dict = {}            # (mô hình, sự cố, snapshot mở) → ý kiến đã chốt
+_OPINIONS_MAX = 5000
+
+
+def opinion_cached(conn, intent: dict, incident: dict, bundle: dict) -> dict | None:
+    """Như opinion(), nhưng ý kiến đã chốt (đủ vòng hoặc sự cố đã đóng) thì không tính lại:
+    tab Sự cố làm mới mỗi vài giây với hàng chục sự cố đã đóng."""
+    key = (_CACHE.get("key"), incident["id"], incident["opened_snapshot"])
+    if key in _OPINIONS:
+        return _OPINIONS[key]
+    op = opinion(conn, intent, incident, bundle)
+    if op and op["final"]:
+        if len(_OPINIONS) >= _OPINIONS_MAX:
+            _OPINIONS.clear()
+        _OPINIONS[key] = op
+    return op
+
+
+def brief(op, incident: dict) -> dict | None:
+    """Phần ý kiến gửi lên web. held: lý do bộ tự sửa đang hoãn sự cố này (chỉ sự cố gốc còn mở,
+    thuộc danh sách tự sửa)."""
+    if not op:
+        return None
+    could_fix = (incident.get("closed_at") is None and incident.get("root_id") in (None, incident["id"])
+                 and (incident["check_code"], incident["kind"]) in REMEDIABLE)
+    return {"label": op["label"], "label_text": label_text(op["label"]),
+            "confidence": round(op["confidence"], 3), "sure": op["sure"], "verdict": op["verdict"],
+            "verdict_text": op["verdict_text"], "extra": op["extra"],
+            "extra_text": [label_text(x) for x in op["extra"]], "rule_label": op["rule_label"],
+            "steps": op["steps"], "held": veto_reason(op) if could_fix else None}
 
 
 def opinions_for(conn, rows, db_path: str, intent: dict | None = None):
@@ -205,7 +263,7 @@ def opinions_for(conn, rows, db_path: str, intent: dict | None = None):
         intent = intent or load_intent()
         out = {}
         for r in rows:
-            op = opinion(conn, intent, r, bundle)
+            op = opinion_cached(conn, intent, r, bundle)
             if op:
                 out[r["id"]] = op
         return out, None
@@ -225,6 +283,102 @@ def status_line(db_path: str) -> str:
             f"huấn luyện {b['trained_at'][:16]}; phanh khi bất đồng và tin cậy ≥ {MIN_CONFIDENCE:.0%}).")
 
 
+# ---------------------------------------------------------------- đo giá trị của phanh (Ngày 53)
+OUTCOMES = ("sua_dung", "phanh_nham", "phanh_dung", "lot")
+OUTCOME_TEXT = {
+    "sua_dung": "sự cố do chính lỗi thật gây ra, AI để yên (sửa đúng)",
+    "phanh_nham": "sự cố do chính lỗi thật gây ra, AI lại chặn (phanh nhầm)",
+    "phanh_dung": "sự cố chỉ là hệ quả, AI chặn (phanh đúng)",
+    "lot": "sự cố chỉ là hệ quả, AI để yên (lọt)",
+}
+
+
+def fixable_roots(vector_max: list, names: list) -> list[tuple]:
+    """Gần đúng các sự cố gốc bộ tự sửa sẽ thấy: kiểm tra đang lỗi ở tầng thấp nhất, thuộc danh sách
+    tự sửa. (Thật ra rootcause còn xét VLAN chung; ở đây bỏ qua.)"""
+    active = []
+    for name, v in zip(names, vector_max):
+        if v >= 0.5 and "@" in name and ":" in name:
+            check, rest = name.split("@", 1)
+            node, kind = rest.split(":", 1)
+            active.append((check, node, kind))
+    if not active:
+        return []
+    low = min(rootcause.layer_of(c) for c, _, _ in active)
+    return [a for a in active if rootcause.layer_of(a[0]) == low and (a[0], a[2]) in REMEDIABLE]
+
+
+def brake_eval(ds: dict, seed: int = rca_ml.SEED, k: int = 3) -> dict:
+    """Chia như Ngày 47, huấn luyện trên tập huấn luyện, rồi xét từng mẫu kiểm tra sau k vòng."""
+    names = ds["feature_names"]
+    tr, _val, test = rca_ml.split(ds["samples"], seed)
+    if not tr or not test:
+        raise ValueError("chưa đủ mẫu để chia (mỗi nhãn cần ít nhất 3 mẫu)")
+    bundle = train({"feature_names": names, "samples": tr}, seed)
+    known = known_patterns(bundle["labels"])
+    counts = Counter({o: 0 for o in OUTCOMES})
+    by_label: dict = {}
+    cases, missing = [], {"total": 0, "warned": 0, "cases": []}
+    for s in test:
+        xs = [st["x"] for st in s["steps"][:k]]
+        p = predict(bundle, xs)
+        agg = rca_ml.aggregate({"steps": [{"x": x} for x in xs]})[:len(names)]
+        roots = fixable_roots(agg, names)
+        truth = label_patterns(s["label"])
+        for key in roots:
+            v = verdict(key, p["label"], known)
+            held = veto_reason({"label": p["label"], "confidence": p["confidence"], "verdict": v,
+                                "sure": p["confidence"] >= MIN_CONFIDENCE}) is not None
+            out = {(True, False): "sua_dung", (True, True): "phanh_nham",
+                   (False, True): "phanh_dung", (False, False): "lot"}[(matches(key, truth), held)]
+            counts[out] += 1
+            by_label.setdefault(s["label"], Counter())[out] += 1
+            if out != "sua_dung":
+                cases.append({"injection_id": s["injection_id"], "label": s["label"],
+                              "incident": "{}@{}:{}".format(*key), "ai": p["label"],
+                              "confidence": round(p["confidence"], 3), "outcome": out})
+        if roots and s["label"] != rca_ml.NORMAL:
+            left = [part for part in s["label"].split("+")
+                    if not any(matches(r, fault_patterns(part)) for r in roots)]
+            if left:
+                missing["total"] += 1
+                warned = set(left) <= set(p["label"].split("+"))
+                missing["warned"] += warned
+                missing["cases"].append({"injection_id": s["injection_id"], "label": s["label"],
+                                         "left": left, "ai": p["label"], "warned": warned})
+    return {"seed": seed, "k": k, "test": len(test), "counts": dict(counts),
+            "by_label": {l: dict(c) for l, c in sorted(by_label.items())},
+            "cases": cases, "missing_fix": missing}
+
+
+def print_brake(res: dict) -> None:
+    c = res["counts"]
+    total = sum(c.values())
+    print(f"Phanh an toàn trên đề thi (hạt giống {res['seed']}, {res['test']} mẫu, xét sau "
+          f"{res['k']} vòng; mô hình chỉ học tập huấn luyện)")
+    print(f"Sự cố gốc bộ tự sửa sẽ xử lý: {total}")
+    for o in OUTCOMES:
+        print(f"  {c.get(o, 0):>4}  {OUTCOME_TEXT[o]}")
+    m = res["missing_fix"]
+    print(f"Sửa thiếu (sửa hết sự cố gốc mà lỗi thật vẫn còn một phần): {m['total']} mẫu, "
+          f"AI cảnh báo trước {m['warned']}/{m['total']}")
+    if res["by_label"]:
+        print("\nTheo nhãn thật (sửa đúng / phanh nhầm / phanh đúng / lọt):")
+        for label, cnt in res["by_label"].items():
+            print(f"  {label:<40}" + " / ".join(str(cnt.get(o, 0)) for o in OUTCOMES))
+    if res["cases"]:
+        print("\nCác ca không phải 'sửa đúng':")
+        for x in res["cases"]:
+            who = f"#{x['injection_id']}" if x["injection_id"] else "(normal)"
+            print(f"  {who:<8}{x['label']:<38}{x['incident']:<34}AI: {x['ai']} "
+                  f"({x['confidence']:.0%}) → {x['outcome']}")
+    if m["cases"]:
+        print("\nCác ca sửa thiếu:")
+        for x in m["cases"]:
+            print(f"  #{x['injection_id']:<7}{x['label']:<38}còn: {', '.join(x['left']):<22}"
+                  f"AI: {x['ai']} → {'có cảnh báo' if x['warned'] else 'KHÔNG cảnh báo'}")
+
+
 # ---------------------------------------------------------------- dòng lệnh
 def _print_opinion(row: dict, op) -> None:
     head = f"#{row['id']:<6}{row['node']:<9}{row['check_code'] + ':' + row['kind']:<30}"
@@ -236,7 +390,6 @@ def _print_opinion(row: dict, op) -> None:
     print(f"{'':<15}→ {op['verdict_text']}" + (f": còn {', '.join(op['extra'])}" if op["extra"] and
                                                  op["verdict"] == MORE else "")
           + f"   | luật: {op['rule_label']}   | {op['steps']} vòng từ snapshot #{op['snapshots'][0]}")
-    from netauto.remediation import REMEDIABLE
     why = veto_reason(op) if (row["check_code"], row["kind"]) in REMEDIABLE else None
     if why:                                     # chỉ sự cố bộ tự sửa có thể đụng tới mới bị "phanh"
         print(f"{'':<15}⚠ {why}")
@@ -258,9 +411,13 @@ def main(argv=None) -> int:
     ap.add_argument("--train", action="store_true", help="huấn luyện trên toàn bộ mẫu và lưu mô hình")
     ap.add_argument("--data", help="với --train: file JSON của netauto.dataset --out")
     ap.add_argument("--incident", type=int, help="ý kiến cho một sự cố cụ thể (kể cả đã đóng)")
+    ap.add_argument("--evaluate", action="store_true", help="đo giá trị của phanh trên đề thi")
+    ap.add_argument("--k", type=int, default=3, help="với --evaluate: số vòng đầu AI được thấy")
+    ap.add_argument("--seed", type=int, default=rca_ml.SEED)
+    ap.add_argument("--report", help="với --evaluate: ghi kết quả ra file JSON")
     args = ap.parse_args(argv)
     path = args.model or model_path(args.db)
-    if args.train:
+    if args.train or args.evaluate:
         if args.data:
             with open(args.data, encoding="utf-8") as fh:
                 ds = json.load(fh)
@@ -270,6 +427,19 @@ def main(argv=None) -> int:
                 ds = dataset.build(conn, load_intent())
             finally:
                 conn.close()
+    if args.evaluate:
+        try:
+            res = brake_eval(ds, args.seed, args.k)
+        except ValueError as exc:
+            print(f"Chưa đo được: {exc}")
+            return 1
+        print_brake(res)
+        if args.report:
+            with open(args.report, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, ensure_ascii=False, indent=1)
+            print(f"\nĐã ghi {args.report}")
+        return 0
+    if args.train:
         if not ds["samples"]:
             print("Chưa có mẫu nào để huấn luyện.")
             return 1

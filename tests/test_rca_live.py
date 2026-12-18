@@ -288,3 +288,135 @@ class TestCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- Ngày 53
+class TestClosedWindowAndCache(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bundle = rca_live.train(tiny_dataset())
+
+    def setUp(self):
+        self.lab = Lab()
+        rca_live._OPINIONS.clear()
+
+    def tearDown(self):
+        self.lab.close()
+
+    def test_a_closed_incident_stops_reading_where_it_closed(self):
+        """Sau khi sự cố đóng mạng đã lành: đọc tiếp sẽ pha loãng ý kiến."""
+        first = self.lab.snap(iso(0), fault=True)
+        self.lab.snap(iso(7), fault=True)
+        closed = self.lab.snap(iso(14))
+        self.lab.snap(iso(21))
+        row = dict(incident_row(first), closed_snapshot=closed)
+        op = rca_live.opinion(self.lab.conn, INTENT, row, self.bundle)
+        self.assertEqual(op["steps"], 2)
+        self.assertTrue(op["final"])
+
+    def test_an_open_incident_with_few_rounds_is_not_final(self):
+        first = self.lab.snap(iso(0), fault=True)
+        op = rca_live.opinion(self.lab.conn, INTENT, incident_row(first), self.bundle)
+        self.assertFalse(op["final"])
+
+    def test_a_final_opinion_is_not_computed_twice(self):
+        first = self.lab.snap(iso(0), fault=True)
+        for k in range(1, rca_ml.K_MAX):
+            self.lab.snap(iso(7 * k), fault=True)
+        row = incident_row(first)
+        a = rca_live.opinion_cached(self.lab.conn, INTENT, row, self.bundle)
+        calls = []
+        real = rca_live.steps_from
+        rca_live.steps_from = lambda *a, **k: calls.append(1) or real(*a, **k)
+        try:
+            b = rca_live.opinion_cached(self.lab.conn, INTENT, row, self.bundle)
+        finally:
+            rca_live.steps_from = real
+        self.assertEqual((a, calls), (b, []))
+
+    def test_an_unfinished_opinion_is_computed_again(self):
+        first = self.lab.snap(iso(0), fault=True)
+        row = incident_row(first)
+        self.assertEqual(rca_live.opinion_cached(self.lab.conn, INTENT, row, self.bundle)["steps"], 1)
+        self.lab.snap(iso(7), fault=True)
+        self.assertEqual(rca_live.opinion_cached(self.lab.conn, INTENT, row, self.bundle)["steps"], 2)
+
+
+class TestBrief(unittest.TestCase):
+    OP = {"label": "r1-subif-addr-del", "confidence": 0.912345, "sure": True,
+          "verdict": rca_live.DISAGREE, "verdict_text": "bất đồng", "extra": [], "rule_label": "mơ hồ",
+          "steps": 5}
+
+    def row(self, **kw):
+        r = {"id": 1, "node": "r1", "check_code": "router.subinterface", "kind": "down",
+             "closed_at": None, "root_id": None}
+        r.update(kw)
+        return r
+
+    def test_carries_a_readable_name_and_the_hold_reason(self):
+        b = rca_live.brief(self.OP, self.row())
+        self.assertEqual(b["label_text"], "r1 mất địa chỉ gateway 192.168.10.1/24 của VLAN 10")
+        self.assertEqual(b["confidence"], 0.912)
+        self.assertTrue(b["held"].startswith(rca_live.VETO_PREFIX))
+
+    def test_no_hold_for_closed_symptom_or_not_fixable_incidents(self):
+        self.assertIsNone(rca_live.brief(self.OP, self.row(closed_at="x"))["held"])
+        self.assertIsNone(rca_live.brief(self.OP, self.row(root_id=9))["held"])
+        self.assertIsNone(rca_live.brief(self.OP, self.row(check_code="router.ospf", kind="missing"))["held"])
+
+    def test_no_opinion_gives_none(self):
+        self.assertIsNone(rca_live.brief(None, self.row()))
+
+    def test_a_double_reads_as_both_faults(self):
+        text = rca_live.label_text("sw1-trunk-vlan-del+r1-uplink-delay")
+        self.assertIn("sw1 mất VLAN 30", text)
+        self.assertIn(" + ", text)
+        self.assertEqual(rca_live.label_text("normal"), "mạng bình thường")
+
+
+class TestFixableRoots(unittest.TestCase):
+    def test_lowest_layer_fixable_checks_only(self):
+        v = dict.fromkeys(NAMES, 0.0)
+        v["router.subinterface@r1:down"] = 1.0
+        v["router.route@r2:missing"] = 1.0          # tầng 3: hệ quả
+        v["host.gateway@h-sales:wrong"] = 1.0       # tầng 1, thuộc danh sách tự sửa
+        got = rca_live.fixable_roots([v[n] for n in NAMES], NAMES)
+        self.assertEqual(sorted(got), [("host.gateway", "h-sales", "wrong"), KEY_SUBIF_DOWN])
+
+    def test_a_warning_or_nothing_gives_no_roots(self):
+        v = dict.fromkeys(NAMES, 0.0)
+        v["switch.trunk@sw1:extra"] = 0.5            # cảnh báo, và gỡ VLAN thừa không tự sửa
+        self.assertEqual(rca_live.fixable_roots([v[n] for n in NAMES], NAMES), [])
+
+
+class TestBrakeEval(unittest.TestCase):
+    def test_counts_every_fixable_root_of_the_test_samples(self):
+        res = rca_live.brake_eval(tiny_dataset(n=10), seed=1, k=3)
+        c = res["counts"]
+        self.assertEqual(set(c), set(rca_live.OUTCOMES))
+        # đề thi: 2 nhãn lỗi × 2 mẫu (15% của 10, làm tròn), mỗi mẫu đúng một sự cố gốc tự sửa được
+        self.assertEqual(sum(c.values()), 4)
+        self.assertEqual(c["sua_dung"], 4)
+        self.assertEqual(res["missing_fix"]["total"], 0)
+        self.assertEqual(res["k"], 3)
+
+    def test_too_few_samples_is_an_error(self):
+        ds = tiny_dataset(n=1)
+        with self.assertRaises(ValueError):
+            rca_live.brake_eval(ds)
+
+    def test_cli_prints_the_table(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = os.path.join(d, "ds.json")
+            with open(data, "w", encoding="utf-8") as fh:
+                json.dump(tiny_dataset(n=10), fh)
+            rep = os.path.join(d, "kq.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = rca_live.main(["--db", os.path.join(d, "t.db"), "--evaluate", "--data", data,
+                                    "--report", rep])
+            self.assertEqual(rc, 0)
+            self.assertIn("phanh đúng", buf.getvalue())
+            self.assertIn("Sửa thiếu", buf.getvalue())
+            with open(rep, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["k"], 3)

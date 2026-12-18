@@ -18,6 +18,7 @@ from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injecti
                      remediation, runs, service)
 
 DEFAULT_LIMIT = 50
+AI_MAX_EVENTS = 60      # Ngày 53: chỉ hỏi AI cho chừng này sự kiện đầu danh sách (lịch sử dài thì phần sau để "-")
 MAX_LIMIT = 500
 HEALTH_COLS = ("at", "score", "grade", "critical", "warning", "flows_down",
                "flows_degraded", "maintenance_id")
@@ -564,19 +565,23 @@ def _impact(scope_text, intent_vlans: set) -> dict:
 
 
 def incident_events(conn, limit=None, only_open: bool = False, now: str | None = None,
-                    intent_path: str | None = None, state: str | None = None) -> dict:
+                    intent_path: str | None = None, state: str | None = None, db_path: str | None = None) -> dict:
     """Mỗi sự kiện = một sự cố GỐC cùng các triệu chứng của nó, kèm nhóm lỗi, mức ảnh hưởng
     (số VLAN bị ảnh hưởng, lấy từ scope) và kết quả tự sửa gần nhất. Chỉ đọc.
 
     `state`: "open" = đang diễn ra (nghiêm trọng trước, rồi mới nhất trước), "closed" = lịch sử (mới nhất
     trước), "all" hoặc None = cả hai (None kèm only_open=True nghĩa là "open"). Giới hạn `limit` tính
-    ngay trong nhóm được chọn, để sự cố đang mở không chiếm chỗ của lịch sử."""
+    ngay trong nhóm được chọn, để sự cố đang mở không chiếm chỗ của lịch sử.
+
+    Ngày 53: có `db_path` thì mỗi sự kiện kèm ý kiến AI ("ai", None nếu chưa có), và "ai" ở gốc cho biết
+    AI có đang bật không (thiếu mô hình thì "note" nói cách huấn luyện)."""
     if state is None:
         state = "open" if only_open else "all"
     if state not in EVENT_STATES:
         raise ValueError(f"state không hợp lệ: {state!r} (chỉ nhận: {', '.join(EVENT_STATES)})")
     now = now or datetime.now().astimezone().isoformat(timespec="seconds")
-    intent_vlans = {int(v) for v in intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)["vlans"]}
+    intent = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
+    intent_vlans = {int(v) for v in intent["vlans"]}
     old = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -596,14 +601,22 @@ def incident_events(conn, limit=None, only_open: bool = False, now: str | None =
             for f in conn.execute(f"SELECT * FROM remediations WHERE incident_id IN ({marks}) ORDER BY id", ids):
                 fixes[f["incident_id"]] = f            # dòng sau ghi đè dòng trước: lấy lần thử gần nhất
         out = [_event(r, kids[r["id"]], fixes.get(r["id"]), intent_vlans) for r in roots]
+        root_rows = [dict(r) for r in roots]
         summary = _event_summary(conn, now)
         # chẩn đoán tính trên MỌI sự cố đang mở, không phụ thuộc giới hạn số thẻ hay bộ lọc đang xem
         open_rows = [dict(r) for r in conn.execute(
             "SELECT node, check_code, kind FROM incidents WHERE closed_at IS NULL")]
     finally:
         conn.row_factory = old
+    ai = None
+    if db_path:
+        from netauto import rca_live          # nạp chậm: không có mô hình thì web vẫn chạy như cũ
+        ops, note = rca_live.opinions_for(conn, root_rows[:AI_MAX_EVENTS], db_path, intent)
+        for e, r in zip(out, root_rows):
+            e["ai"] = rca_live.brief(ops.get(r["id"]), r)
+        ai = {"on": note is None, "note": note}
     return {"events": out, "summary": summary, "diagnosis": diagnosis.diagnose(open_rows),
-            "nodes": node_names(intent_path)}     # đủ mọi thiết bị để ô lọc không bị thiếu
+            "nodes": node_names(intent_path), "ai": ai}     # đủ mọi thiết bị để ô lọc không bị thiếu
 
 
 def _event(root, symptoms, fix_row, intent_vlans) -> dict:
@@ -660,9 +673,13 @@ def _event_summary(conn, now: str) -> dict:
     }
 
 
-def incident_advice(conn, incident_id: int, now: str | None = None, intent_path: str | None = None):
+def incident_advice(conn, incident_id: int, now: str | None = None, intent_path: str | None = None,
+                    db_path: str | None = None):
     """Ngày 36: "Cách khắc phục" cho một sự cố: nhãn xử lý, các bước kèm lệnh gợi ý, và quyết định hiện tại
-    của bộ tự sửa (tính lại bằng đúng hàm decide của nó). Chỉ đọc; None nếu không có sự cố này."""
+    của bộ tự sửa (tính lại bằng đúng hàm decide của nó). Chỉ đọc; None nếu không có sự cố này.
+
+    Ngày 53: có `db_path` thì quyết định tính cả phanh AI (đúng như bộ tự sửa thật), và kèm "ai":
+    ý kiến của AI về sự cố này."""
     now = now or runs.now()
     old = conn.row_factory
     conn.row_factory = sqlite3.Row
@@ -673,14 +690,21 @@ def incident_advice(conn, incident_id: int, now: str | None = None, intent_path:
     if row is None:
         return None
     inc = dict(row)
+    intent = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
+    ask = None
+    if db_path:
+        from netauto import rca_live
+        def ask(c, rows, path):
+            return rca_live.opinions_for(c, rows, path, intent)
     decision = None
     if inc["closed_at"] is None:
         history = remediation.list_history(conn)
         frozen = remediation.frozen_nodes(maintenance.windows_at(conn, now))
-        for x in remediation.decide(incidents.open_incidents(conn), history, now, frozen=frozen):
+        open_rows = incidents.open_incidents(conn)
+        veto = remediation.ai_veto(conn, open_rows, db_path, ai=ask) if db_path else None
+        for x in remediation.decide(open_rows, history, now, frozen=frozen, veto=veto):
             if x.incident_id == incident_id:
                 decision = {"action": x.action, "why": x.why}
-    intent = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
     out = fixadvice.advice(inc, intent, decision)
     # bộ tự sửa không làm gì khi giám sát không chạy (chốt an toàn trong remediation.cycle): nói rõ điều đó
     state = service.status(conn, now)["state"]
@@ -688,4 +712,8 @@ def incident_advice(conn, incident_id: int, now: str | None = None, intent_path:
     out["incident"] = {"id": inc["id"], "node": inc["node"], "check_code": inc["check_code"], "kind": inc["kind"],
                        "severity": inc["severity"], "message": inc["message"], "opened_at": inc["opened_at"],
                        "open": inc["closed_at"] is None, "root_id": inc["root_id"]}
+    out["ai"] = None
+    if ask:
+        ops, _note = ask(conn, [inc], db_path)
+        out["ai"] = rca_live.brief(ops.get(inc["id"]), inc)
     return out

@@ -48,6 +48,9 @@
   .tag.sev { font-weight: 700; border: 1px solid var(--c); }
   .tag.fix { background: var(--ok-bg); color: var(--ok); font-weight: 600; }
   .tag.fixbad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+  .tag.ai-ok { background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+  .tag.ai-look { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  .evai { font-size: 13px; margin-top: 4px; color: var(--ink); }
   .evtitle { font-weight: 600; word-break: break-word; }
   .evmeta { color: var(--muted); font-size: 13px; margin-top: 2px; }
   .evtoggle { font: inherit; font-size: 13px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; margin-top: 4px; }
@@ -1345,6 +1348,7 @@ function eventCard(e) {
   tags.appendChild(el("span", "tag", CATEGORY_NAME[e.category] || e.category));
   if (e.infra) tags.appendChild(el("span", "tag infra", "Hạ tầng"));
   if (e.label && LABEL_NAME[e.label]) tags.appendChild(el("span", "tag lb lb-" + e.label, LABEL_NAME[e.label]));
+  if (e.ai) tags.appendChild(aiTag(e.ai));
   tags.appendChild(el("span", "tag", e.node));
   tags.appendChild(el("span", "tag", "#" + e.id));
   if (e.fix && e.fix.outcome === "fixed") tags.appendChild(el("span", "tag fix", "Tự sửa " + (e.fix.took_s === null ? "" : Math.round(e.fix.took_s) + " s")));
@@ -1355,6 +1359,10 @@ function eventCard(e) {
   card.appendChild(el("div", "evtitle", e.message));
   var dur = e.duration_s === null ? "đang mở" : "kéo dài " + fmtAge(e.duration_s);
   card.appendChild(el("div", "evmeta", impactText(e.impact) + " · Mở lúc " + stamp(e.opened_at) + " · " + dur));
+  if (e.ai) {
+    card.appendChild(el("div", "evai", aiSentence(e.ai) + "."));
+    if (e.ai.held) card.appendChild(el("div", "evai", "Bộ tự sửa đang hoãn sự cố này. " + e.ai.held + "."));
+  }
   if (e.symptoms.length) {
     var open = !!evState.expanded[e.id];
     var t = el("button", "evtoggle", (open ? "▾ " : "▸ ") + e.symptoms.length + " triệu chứng");
@@ -1389,6 +1397,29 @@ function eventCard(e) {
   }
   return card;
 }
+// Ngày 53: ý kiến của AI (Random Forest học từ các lần gây lỗi). Chỉ để người vận hành tham khảo;
+// AI không tự sửa gì, nó chỉ có quyền HOÃN bộ tự sửa khi chắc chắn là bất đồng.
+function aiTone(a) {
+  if (!a || !a.sure || a.verdict === "ngoai_pham_vi") return "";
+  return a.verdict === "dong_thuan" ? "ok" : "look";
+}
+function aiShort(a) {
+  if (!a) return "-";
+  if (a.verdict === "ngoai_pham_vi") return "AI: chưa học loại này";
+  if (!a.sure) return "AI: chưa chắc";
+  return a.verdict === "dong_thuan" ? "AI: đồng thuận" : "AI: cần xem";
+}
+function aiSentence(a) {
+  var s = "Ý kiến AI: " + a.label_text + " (tin cậy " + Math.round(a.confidence * 100) + "%, đọc " + a.steps + " vòng), "
+        + a.verdict_text;
+  if (a.verdict === "thay_them" && a.extra_text.length) s += ": còn " + a.extra_text.join("; ");
+  return s + ". Luật bốn tầng: " + a.rule_label;
+}
+function aiTag(a) {
+  var tone = aiTone(a), t = el("span", "tag" + (tone ? " ai-" + tone : ""), aiShort(a));
+  t.title = aiSentence(a);
+  return t;
+}
 // Ngày 36: "Cách khắc phục". Chỉ HIỂN THỊ gợi ý và lệnh để chép; trang không tự chạy lệnh nào ở đây.
 var LABEL_NAME = {auto: "Tự sửa", approve: "Cần duyệt", human: "Cần người", symptom: "Triệu chứng"};
 function loadAdvice(id) {
@@ -1419,6 +1450,7 @@ function renderAdvice(box, a) {
   else if (a.incident.root_id) dec = "Bộ tự sửa không xét riêng triệu chứng; nó xử lý sự cố gốc #" + a.incident.root_id + ".";
   if (a.paused && a.incident.open) dec = "Bộ tự sửa lúc này: không chạy, vì " + a.paused + ".";
   if (dec) box.appendChild(el("p", "adec", dec));
+  if (a.ai) box.appendChild(el("p", "", aiSentence(a.ai) + "."));
   if (a.label === "approve" && a.incident.open && ME.role !== "viewer") {     // Ngày 40: duyệt ngay trên web
     var go = el("button", "btn primary", "Duyệt và gỡ trên web"); go.type = "button";
     go.addEventListener("click", function () { location.hash = "#actions"; goPlan(a.incident.node); });
@@ -1466,6 +1498,7 @@ function renderEvents() {
   $("ev-count-open").textContent = d.summary.open_events + " đang mở";
   $("ev-count-history").textContent = d.summary.closed_events + " sự cố đã đóng";
   renderDiagnosis(open ? d.diagnosis : null);          // chẩn đoán chỉ có nghĩa với những gì đang diễn ra
+  if (d.ai && !d.ai.on) $("ev-diag").appendChild(el("div", "muted evnote", "Ý kiến AI chưa bật: " + d.ai.note));
   var wide = !open || !d.events.length;                // lịch sử (bảng) và trạng thái "ổn" dùng hết bề ngang
   document.querySelector("#tab-incidents .evcols").classList.toggle("wide", wide);
   $("ev-stats").hidden = open;                         // thống kê 24 giờ thuộc về lịch sử
@@ -1505,14 +1538,15 @@ function renderEventHistory(d) {
   selectFilter(box, "Thiết bị", "node", d.nodes, null);
   selectFilter(box, "Cách xử lý", "how", ["auto_fix", "other"], HOW_NAME);
   table($("ev-list"),
-    ["Mở lúc", "Đóng lúc", "Kéo dài", "Thiết bị", "Nhóm lỗi", "Sự cố", "Cách xử lý", "#"],
+    ["Mở lúc", "Đóng lúc", "Kéo dài", "Thiết bị", "Nhóm lỗi", "Sự cố", "Cách xử lý", "AI", "#"],
     d.events.filter(eventMatches).map(function (e) {
       var how = e.resolved_by || "other";
       return [{text: stamp(e.opened_at)}, {text: stamp(e.closed_at)},
               {text: e.duration_s === null ? "-" : fmtAge(e.duration_s)},
               {text: e.node}, {text: CATEGORY_NAME[e.category] || e.category},
               {text: e.message + (e.symptoms.length ? " (+" + e.symptoms.length + " triệu chứng)" : ""), cls: "msg"},
-              {node: pill(HOW_NAME[how], how === "auto_fix" ? "ok" : "")}, {text: "#" + e.id}];
+              {node: pill(HOW_NAME[how], how === "auto_fix" ? "ok" : "")},
+              e.ai ? {node: aiTag(e.ai)} : {text: "-"}, {text: "#" + e.id}];
     }),
     "Chưa có sự cố nào đã đóng khớp bộ lọc.");
   sideBars($("ev-by-category"), d.summary.by_category, CATEGORY_NAME);
