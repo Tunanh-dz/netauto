@@ -16,16 +16,29 @@ window_end() {
   [ -n "$WID" ] && python3 -m netauto.maintenance end "$WID" > /dev/null 2>&1 || true
 }
 
+# Ngày 55: hai image tự đóng (router có relay DHCP, máy chủ srv). Chưa có thì đóng trước khi dựng lab.
+IMAGES="netauto/frr-relay:1=lab/images/frr-relay netauto/srv:1=lab/images/srv"
+images() {   # images [force]
+  for spec in $IMAGES; do
+    name=${spec%%=*}; dir=${spec#*=}
+    if [ "${1:-}" = force ] || ! docker image inspect "$name" > /dev/null 2>&1; then
+      echo ">> Đóng image $name từ $dir"
+      docker build -q -t "$name" "$dir" > /dev/null
+    fi
+  done
+}
+
 case "${1:-}" in
-  up)     window_start up
+  build)  images force; docker image ls --filter reference='netauto/*' ;;
+  up)     images; window_start up
           sudo containerlab deploy -t "$TOPO"; bash lab/setup.sh ;;
   down)   window_start down
           sudo containerlab destroy -t "$TOPO" --cleanup ;;
-  reset)  window_start reset
+  reset)  images; window_start reset
           sudo containerlab destroy -t "$TOPO" --cleanup
           sudo containerlab deploy -t "$TOPO"
           bash lab/setup.sh ;;
   config) bash lab/setup.sh ;;
   verify) bash scripts/verify.sh ;;
-  *)      echo "Dùng: bash scripts/lab.sh {up|down|reset|config|verify}" ;;
+  *)      echo "Dùng: bash scripts/lab.sh {build|up|down|reset|config|verify}" ;;
 esac

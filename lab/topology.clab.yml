@@ -5,14 +5,17 @@ topology:
     kind: linux
 
   nodes:
+    # Ngày 55: FRR + dnsmasq (relay DHCP). Đóng bằng: bash scripts/lab.sh build
     r1:
-      image: quay.io/frrouting/frr:10.4.5
+      image: netauto/frr-relay:1
       binds:
         - configs/daemons:/etc/frr/daemons
+        - configs/r1-relay.conf:/etc/dnsmasq-relay.conf
     r2:
-      image: quay.io/frrouting/frr:10.4.5
+      image: netauto/frr-relay:1
       binds:
         - configs/daemons:/etc/frr/daemons
+        - configs/r2-relay.conf:/etc/dnsmasq-relay.conf
 
     sw1: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     sw2: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
@@ -22,6 +25,16 @@ topology:
     h-eng:   { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     h-mgmt:  { image: nicolaka/netshoot:latest, cmd: sleep infinity }
 
+    # Ngày 55: máy chủ DHCP + DNS, và máy khách xin địa chỉ bằng DHCP (mục services, clients của intent)
+    srv:
+      image: netauto/srv:1
+      cmd: sleep infinity
+      binds:
+        - configs/srv-dnsmasq.conf:/etc/dnsmasq.conf
+    may-in:       { image: nicolaka/netshoot:latest, cmd: sleep infinity }
+    laptop-khach: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
+    laptop-eng:   { image: nicolaka/netshoot:latest, cmd: sleep infinity }
+
   links:
     - endpoints: ["r1:eth2",  "r2:eth2"]
     - endpoints: ["r1:eth1",  "sw1:eth1"]
@@ -30,3 +43,7 @@ topology:
     - endpoints: ["r2:eth1",  "sw2:eth1"]
     - endpoints: ["sw2:eth2", "h-eng:eth1"]
     - endpoints: ["sw2:eth3", "h-mgmt:eth1"]
+    - endpoints: ["sw1:eth4", "may-in:eth1"]
+    - endpoints: ["sw1:eth5", "laptop-khach:eth1"]
+    - endpoints: ["sw2:eth4", "srv:eth1"]
+    - endpoints: ["sw2:eth5", "laptop-eng:eth1"]

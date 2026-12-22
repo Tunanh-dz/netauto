@@ -16,7 +16,8 @@ def switch_device(ports):
 
 
 GOOD_SW1 = {"eth1": [(10, False), (30, False)], "eth2": [(10, True)],
-            "eth3": [(30, True)], "br0": [(1, True)]}
+            "eth3": [(30, True)], "eth4": [(10, True)], "eth5": [(30, True)],   # Ngày 55: may-in, laptop-khach
+            "br0": [(1, True)]}
 
 
 def router_device(drop=None):

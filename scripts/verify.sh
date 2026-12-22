@@ -45,6 +45,15 @@ check_retry "h-sales ping h-eng"  docker exec "$(c h-sales)" ping -c1 -W2 192.16
 check_retry "h-guest ping h-mgmt" docker exec "$(c h-guest)" ping -c1 -W2 192.168.99.10
 check_retry "h-eng ping h-sales"  docker exec "$(c h-eng)" ping -c1 -W2 192.168.10.10
 
+echo "== Ngày 55: DHCP qua relay và DNS =="
+check_retry "may-in nhận đúng địa chỉ giữ chỗ 192.168.10.50 (relay r1)" sh -c "docker exec $(c may-in) ip -4 -br addr show eth1 | grep -q '192.168.10.50/24'"
+check_retry "laptop-khach nhận địa chỉ trong dải VLAN 30 (relay r1)" sh -c "docker exec $(c laptop-khach) ip -4 -br addr show eth1 | grep -qE '192\.168\.30\.1[0-9][0-9]/24'"
+check_retry "laptop-eng nhận địa chỉ trong dải VLAN 20 (relay r2)" sh -c "docker exec $(c laptop-eng) ip -4 -br addr show eth1 | grep -qE '192\.168\.20\.1[0-9][0-9]/24'"
+check "h-sales tra h-eng.congty.local qua srv" sh -c "docker exec $(c h-sales) dig +short @192.168.99.53 h-eng.congty.local | grep -qx 192.168.20.10"
+check_retry "tên tự đăng ký: may-in.congty.local" sh -c "docker exec $(c h-sales) dig +short @192.168.99.53 may-in.congty.local | grep -qx 192.168.10.50"
+check_retry "laptop-eng tra tên ngắn 'srv' nhờ search domain DHCP cấp" sh -c "docker exec $(c laptop-eng) nslookup srv | grep -q 192.168.99.53"
+check_retry "laptop-khach ping h-mgmt bằng tên" docker exec "$(c laptop-khach)" ping -c1 -W2 h-mgmt.congty.local
+
 echo
 [ "$FAIL" -eq 0 ] && echo "KẾT QUẢ: TẤT CẢ ĐẠT" || echo "KẾT QUẢ: CÓ MỤC KHÔNG ĐẠT"
 exit $FAIL

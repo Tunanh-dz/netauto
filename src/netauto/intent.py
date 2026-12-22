@@ -1,5 +1,6 @@
 """Đọc file intent (trạng thái mong muốn) và kiểm tra tính hợp lệ."""
 import ipaddress
+import re
 from pathlib import Path
 
 import yaml
@@ -92,4 +93,121 @@ def validate_intent(data) -> list[str]:
             continue
         if vid in nets and iface.ip not in nets[vid]:
             errors.append(f"host {name}: ip {iface.ip} không nằm trong subnet {nets[vid]} của VLAN {vid}")
+    errors += validate_services(data, nets)
+    return errors
+
+
+# ---------------------------------------------------------------- Ngày 55: DHCP, DNS và máy khách
+MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+def _ip(value):
+    try:
+        return ipaddress.ip_address(str(value))
+    except ValueError:
+        return None
+
+
+def validate_services(data: dict, nets: dict) -> list[str]:
+    """Mục services (máy chủ DHCP/DNS, dải cấp phát, relay) và clients (máy xin địa chỉ bằng DHCP).
+    Cả hai đều tuỳ chọn. Hai mục này tách khỏi hosts: monitor và bộ đặc trưng của AI không đổi."""
+    errors = []
+    svc, clients = data.get("services"), data.get("clients")
+    if svc is None and clients is None:
+        return errors
+    if clients is not None and svc is None:
+        return ["có mục clients nhưng thiếu mục services (ai cấp địa chỉ cho chúng?)"]
+    if not isinstance(svc, dict):
+        return ["services phải là mapping"]
+    server = svc.get("server") or {}
+    names = set(data["routers"]) | set(data["switches"]) | set(data["hosts"])
+    srv_node, srv_vlan = server.get("node"), server.get("vlan")
+    if not srv_node:
+        errors.append("services.server thiếu 'node'")
+    elif srv_node in names:
+        errors.append(f"services.server: tên {srv_node} trùng một thiết bị khác")
+    if srv_vlan not in nets:
+        errors.append(f"services.server: VLAN {srv_vlan!r} chưa được khai báo trong vlans")
+    try:
+        srv_ip = ipaddress.ip_interface(str(server.get("ip")))
+        if srv_vlan in nets and srv_ip.ip not in nets[srv_vlan]:
+            errors.append(f"services.server: ip {srv_ip.ip} không nằm trong subnet của VLAN {srv_vlan}")
+    except ValueError:
+        errors.append(f"services.server: ip không hợp lệ ({server.get('ip')!r})")
+    if not MAC_RE.match(str(server.get("mac", ""))):
+        errors.append(f"services.server: mac không hợp lệ ({server.get('mac')!r}); viết thường, trong ngoặc kép")
+    if not svc.get("domain"):
+        errors.append("services thiếu 'domain'")
+
+    pools = ((svc.get("dhcp") or {}).get("pools")) or {}
+    ranges = {}
+    for vid, pool in pools.items():
+        if vid not in nets:
+            errors.append(f"services.dhcp.pools: VLAN {vid!r} chưa được khai báo trong vlans")
+            continue
+        lo, hi = _ip((pool or {}).get("start")), _ip((pool or {}).get("end"))
+        if lo is None or hi is None or lo > hi:
+            errors.append(f"services.dhcp.pools VLAN {vid}: start/end không hợp lệ")
+            continue
+        if lo not in nets[vid] or hi not in nets[vid]:
+            errors.append(f"services.dhcp.pools VLAN {vid}: dải {lo}–{hi} không nằm trong {nets[vid]}")
+            continue
+        ranges[vid] = (lo, hi)
+        fixed = [("gateway", _ip(data["vlans"][vid]["gateway"]))]
+        fixed += [(f"host {h}", ipaddress.ip_interface(str(spec["ip"])).ip)
+                  for h, spec in data["hosts"].items() if spec.get("vlan") == vid]
+        if srv_vlan == vid and _ip(str(server.get("ip", "")).split("/")[0]):
+            fixed.append(("máy chủ", _ip(str(server["ip"]).split("/")[0])))
+        for what, addr in fixed:
+            if addr is not None and lo <= addr <= hi:
+                errors.append(f"services.dhcp.pools VLAN {vid}: {what} ({addr}) nằm trong dải cấp phát; "
+                              "hai máy sẽ tranh nhau một địa chỉ")
+
+    relay = svc.get("relay") or {}
+    relayed = set()
+    for router, vids in relay.items():
+        if router not in data["routers"]:
+            errors.append(f"services.relay: router {router} không có trong mục routers")
+            continue
+        for vid in vids or []:
+            if vid not in data["vlans"]:
+                errors.append(f"services.relay {router}: VLAN {vid!r} chưa được khai báo")
+            elif data["vlans"][vid]["router"] != router:
+                errors.append(f"services.relay {router}: VLAN {vid} do router {data['vlans'][vid]['router']} "
+                              "làm gateway, relay phải đặt ở đó")
+            elif vid == srv_vlan:
+                errors.append(f"services.relay {router}: VLAN {vid} cùng mạng với máy chủ, không cần relay")
+            relayed.add(vid)
+    for vid in ranges:
+        if vid != srv_vlan and vid not in relayed:
+            errors.append(f"services.dhcp.pools VLAN {vid}: có dải cấp phát nhưng chưa có relay; "
+                          "gói xin địa chỉ sẽ dừng ở router")
+
+    seen_mac, seen_ip = {}, {}
+    for name, spec in (clients or {}).items():
+        if name in names or name == srv_node:
+            errors.append(f"client {name}: tên trùng một thiết bị khác")
+        spec = spec if isinstance(spec, dict) else {}
+        vid = spec.get("vlan")
+        if vid not in nets:
+            errors.append(f"client {name}: VLAN {vid!r} chưa được khai báo trong vlans")
+            continue
+        if vid not in ranges:
+            errors.append(f"client {name}: VLAN {vid} chưa có dải cấp phát DHCP")
+        mac = str(spec.get("mac", ""))
+        if not MAC_RE.match(mac):
+            errors.append(f"client {name}: mac không hợp lệ ({spec.get('mac')!r}); viết thường, trong ngoặc kép")
+        elif mac in seen_mac:
+            errors.append(f"client {name}: mac {mac} trùng với {seen_mac[mac]}")
+        seen_mac[mac] = name
+        if "ip" in spec:                                 # giữ chỗ
+            addr = _ip(spec["ip"])
+            if addr is None or addr not in nets[vid]:
+                errors.append(f"client {name}: ip giữ chỗ {spec['ip']!r} không nằm trong {nets[vid]}")
+            elif vid in ranges and ranges[vid][0] <= addr <= ranges[vid][1]:
+                errors.append(f"client {name}: ip giữ chỗ {addr} nằm trong dải cấp phát; đặt ngoài dải")
+            elif addr in seen_ip:
+                errors.append(f"client {name}: ip giữ chỗ {addr} trùng với {seen_ip[addr]}")
+            else:
+                seen_ip[addr] = name
     return errors

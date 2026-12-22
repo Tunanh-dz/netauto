@@ -12,6 +12,7 @@ class TestTopology(unittest.TestCase):
         self.assertEqual(topo["name"], "entlab")
         intent = load_intent()
         expected = set(intent["routers"]) | set(intent["switches"]) | set(intent["hosts"])
+        expected |= {intent["services"]["server"]["node"]} | set(intent.get("clients", {}))   # Ngày 55
         self.assertEqual(set(topo["topology"]["nodes"]), expected)
 
 
