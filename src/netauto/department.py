@@ -22,6 +22,7 @@ NAME_RE = re.compile(r"^[^\W_][\w -]{0,29}$")       # chữ (kể cả có dấu
 VLAN_MIN, VLAN_MAX = 2, 254                          # subnet 192.168.<vlan>.0/24 nên vlan chỉ tới 254
 SLUG_MAX = 12
 HOST_PORT = "eth1"
+DHCP_POOL = (100, 199)               # Ngày 58: dải cấp phát của phòng ban mới, cùng quy ước với các VLAN gốc
 VETH_SWITCH, VETH_HOST = "vsw{vlan}", "vhs{vlan}"
 
 
@@ -125,7 +126,39 @@ def _edit_intent_text(text: str, spec: dict) -> str | None:
     if not pblk or not _insert_after_last(lines, *pblk, r"^  - \{src:",
                                           f"  - {{src: {probe['src']}, dst: {probe['dst']}}}"):
         return None
+    if spec.get("dhcp"):                                  # Ngày 58: dải cấp phát + relay cho VLAN mới
+        pool = spec["dhcp"]["pool"]
+        pools = [i for i, ln in enumerate(lines) if re.match(r"^      \d+: \{start: ", ln)]
+        relay = [i for i, ln in enumerate(lines) if re.match(r"^  relay: \{", ln)]
+        if not pools or len(relay) != 1:
+            return None
+        lines.insert(pools[-1] + 1, f"      {vlan}: {{start: {pool['start']}, end: {pool['end']}}}")
+        relay = relay[0] + (1 if relay[0] > pools[-1] else 0)
+        new = _relay_edit(lines[relay], spec["router"], vlan, add=True)
+        if new is None:
+            return None
+        lines[relay] = new
     return "\n".join(lines)
+
+
+def _relay_edit(line: str, router: str, vlan: int, add: bool) -> str | None:
+    """Sửa dòng `  relay: {r1: [10, 30], r2: [20]}  # ...`: thêm hoặc bớt `vlan` trong danh sách của `router`."""
+    m = re.match(r"^(  relay: \{)([^}]*)(\}.*)$", line)
+    if not m:
+        return None
+    entries = [e.strip() for e in re.findall(r"[^,\[\]]+:\s*\[[^\]]*\]", m.group(2))]
+    out, found = [], False
+    for e in entries:
+        key, nums = e.split(":", 1)
+        vids = [x.strip() for x in nums.strip()[1:-1].split(",") if x.strip()]
+        if key.strip() == router:
+            found = True
+            vids = vids + [str(vlan)] if add else [v for v in vids if v != str(vlan)]
+        if vids:
+            out.append(f"{key.strip()}: [{', '.join(vids)}]")
+    if add and not found:
+        out.append(f"{router}: [{vlan}]")
+    return f"{m.group(1)}{', '.join(out)}{m.group(3)}"
 
 
 def _edit_lab_text(text: str, spec: dict) -> str | None:
@@ -155,6 +188,10 @@ def _expected_intent(intent: dict, spec: dict) -> dict:
     sw["access"][spec["port"]] = spec["vlan"]
     new["hosts"][spec["host"]] = {"vlan": spec["vlan"], "ip": spec["host_ip"]}
     new["probes"] = [*new.get("probes", []), spec["probe"]]
+    if spec.get("dhcp"):
+        new["services"]["dhcp"]["pools"][spec["vlan"]] = dict(spec["dhcp"]["pool"])
+        relay = new["services"].setdefault("relay", {})
+        relay[spec["router"]] = [*(relay.get(spec["router"]) or []), spec["vlan"]]
     return new
 
 
@@ -228,7 +265,9 @@ def plan_department(intent_text: str, lab_text: str, name, vlan, router) -> dict
     dst = probes[0]["src"] if probes else sorted(intent["hosts"])[0]
     spec = {"name": name, "vlan": vlan, "subnet": subnet, "gateway": f"192.168.{vlan}.1", "router": router,
             "switch": switch, "port": _free_port(switch, intent["switches"][switch], links),
-            "host": host, "host_ip": f"192.168.{vlan}.10/24", "probe": {"src": host, "dst": dst}}
+            "host": host, "host_ip": f"192.168.{vlan}.10/24", "probe": {"src": host, "dst": dst},
+            "dhcp": ({"pool": {"start": f"192.168.{vlan}.{DHCP_POOL[0]}", "end": f"192.168.{vlan}.{DHCP_POOL[1]}"},
+                      "domain": intent["services"]["domain"]} if intent.get("services") else None)}
 
     new_intent_text = _edit_intent_text(intent_text, spec)
     new_lab_text = _edit_lab_text(lab_text, spec)
@@ -249,8 +288,12 @@ def plan_department(intent_text: str, lab_text: str, name, vlan, router) -> dict
         f"Cho phép VLAN {vlan} đi qua cổng trunk của {switch}.",
         f"Tạo máy trạm {host} (IP {spec['host_ip']}), nối vào {switch}:{spec['port']}.",
         f"Thêm luồng đo {host} → {dst} để giám sát phòng ban mới.",
-        "Ghi intent và topology mới (có sao lưu), áp dụng cấu hình, ghi nhật ký kiểm toán.",
     ]
+    if spec["dhcp"]:
+        p = spec["dhcp"]["pool"]
+        summary.append(f"Cấp DHCP cho VLAN {vlan}: dải {p['start']}–{p['end']}, relay trên {router}; "
+                       f"tên miền {host}.{spec['dhcp']['domain']} (máy chủ DHCP/DNS được cài lại cấu hình).")
+    summary.append("Ghi intent và topology mới (có sao lưu), áp dụng cấu hình, ghi nhật ký kiểm toán.")
     return {"ok": True, "errors": [], "spec": spec, "intent_text": new_intent_text, "lab_text": new_lab_text,
             "steps": steps, "undo": undo, "summary": summary}
 
@@ -296,6 +339,13 @@ def _edit_intent_remove(text: str, vlan: int, hosts: set) -> str | None:
             m = re.match(r"^  - \{src: (\S+?),\s*dst: (\S+?)\}", ln)
             if m and (m.group(1) in hosts or m.group(2) in hosts):
                 continue
+        if section == "services":                         # Ngày 58: bỏ dải cấp phát và relay của VLAN
+            if re.match(rf"^      {vlan}: \{{start: ", ln):
+                continue
+            if re.match(r"^  relay: \{", ln):
+                ln = _relay_drop(ln, vlan)
+                if ln is None:
+                    return None
         if section == "switches":
             m = re.match(r"^(    trunk: \{port: \S+, vlans: \[)([^\]]*)(\]\}.*)$", ln)
             if m:
@@ -312,6 +362,15 @@ def _edit_intent_remove(text: str, vlan: int, hosts: set) -> str | None:
                     ln = f"{m.group(1)}{', '.join(keep)}{m.group(3)}"
         out.append(ln)
     return "\n".join(out) if changed_trunk else None
+
+
+def _relay_drop(line: str, vlan: int) -> str | None:
+    m = re.match(r"^(  relay: \{)([^}]*)(\}.*)$", line)
+    if not m:
+        return None
+    for key in re.findall(r"([^,\s\[\]]+):\s*\[", m.group(2)):
+        line = _relay_edit(line, key, vlan, add=False)
+    return line
 
 
 def _edit_lab_remove(text: str, hosts: set) -> str:
@@ -347,6 +406,9 @@ def plan_removal(intent_text: str, lab_text: str, vlan) -> dict:
         if wired is None or intent["switches"][wired[0]]["access"].get(wired[1]) != vlan:
             return _fail(f"Không xác định được cổng switch của {h}; hãy xóa tay.")
         restore.append({"name": str(info["name"]), "vlan": vlan, "host": h, "switch": wired[0], "port": wired[1]})
+    clients = sorted(c for c, s in (intent.get("clients") or {}).items() if s.get("vlan") == vlan)
+    if clients:
+        return _fail(f"VLAN {vlan} còn máy khách DHCP ({', '.join(clients)}); hãy xóa tay.")
     ports = {(sw, p) for sw, s in intent["switches"].items() for p, v in s["access"].items() if v == vlan}
     if ports != {(r["switch"], r["port"]) for r in restore}:
         return _fail("VLAN này còn cổng switch không thuộc máy trạm nào; hãy xóa tay.")
@@ -362,6 +424,14 @@ def plan_removal(intent_text: str, lab_text: str, vlan) -> dict:
         for h in hosts:
             del exp["hosts"][h]
         exp["probes"] = [p for p in exp.get("probes", []) if p["src"] not in hosts and p["dst"] not in hosts]
+        dhcp = bool(exp.get("services") and vlan in exp["services"]["dhcp"]["pools"])
+        if exp.get("services"):
+            exp["services"]["dhcp"]["pools"].pop(vlan, None)
+            relay = exp["services"].get("relay") or {}
+            for r in list(relay):
+                relay[r] = [v for v in relay[r] if v != vlan]
+                if not relay[r]:
+                    del relay[r]
         exp_lab = copy.deepcopy(lab)
         for h in hosts:
             exp_lab["topology"]["nodes"].pop(h, None)
@@ -382,9 +452,10 @@ def plan_removal(intent_text: str, lab_text: str, vlan) -> dict:
         f"Xóa VLAN {vlan} ({info['name']}) khỏi intent, khỏi cổng trunk và gateway trên {info['router']}.",
         *[f"Xóa máy trạm {r['host']} và cổng {r['switch']}:{r['port']}." for r in restore],
         "Xóa các luồng đo liên quan.",
+        *([f"Bỏ dải cấp phát DHCP và relay của VLAN {vlan}; cài lại cấu hình máy chủ DHCP/DNS."] if dhcp else []),
         "Ghi intent và topology mới (có sao lưu), chạy apply --prune để gỡ cấu hình khỏi thiết bị, ghi nhật ký kiểm toán.",
     ]
     return {"ok": True, "errors": [], "spec": {"vlan": vlan, "name": str(info["name"]), "router": info["router"],
-                                                 "hosts": hosts},
+                                                 "hosts": hosts, "dhcp": dhcp},
             "intent_text": new_intent_text, "lab_text": new_lab_text, "steps": steps, "restore": restore,
             "summary": summary}

@@ -5,7 +5,9 @@ Thứ tự (mỗi bước lỗi đều dừng và hoàn tác phần đã làm):
   2. tạo container máy trạm và nối dây vào switch (lệnh Docker)
   3. sao lưu rồi ghi intent + topology mới (ghi qua tệp tạm, thay bằng os.replace)
   4. chạy `netauto.apply --yes` (đường chính thức: kiểm chứng, hoàn tác, kiểm toán)
-  5. ghi nhật ký kiểm toán "THÊM PHÒNG BAN", đóng cửa sổ bảo trì
+  5. Ngày 58: nếu mạng có DHCP/DNS, cài lại cấu hình máy chủ và relay (`netauto.services --push`); lỗi ở bước này
+     không hoàn tác phòng ban (mạng vẫn đúng), chỉ báo cách chạy lại
+  6. ghi nhật ký kiểm toán "THÊM PHÒNG BAN", đóng cửa sổ bảo trì
 Mọi lệnh ngoài đi qua `run_cmd` và `run_apply` được truyền vào, nên kiểm thử không cần Docker.
 """
 import os
@@ -58,8 +60,33 @@ def _substitute(argv: list[str], values: dict) -> list[str]:
     return out
 
 
+def push_services(intent_path: str, db_path: str) -> tuple[int, str]:
+    """Cài cấu hình DHCP/DNS theo intent vừa ghi (đường chính thức của netauto.services, có kiểm toán)."""
+    from netauto import services
+    from netauto.intent import load_intent
+    lines: list[str] = []
+    code = services.push(load_intent(intent_path), intent_path, True, audit_db=db_path, say=lines.append)
+    return code, "\n".join(lines)
+
+
+SERVICES_ADVICE = "Phòng ban đã xong nhưng DHCP/DNS chưa cập nhật; chạy: python3 -m netauto.services --push --yes"
+
+
+def _services_step(note, spec, intent_path, db_path, push) -> str:
+    """Bước DHCP/DNS (nếu có). Trả lời khuyên khi lỗi, chuỗi rỗng khi ổn hoặc không có DHCP."""
+    if not spec.get("dhcp"):
+        return ""
+    try:
+        code, out = push(intent_path, db_path)
+    except Exception as exc:                          # noqa: BLE001 - không được làm hỏng phòng ban đã xong
+        code, out = 1, str(exc)
+    note(f"Cập nhật DHCP/DNS (netauto.services --push, mã {code})", code == 0, out)
+    return "" if code == 0 else SERVICES_ADVICE
+
+
 def create_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_path: str,
-                      run_cmd=run_cmd, run_apply=actions.run_apply, record=actions.record_audit) -> dict:
+                      run_cmd=run_cmd, run_apply=actions.run_apply, record=actions.record_audit,
+                      push=push_services) -> dict:
     """Thực thi một kế hoạch `ok`. Không bao giờ ném lỗi ra ngoài: trả về dict mô tả kết quả."""
     if not plan.get("ok"):
         return {"ok": False, "stage": "kế hoạch", "message": "; ".join(plan.get("errors") or ["Kế hoạch không hợp lệ."]),
@@ -155,7 +182,10 @@ def create_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
     if code != 0:
         return fail("áp dụng", f"apply không thành công (mã {code}): {actions.meaning('apply', code)}")
 
-    # 5. kiểm toán, đóng cửa sổ
+    # 5. DHCP/DNS
+    advice = _services_step(note, spec, intent_path, db_path, push)
+
+    # 6. kiểm toán, đóng cửa sổ
     try:
         record(db_path, "THÊM PHÒNG BAN", maintenance.ALL,
                {"name": spec["name"], "vlan": spec["vlan"], "router": spec["router"], "host": spec["host"],
@@ -165,11 +195,12 @@ def create_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
         note("Ghi nhật ký kiểm toán", False, str(exc))
     _close()
     return {"ok": True, "stage": "xong", "message": f"Đã thêm phòng ban {spec['name']} (VLAN {spec['vlan']}).",
-            "steps": log, "advice": "", "spec": spec}
+            "steps": log, "advice": advice, "spec": spec}
 
 
 def remove_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_path: str,
-                      run_cmd=run_cmd, run_apply=actions.run_apply, record=actions.record_audit) -> dict:
+                      run_cmd=run_cmd, run_apply=actions.run_apply, record=actions.record_audit,
+                      push=push_services) -> dict:
     """Xóa phòng ban theo `department.plan_removal`. Thứ tự:
     cửa sổ bảo trì -> sao lưu và ghi intent/topology mới -> xóa container máy trạm -> apply --prune -> kiểm toán.
     Lỗi ở bước nào thì khôi phục tệp và tạo lại container đã xóa."""
@@ -260,6 +291,7 @@ def remove_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
     if code != 0:
         return fail("áp dụng", f"apply không thành công (mã {code}): {actions.meaning('apply', code)}")
 
+    advice = _services_step(note, spec, intent_path, db_path, push)
     try:
         record(db_path, "XÓA PHÒNG BAN", maintenance.ALL, {**spec})
         note("Ghi nhật ký kiểm toán", True)
@@ -267,4 +299,4 @@ def remove_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
         note("Ghi nhật ký kiểm toán", False, str(exc))
     close()
     return {"ok": True, "stage": "xong", "message": f"Đã xóa phòng ban {spec['name']} (VLAN {spec['vlan']}).",
-            "steps": log, "advice": "", "spec": spec}
+            "steps": log, "advice": advice, "spec": spec}

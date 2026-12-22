@@ -446,6 +446,10 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         finally:
             apply_gate.release()
 
+    @app.get("/api/dhcp")
+    def dhcp_view():
+        return query(webdata.dhcp_view, intent_path=intent_path)
+
     @app.get("/api/departments")
     def departments():
         return {"items": department.list_departments(*read_texts())}

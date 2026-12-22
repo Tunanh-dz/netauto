@@ -720,3 +720,70 @@ def incident_advice(conn, incident_id: int, now: str | None = None, intent_path:
         ops, _note = ask(conn, [inc], db_path)
         out["ai"] = rca_live.brief(ops.get(inc["id"]), inc)
     return out
+
+
+# ---------------------------------------------------------------- Ngày 58: tab DHCP/DNS
+def dhcp_view(conn, intent_path: str | None = None, now: str | None = None) -> dict:
+    """Bức tranh DHCP/DNS từ intent + snapshot mới nhất: máy chủ, relay, dải cấp phát (đã dùng bao nhiêu),
+    địa chỉ đã cấp, máy khách, danh bạ tên miền. Chỉ đọc."""
+    import ipaddress
+    from netauto import services
+    intent = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
+    svc = intent.get("services")
+    if not svc:
+        return {"enabled": False}
+    snap = db.latest_snapshot(conn) or {"devices": [], "taken_at": None}
+    devs = {d["node"]: d for d in snap["devices"]}
+    srv_node = svc["server"]["node"]
+    s = (devs.get(srv_node) or {}).get("service") or {}
+    now_dt = datetime.fromisoformat(now) if now else datetime.now().astimezone()
+    nets = {vid: ipaddress.ip_network(str(v["subnet"])) for vid, v in intent["vlans"].items()}
+    reserved = {str(c["mac"]): (name, str(c["ip"])) for name, c in (intent.get("clients") or {}).items() if "ip" in c}
+
+    def vlan_of(ip):
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return None
+        return next((vid for vid, n in nets.items() if addr in n), None)
+
+    leases = []
+    for l in sorted(s.get("leases") or [], key=lambda x: tuple(int(p) for p in x["ip"].split("."))):
+        left = l["expires"] - now_dt.timestamp()
+        leases.append({"ip": l["ip"], "mac": l["mac"], "name": l["name"], "vlan": vlan_of(l["ip"]),
+                       "kind": "giữ chỗ" if l["mac"] in reserved else "dải cấp phát",
+                       "expires_at": datetime.fromtimestamp(l["expires"], now_dt.tzinfo).isoformat(timespec="seconds"),
+                       "left_h": round(left / 3600, 1)})
+    relay_of = {v: r for r, vids in (svc.get("relay") or {}).items() for v in vids or []}
+    pools = []
+    for vid, p in sorted(svc["dhcp"]["pools"].items()):
+        lo, hi = ipaddress.ip_address(str(p["start"])), ipaddress.ip_address(str(p["end"]))
+        used = sum(1 for l in leases if lo <= ipaddress.ip_address(l["ip"]) <= hi)
+        pools.append({"vlan": vid, "name": str(intent["vlans"][vid]["name"]), "start": str(lo), "end": str(hi),
+                      "size": int(hi) - int(lo) + 1, "used": used,
+                      "relay": relay_of.get(vid) or ("cùng mạng với máy chủ" if vid == svc["server"]["vlan"] else "-")})
+    relays = [{"router": r, "vlans": sorted(vids),
+               "running": bool(((devs.get(r) or {}).get("service") or {}).get("dnsmasq"))}
+              for r, vids in sorted((svc.get("relay") or {}).items()) if vids]
+    clients = []
+    for name, c in sorted((intent.get("clients") or {}).items()):
+        d = devs.get(name) or {}
+        eth1 = next((i for i in d.get("interfaces") or [] if i["name"] == "eth1"), {"addresses": []})
+        ip = next((a.split("/")[0] for a in eth1["addresses"] if ":" not in a), None)
+        clients.append({"name": name, "vlan": c["vlan"], "mac": str(c["mac"]), "reserved": c.get("ip"),
+                        "ip": ip, "dns_ok": bool((d.get("service") or {}).get("dns")),
+                        "reachable": bool(d.get("reachable"))})
+    records = []
+    for line in services.server_conf(intent).splitlines():
+        if line.startswith("host-record="):
+            name, ip = line.split("=", 1)[1].split(",")
+            records.append({"name": name, "ip": ip, "source": "intent"})
+    known = {r["name"] for r in records}
+    for l in leases:
+        fqdn = f"{l['name']}.{svc['domain']}"
+        if l["name"] != "*" and fqdn not in known:
+            records.append({"name": fqdn, "ip": l["ip"], "source": "tự đăng ký qua DHCP"})
+    return {"enabled": True, "taken_at": snap.get("taken_at"), "domain": svc["domain"], "lease": svc["dhcp"]["lease"],
+            "server": {"node": srv_node, "ip": str(svc["server"]["ip"]), "reachable": bool(devs.get(srv_node, {}).get("reachable")),
+                       "running": bool(s.get("dnsmasq")), "dns_ok": s.get("dns") is not None},
+            "relays": relays, "pools": pools, "leases": leases, "clients": clients, "records": records}
