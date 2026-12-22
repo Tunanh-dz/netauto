@@ -1,4 +1,4 @@
-"""Ngày 55: DHCP + DNS trong lab. Các file lab viết tay phải khớp intent (Ngày 56 sẽ sinh chúng từ intent),
+"""Ngày 55: DHCP + DNS trong lab. Các file lab phải khớp intent (Ngày 56: chúng được sinh từ intent),
 và intent kiểm tra được những sai lầm hay gặp: dải cấp phát trùng địa chỉ tĩnh, thiếu relay, MAC sai..."""
 import copy
 import ipaddress
@@ -103,13 +103,7 @@ class TestServerConfig(unittest.TestCase):
         want |= {f"host-record=gw-vlan{v}.{d},{s['gateway']}" for v, s in INTENT["vlans"].items()}
         self.assertEqual({ln for ln in self.LINES if ln.startswith("host-record=")}, want)
 
-    def test_server_script_matches_the_intent(self):
-        script = text("lab/configs/srv.sh")
-        self.assertIn(f"ip link set eth1 address {SRV['mac']}", script)
-        self.assertIn(f"ip addr replace {SRV['ip']} dev eth1", script)
-        gw = INTENT["vlans"][SRV["vlan"]]["gateway"]
-        self.assertIn(f"ip route replace default via {gw}", script,
-                      "srv cần route về các relay ở mạng khác")
+    def test_server_config_is_bind_mounted(self):
         bind = TOPO["topology"]["nodes"][SRV["node"]]["binds"]
         self.assertIn("configs/srv-dnsmasq.conf:/etc/dnsmasq.conf", bind)
 
@@ -131,16 +125,12 @@ class TestRelays(unittest.TestCase):
 
 
 class TestClients(unittest.TestCase):
-    def test_setup_starts_every_client_with_its_intent_mac(self):
+    def test_setup_hands_dhcp_and_dns_to_netauto_services_after_frr(self):
+        """Ngày 56: phần DHCP/DNS của setup.sh sinh từ intent (netauto.services --up), sau khi FRR xong."""
         setup = text("lab/setup.sh")
-        found = dict(re.findall(r"^client (\S+)\s+(\S+)\s*$", setup, re.M))
-        self.assertEqual(found, {c: s["mac"] for c, s in CLIENTS.items()})
-        self.assertIn("-x hostname:$1", setup, "hostname gửi lên để srv tự đăng ký tên DNS")
-
-    def test_order_is_server_then_relays_then_clients(self):
-        setup = text("lab/setup.sh")
-        self.assertLess(setup.index("configs/srv.sh"), setup.index("dnsmasq-relay.conf"))
-        self.assertLess(setup.index("dnsmasq-relay.conf"), setup.index("\nclient may-in"))
+        self.assertIn("python3 -m netauto.services --up", setup)
+        self.assertLess(setup.index('vtysh -f'), setup.index("netauto.services --up"))
+        self.assertFalse((LAB / "configs" / "srv.sh").exists(), "srv.sh đã chuyển vào netauto.services")
 
     def test_udhcpc_script_sets_address_route_and_resolver(self):
         script = text("lab/configs/udhcpc.sh")
