@@ -103,9 +103,12 @@ class TestServerConfig(unittest.TestCase):
         want |= {f"host-record=gw-vlan{v}.{d},{s['gateway']}" for v, s in INTENT["vlans"].items()}
         self.assertEqual({ln for ln in self.LINES if ln.startswith("host-record=")}, want)
 
-    def test_server_config_is_bind_mounted(self):
-        bind = TOPO["topology"]["nodes"][SRV["node"]]["binds"]
-        self.assertIn("configs/srv-dnsmasq.conf:/etc/dnsmasq.conf", bind)
+    def test_dnsmasq_files_are_not_bind_mounted(self):
+        """Ngày 56b: bind-mount một file bám theo inode; git apply thay file là container đọc bản cũ.
+        Cấu hình dnsmasq được netauto.services cài thẳng vào container và đọc lại."""
+        nodes = TOPO["topology"]["nodes"]
+        for node in [SRV["node"], *INTENT["routers"]]:
+            self.assertFalse(any("dnsmasq" in b or "relay.conf" in b for b in nodes[node].get("binds", [])), node)
 
 
 class TestRelays(unittest.TestCase):
@@ -120,8 +123,6 @@ class TestRelays(unittest.TestCase):
             self.assertIn("port=0", lines, f"{router}: relay không được làm DNS")
             self.assertFalse(any(ln.startswith("dhcp-range=") for ln in lines),
                              f"{router}: relay không được tự cấp địa chỉ")
-            self.assertIn(f"configs/{router}-relay.conf:/etc/dnsmasq-relay.conf",
-                          TOPO["topology"]["nodes"][router]["binds"])
 
 
 class TestClients(unittest.TestCase):

@@ -10,12 +10,10 @@ topology:
       image: netauto/frr-relay:1
       binds:
         - configs/daemons:/etc/frr/daemons
-        - configs/r1-relay.conf:/etc/dnsmasq-relay.conf
     r2:
       image: netauto/frr-relay:1
       binds:
         - configs/daemons:/etc/frr/daemons
-        - configs/r2-relay.conf:/etc/dnsmasq-relay.conf
 
     sw1: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     sw2: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
@@ -26,11 +24,10 @@ topology:
     h-mgmt:  { image: nicolaka/netshoot:latest, cmd: sleep infinity }
 
     # Ngày 55: máy chủ DHCP + DNS, và máy khách xin địa chỉ bằng DHCP (mục services, clients của intent)
+    # dnsmasq KHÔNG bind-mount (Ngày 56b): netauto.services cài thẳng vào container rồi đọc lại.
     srv:
       image: netauto/srv:1
       cmd: sleep infinity
-      binds:
-        - configs/srv-dnsmasq.conf:/etc/dnsmasq.conf
     may-in:       { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     laptop-khach: { image: nicolaka/netshoot:latest, cmd: sleep infinity }
     laptop-eng:   { image: nicolaka/netshoot:latest, cmd: sleep infinity }

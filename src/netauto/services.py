@@ -4,16 +4,20 @@ Ngày 55 viết tay ba file dnsmasq và một đoạn shell trong setup.sh. Từ
 duy nhất: mục `services` (máy chủ, tên miền, dải cấp phát, relay) và `clients` (máy xin địa chỉ).
 Mọi thứ khác đều SINH ra từ đó, cùng tinh thần render → plan → apply của Tuần 3:
 
-  render   files(intent)    hàm thuần: intent vào, nội dung từng file cấu hình ra
-  plan     drift(...)       file nào trong repo đang khác với intent (kèm diff)
-  apply    push(...)        ghi file, khởi động lại dnsmasq ĐÚNG những máy có file đổi, ghi nhật ký kiểm toán
+  render   files(intent)       hàm thuần: intent vào, nội dung từng file cấu hình ra
+  plan     device_drift(...)   file trên THIẾT BỊ nào khác intent (đọc thẳng từ container, kèm diff)
+           drift(...)          bản lưu trong repo (lab/configs) có khác intent không
+  apply    push(...)           cài file vào đúng thiết bị lệch, khởi động lại dnsmasq ở đó, ĐỌC LẠI để
+                               kiểm chứng, ghi nhật ký kiểm toán
 
-Các file cấu hình được bind-mount vào container (lab/topology.clab.yml), nên ghi đè file trên
-máy là container thấy ngay. Phải ghi TẠI CHỖ (giữ nguyên inode): bind-mount bám theo inode, ghi ra
-file mới rồi đổi tên thì container vẫn thấy file cũ. Sau đó dnsmasq phải khởi động lại vì nó chỉ đọc
-file cấu hình chính lúc khởi động.
+Ngày 56b (sau sự cố thật): bản đầu bind-mount file từ repo vào container và tin rằng ghi đè file
+trên máy là container thấy. Sai: bind-mount một FILE bám theo inode; `git apply` thay file bằng
+inode mới nên container vẫn đọc bản cũ, và lần đẩy 12h đầu tiên vẫn cấp địa chỉ 24h mà không ai
+báo lỗi. Bài học: không suy ra trạng thái thiết bị từ file trên máy mình. Giờ cấu hình được cài
+thẳng vào container rồi đọc lại; plan so intent với chính nội dung trên thiết bị.
+dnsmasq chỉ đọc file cấu hình chính lúc khởi động, nên cài xong phải khởi động lại.
 
-Chạy:  python3 -m netauto.services              file nào lệch intent, kèm diff (mã thoát 2 nếu lệch)
+Chạy:  python3 -m netauto.services              thiết bị / repo nào lệch intent, kèm diff (mã thoát 2 nếu lệch)
        python3 -m netauto.services --push       xem trước; thêm --yes để áp dụng (có ghi nhật ký kiểm toán)
        python3 -m netauto.services --up         dựng phần DHCP/DNS của lab (lab/setup.sh gọi)
 """
@@ -108,6 +112,10 @@ def files(intent: dict) -> dict[str, str]:
     return out
 
 
+def device_path(rel: str) -> str:
+    return IN_CONTAINER["server" if rel == SERVER_FILE else "relay"]
+
+
 def owner(path: str, intent: dict) -> str:
     """Máy dùng file này (để biết khởi động lại dnsmasq ở đâu)."""
     if path == SERVER_FILE:
@@ -127,9 +135,30 @@ def drift(intent: dict, root: Path = ROOT) -> dict[str, tuple[str, str]]:
     return out
 
 
-def diff_text(rel: str, have: str, want: str) -> str:
+def read_device(node: str, path: str, run=transport.run):
+    """Nội dung file trên thiết bị, hoặc None nếu không đọc được (chưa có file, container tắt)."""
+    try:
+        r = run(node, ["cat", path])
+    except OSError:                              # không có docker: coi như không đọc được
+        return None
+    return r.stdout if r.ok else None
+
+
+def device_drift(intent: dict, run=transport.run) -> dict[str, tuple]:
+    """{đường dẫn repo: (nội dung trên thiết bị hoặc None, nội dung intent đòi)} cho thiết bị đang lệch."""
+    out = {}
+    for rel, want in files(intent).items():
+        have = read_device(owner(rel, intent), device_path(rel), run)
+        if have != want:
+            out[rel] = (have, want)
+    return out
+
+
+def diff_text(rel: str, have, want: str, where: str = "hiện tại") -> str:
+    if have is None:
+        return f"{rel}: không đọc được bản {where} (chưa có hoặc thiết bị không chạy)\n"
     return "".join(difflib.unified_diff(have.splitlines(True), want.splitlines(True),
-                                        f"{rel} (hiện tại)", f"{rel} (theo intent)"))
+                                        f"{rel} ({where})", f"{rel} (theo intent)"))
 
 
 def write_in_place(path: Path, text: str) -> None:
@@ -142,6 +171,22 @@ def write_in_place(path: Path, text: str) -> None:
 
 
 # ---------------------------------------------------------------- lệnh chạy trong container
+def install_cmd(path: str, text: str) -> list[str]:
+    """Cài nội dung file vào container (không dựa vào bind-mount)."""
+    return ["sh", "-c", f"cat > {path} <<'NETAUTO_EOF'\n{text}NETAUTO_EOF"]
+
+
+def install(rel: str, intent: dict, run, say) -> bool:
+    """Cài một file vào thiết bị của nó rồi ĐỌC LẠI: chỉ coi là xong khi nội dung khớp từng byte."""
+    node, path, want = owner(rel, intent), device_path(rel), files(intent)[rel]
+    if not _run_all(node, [install_cmd(path, want)], run, say):
+        return False
+    if read_device(node, path, run) != want:
+        say(f"   LỖI trên {node}: đọc lại {path} không khớp nội dung vừa cài")
+        return False
+    return True
+
+
 def restart_cmd(kind: str) -> list[str]:
     conf = IN_CONTAINER[kind]
     return ["sh", "-c", f"pkill dnsmasq 2>/dev/null; sleep 0.3; dnsmasq --conf-file={conf} && pgrep dnsmasq"]
@@ -192,11 +237,12 @@ def up(intent: dict, root: Path = ROOT, run=transport.run, say=print) -> int:
     srv = intent["services"]["server"]["node"]
     ok = True
     say(f">> {srv}: địa chỉ, route, dnsmasq (DHCP + DNS)")
-    ok &= _run_all(srv, server_net_cmds(intent), run, say) and restart_node(srv, intent, run, say)
+    ok &= (_run_all(srv, server_net_cmds(intent), run, say) and install(SERVER_FILE, intent, run, say)
+           and restart_node(srv, intent, run, say))
     for r in sorted(intent["routers"]):
         if relay_vlans(intent, r):
             say(f">> {r}: relay DHCP cho VLAN {', '.join(map(str, relay_vlans(intent, r)))}")
-        ok &= restart_node(r, intent, run, say)
+        ok &= install(RELAY_FILE.format(router=r), intent, run, say) and restart_node(r, intent, run, say)
     script = (Path(root) / UDHCPC_FILE).read_text(encoding="utf-8")
     for name, spec in sorted((intent.get("clients") or {}).items()):
         say(f">> {name} xin địa chỉ bằng DHCP (MAC {spec['mac']})")
@@ -206,28 +252,42 @@ def up(intent: dict, root: Path = ROOT, run=transport.run, say=print) -> int:
 
 def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=transport.run,
          audit_db: str = audit.DB_PATH, say=print) -> int:
-    """0 = không có gì đổi hoặc áp dụng xong; 2 = chỉ xem trước; 4 = có máy khởi động lại lỗi;
-    5 = không mở được nhật ký kiểm toán (fail-closed, chưa đụng gì)."""
-    changes = drift(intent, root)
-    if not changes:
-        say("Cấu hình DHCP/DNS đã khớp intent. Không có gì thay đổi.")
+    """0 = không có gì đổi hoặc áp dụng xong; 2 = chỉ xem trước; 4 = có máy cài / khởi động lại lỗi;
+    5 = không mở được nhật ký kiểm toán (fail-closed, chưa đụng gì).
+
+    Máy cần đẩy = máy mà file TRÊN THIẾT BỊ lệch intent (đọc thẳng, không suy từ repo)."""
+    on_dev, in_repo = device_drift(intent, run), drift(intent, root)
+    if not on_dev and not in_repo:
+        say("Cấu hình DHCP/DNS trên thiết bị và trong repo đã khớp intent. Không có gì thay đổi.")
         return 0
-    nodes = sorted({owner(rel, intent) for rel in changes})
-    for rel, (have, want) in changes.items():
-        say(diff_text(rel, have, want))
-    say(f"Sẽ ghi {len(changes)} file và khởi động lại dnsmasq trên: {', '.join(nodes)}")
+    nodes = sorted({owner(rel, intent) for rel in on_dev})
+    for rel, (have, want) in on_dev.items():
+        say(diff_text(rel, have, want, f"trên {owner(rel, intent)}"))
+    for rel in sorted(set(in_repo) - set(on_dev)):
+        say(f"{rel}: thiết bị đã đúng, chỉ bản lưu trong repo lệch (sẽ ghi lại, không khởi động lại gì)")
+    if nodes:
+        say(f"Sẽ cài cấu hình và khởi động lại dnsmasq trên: {', '.join(nodes)}")
     if not yes:
         say("Chỉ xem trước. Thêm --yes để áp dụng.")
         return 2
+    if not on_dev:                               # chỉ sửa bản lưu: mạng không đổi, không cần nhật ký
+        for rel, (_, want) in in_repo.items():
+            write_in_place(Path(root) / rel, want)
+        say(f"Đã ghi lại {len(in_repo)} file trong repo. Thiết bị không đổi.")
+        return 0
     try:
         conn = audit.connect(audit_db)
     except Exception as exc:                    # noqa: BLE001
         say(f"TỪ CHỐI áp dụng: không mở được nhật ký kiểm toán ({exc}). Chưa thay đổi gì.")
         return 5
     started = time.monotonic()
-    for rel, (_, want) in changes.items():
+    for rel, (_, want) in in_repo.items():
         write_in_place(Path(root) / rel, want)
-    results = {n: restart_node(n, intent, run, say) for n in nodes}
+    results = {}
+    for rel in sorted(on_dev):
+        n = owner(rel, intent)
+        results[n] = install(rel, intent, run, say) and restart_node(n, intent, run, say)
+    changes = set(on_dev) | set(in_repo)
     code = 0 if all(results.values()) else 4
     result = "THÀNH CÔNG" if code == 0 else "LỖI"
     entry = audit.new_entry(intent_path, nodes, False, result, code, time.monotonic() - started,
@@ -240,11 +300,11 @@ def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=trans
     finally:
         conn.close()
     for n, v in results.items():
-        say(f"   {n}: {'dnsmasq đang chạy' if v else 'KHÔNG khởi động được dnsmasq'}")
+        say(f"   {n}: {'đã cài, đọc lại khớp, dnsmasq đang chạy' if v else 'LỖI: xem dòng LỖI ở trên'}")
     return code
 
 
-def main(argv=None) -> int:
+def main(argv=None, run=transport.run) -> int:
     ap = argparse.ArgumentParser(prog="netauto.services", description="DHCP + DNS sinh từ intent.")
     ap.add_argument("--intent", default=INTENT_PATH)
     ap.add_argument("--push", action="store_true", help="ghi file theo intent và khởi động lại dnsmasq")
@@ -261,16 +321,19 @@ def main(argv=None) -> int:
         print("Intent không có mục services: lab này không có DHCP/DNS.")
         return 0
     if args.up:
-        return up(intent)
+        return up(intent, run=run)
     if args.push:
-        return push(intent, args.intent, args.yes, audit_db=args.audit_db)
-    changes = drift(intent)
-    if not changes:
-        print("Cấu hình DHCP/DNS khớp intent.")
+        return push(intent, args.intent, args.yes, run=run, audit_db=args.audit_db)
+    on_dev, in_repo = device_drift(intent, run), drift(intent)
+    if not on_dev and not in_repo:
+        print("Cấu hình DHCP/DNS trên thiết bị và trong repo khớp intent.")
         return 0
-    for rel, (have, want) in changes.items():
-        print(diff_text(rel, have, want))
-    print(f"{len(changes)} file lệch intent. Áp dụng: python3 -m netauto.services --push --yes")
+    for rel, (have, want) in on_dev.items():
+        print(diff_text(rel, have, want, f"trên {owner(rel, intent)}"))
+    for rel, (have, want) in in_repo.items():
+        print(diff_text(rel, have, want, "trong repo"))
+    print(f"Lệch intent: {len(on_dev)} file trên thiết bị, {len(in_repo)} file trong repo. "
+          "Áp dụng: python3 -m netauto.services --push --yes")
     return 2
 
 

@@ -30,17 +30,40 @@ def with_vlan40(intent):
     return d
 
 
+def on_devices(intent):
+    """Nội dung file trên thiết bị khi thiết bị đang đúng `intent`."""
+    return {(services.owner(rel, intent), services.device_path(rel)): text
+            for rel, text in services.files(intent).items()}
+
+
 class FakeRun:
-    def __init__(self, fail_on=()):
+    """docker exec giả: nhớ file trong từng container, hiểu `cat <file>` và `cat > <file> <<EOF`."""
+
+    def __init__(self, fail_on=(), files=None, corrupt=()):
         self.calls, self.fail_on = [], set(fail_on)
+        self.files, self.corrupt = dict(files or {}), set(corrupt)
 
     def __call__(self, node, cmd, timeout=10):
         self.calls.append((node, cmd))
-        ok = node not in self.fail_on
-        return Result(ok, "123\n" if ok else "", "" if ok else "dnsmasq: lỗi cú pháp", 0 if ok else 1)
+        if node in self.fail_on:
+            return Result(False, "", "dnsmasq: lỗi cú pháp", 1)
+        if cmd[0] == "cat":
+            key = (node, cmd[1])
+            if key not in self.files:
+                return Result(False, "", "No such file", 1)
+            return Result(True, self.files[key], "", 0)
+        if cmd[0] == "sh" and cmd[2].startswith("cat > "):
+            head, rest = cmd[2].split("\n", 1)
+            text = rest[:rest.rindex("NETAUTO_EOF")]
+            self.files[(node, head.split()[2])] = text + ("hỏng" if node in self.corrupt else "")
+        return Result(True, "123\n", "", 0)
 
     def nodes(self):
         return [n for n, _ in self.calls]
+
+    def changed(self):
+        """Máy bị đụng tới (có lệnh khác `cat <file>`)."""
+        return sorted({n for n, c in self.calls if c[0] != "cat"})
 
 
 class TestRender(unittest.TestCase):
@@ -131,28 +154,53 @@ class TestDriftAndWrite(Sandbox):
 
 class TestPush(Sandbox):
     def push(self, intent, yes, run=None):
-        self.run = run or FakeRun()
+        self.run = run or FakeRun(files=on_devices(INTENT))
         return services.push(intent, "intent/network.yml", yes, root=self.root, run=self.run,
                              audit_db=self.db, say=self.say)
 
     def test_nothing_to_do(self):
         self.assertEqual(self.push(INTENT, yes=True), 0)
-        self.assertEqual(self.run.calls, [])
+        self.assertEqual(self.run.changed(), [])              # chỉ đọc file trên thiết bị
         self.assertFalse(os.path.exists(self.db))
+
+    def test_repo_in_sync_but_device_stale_is_still_pushed(self):
+        """Đúng sự cố Ngày 56: repo đã là 12h, srv vẫn chạy file 24h. Bản đầu nói "không có gì
+        thay đổi" vì chỉ so repo; giờ so thẳng với thiết bị nên phát hiện và cài lại."""
+        d = copy.deepcopy(INTENT)
+        d["services"]["dhcp"]["lease"] = "12h"
+        for rel, text in services.files(d).items():
+            services.write_in_place(self.root / rel, text)        # repo đã khớp intent mới
+        self.assertEqual(self.push(d, yes=True), 0)                # thiết bị vẫn mang intent cũ
+        self.assertEqual(self.run.changed(), ["srv"])
+        self.assertIn(",12h", self.run.files[("srv", "/etc/dnsmasq.conf")])
+
+    def test_repo_only_drift_rewrites_the_repo_and_touches_no_device(self):
+        p = self.root / services.SERVER_FILE
+        p.write_text("sửa tay\n", encoding="utf-8")
+        self.assertEqual(self.push(INTENT, yes=True), 0)
+        self.assertEqual(self.run.changed(), [])
+        self.assertEqual(services.drift(INTENT, self.root), {})
+        self.assertFalse(os.path.exists(self.db))
+
+    def test_a_device_that_reads_back_wrong_is_an_error(self):
+        run = FakeRun(files=on_devices(INTENT), corrupt={"srv"})
+        self.assertEqual(self.push(with_vlan40(INTENT), yes=True, run=run), 4)
+        self.assertTrue(any("đọc lại" in t and "không khớp" in t for t in self.out))
 
     def test_preview_changes_nothing(self):
         before = (self.root / services.SERVER_FILE).read_text(encoding="utf-8")
         self.assertEqual(self.push(with_vlan40(INTENT), yes=False), 2)
         self.assertEqual((self.root / services.SERVER_FILE).read_text(encoding="utf-8"), before)
-        self.assertEqual(self.run.calls, [])
+        self.assertEqual(self.run.changed(), [])
         self.assertTrue(any("+dhcp-relay=192.168.40.1" in t for t in self.out))
 
     def test_apply_writes_restarts_only_the_affected_and_audits(self):
         d = with_vlan40(INTENT)
         self.assertEqual(self.push(d, yes=True), 0)
         self.assertEqual(services.drift(d, self.root), {})
-        self.assertEqual(sorted(self.run.nodes()), ["r1", "srv"])
-        conf = {n: c[-1] for n, c in self.run.calls}
+        self.assertEqual(services.device_drift(d, self.run), {})
+        self.assertEqual(self.run.changed(), ["r1", "srv"])
+        conf = {n: c[-1] for n, c in self.run.calls if "--conf-file" in c[-1]}
         self.assertIn("--conf-file=/etc/dnsmasq.conf", conf["srv"])
         self.assertIn("--conf-file=/etc/dnsmasq-relay.conf", conf["r1"])
         conn = audit.connect(self.db)
@@ -163,11 +211,12 @@ class TestPush(Sandbox):
         conn.close()
 
     def test_a_failed_restart_is_reported_and_audited(self):
-        self.assertEqual(self.push(with_vlan40(INTENT), yes=True, run=FakeRun(fail_on={"r1"})), 4)
+        run = FakeRun(files=on_devices(INTENT), fail_on={"r1"})
+        self.assertEqual(self.push(with_vlan40(INTENT), yes=True, run=run), 4)
         conn = audit.connect(self.db)
         self.assertEqual(conn.execute("SELECT result FROM audit").fetchone()["result"], "LỖI")
         conn.close()
-        self.assertTrue(any("KHÔNG khởi động được" in t for t in self.out))
+        self.assertTrue(any("r1: LỖI" in t for t in self.out))
 
     def test_no_audit_log_no_change(self):
         """Fail-closed như apply: không ghi được nhật ký thì không được đụng vào mạng."""
@@ -180,7 +229,7 @@ class TestPush(Sandbox):
         finally:
             os.chmod(self.root, 0o700)
         self.assertEqual(code, 5)
-        self.assertEqual(self.run.calls, [])
+        self.assertEqual(self.run.changed(), [])
 
 
 class TestUp(Sandbox):
@@ -216,7 +265,14 @@ class TestUp(Sandbox):
         d["clients"].pop("laptop-eng")
         run = FakeRun()
         services.up(d, root=self.root, run=run, say=self.say)
-        self.assertEqual([c for n, c in run.calls if n == "r2"], [services.STOP_CMD])
+        r2 = [c for n, c in run.calls if n == "r2"]
+        self.assertEqual(r2[-1], services.STOP_CMD)
+        self.assertFalse(any("--conf-file" in c[-1] for c in r2))
+
+    def test_up_installs_every_file_on_its_device_and_reads_it_back(self):
+        run = FakeRun()
+        self.assertEqual(services.up(INTENT, root=self.root, run=run, say=self.say), 0)
+        self.assertEqual(services.device_drift(INTENT, run), {})
 
     def test_up_also_rewrites_drifted_files(self):
         p = self.root / services.SERVER_FILE
@@ -230,15 +286,23 @@ class TestUp(Sandbox):
 
 
 class TestCli(unittest.TestCase):
-    def run_cli(self, *argv):
+    def run_cli(self, *argv, run=None):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = services.main(list(argv))
+            code = services.main(list(argv), run=run or FakeRun(files=on_devices(INTENT)))
         return code, buf.getvalue()
 
-    def test_status_of_the_repository(self):
+    def test_status_when_devices_and_repo_match(self):
         code, out = self.run_cli("--intent", str(ROOT / "intent" / "network.yml"))
-        self.assertEqual((code, out.strip()), (0, "Cấu hình DHCP/DNS khớp intent."))
+        self.assertEqual((code, out.strip()), (0, "Cấu hình DHCP/DNS trên thiết bị và trong repo khớp intent."))
+
+    def test_status_shows_a_stale_device(self):
+        stale = on_devices(INTENT)
+        stale[("r2", "/etc/dnsmasq-relay.conf")] = "cũ\n"
+        code, out = self.run_cli("--intent", str(ROOT / "intent" / "network.yml"), run=FakeRun(files=stale))
+        self.assertEqual(code, 2)
+        self.assertIn("(trên r2)", out)
+        self.assertIn("1 file trên thiết bị, 0 file trong repo", out)
 
     def test_invalid_intent_is_refused(self):
         with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False, encoding="utf-8") as fh:
