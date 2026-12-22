@@ -74,6 +74,21 @@ NOT_REMEDIABLE = {
     ("device.reachable", "down"): "không tới được thiết bị thì apply cũng không chạy được, "
                                   "cần người khởi động lại",
     ("device.unknown", "extra"): "thiết bị không có trong intent, cần người quyết định",
+    # Ngày 57: DHCP/DNS mới chỉ giám sát; người vận hành sửa bằng netauto.services (có nhật ký kiểm toán)
+    ("service.reachable", "missing"): "máy chủ DHCP/DNS không có trong lab: cần dựng lại lab",
+    ("service.reachable", "down"): "không tới được máy chủ DHCP/DNS, cần người khởi động lại container",
+    ("service.address", "wrong"): "DHCP/DNS chưa có tự sửa; dựng lại bằng netauto.services --up",
+    ("service.dhcp", "down"): "DHCP/DNS chưa có tự sửa; người vận hành chạy netauto.services --push --yes",
+    ("service.dns", "down"): "DHCP/DNS chưa có tự sửa; người vận hành chạy netauto.services --push --yes",
+    ("service.dns", "wrong"): "bản ghi DNS sai: xem diff rồi netauto.services --push --yes",
+    ("service.config", "wrong"): "cấu hình lệch intent: người vận hành xem diff rồi netauto.services --push --yes",
+    ("service.relay", "down"): "DHCP/DNS chưa có tự sửa; người vận hành chạy netauto.services --push --yes",
+    ("service.relay", "wrong"): "cấu hình relay lệch intent: xem diff rồi netauto.services --push --yes",
+    ("client.reachable", "missing"): "máy khách không có trong lab: cần dựng lại lab",
+    ("client.reachable", "down"): "không tới được máy khách, cần người khởi động lại container",
+    ("client.lease", "missing"): "thường là hệ quả của lỗi máy chủ hoặc relay; xử lý gốc trước",
+    ("client.lease", "wrong"): "địa chỉ sai: kiểm tra giữ chỗ trong intent và MAC của máy khách",
+    ("client.dns", "down"): "thường là hệ quả của lỗi máy chủ DNS hoặc định tuyến; xử lý gốc trước",
     ("perf.flow", "down"): "là triệu chứng, được gắn vào sự cố gốc, không sửa riêng",
     ("perf.flow", "degraded"): "là triệu chứng, được gắn vào sự cố gốc, không sửa riêng",
 }

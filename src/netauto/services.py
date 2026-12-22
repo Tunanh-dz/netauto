@@ -250,17 +250,39 @@ def up(intent: dict, root: Path = ROOT, run=transport.run, say=print) -> int:
     return 0 if ok else 4
 
 
+def dnsmasq_nodes(intent: dict) -> list[str]:
+    """Máy phải có dnsmasq chạy: máy chủ, và router có VLAN cần relay."""
+    return [intent["services"]["server"]["node"]] + [r for r in sorted(intent["routers"]) if relay_vlans(intent, r)]
+
+
+def dead_nodes(intent: dict, run=transport.run) -> list[str]:
+    """Ngày 57: máy mà dnsmasq KHÔNG chạy (cấu hình có thể vẫn đúng)."""
+    out = []
+    for n in dnsmasq_nodes(intent):
+        try:
+            if not run(n, ["pgrep", "-x", "dnsmasq"]).ok:
+                out.append(n)
+        except OSError:
+            pass
+    return out
+
+
 def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=transport.run,
          audit_db: str = audit.DB_PATH, say=print) -> int:
     """0 = không có gì đổi hoặc áp dụng xong; 2 = chỉ xem trước; 4 = có máy cài / khởi động lại lỗi;
     5 = không mở được nhật ký kiểm toán (fail-closed, chưa đụng gì).
 
-    Máy cần đẩy = máy mà file TRÊN THIẾT BỊ lệch intent (đọc thẳng, không suy từ repo)."""
+    Máy cần đẩy = máy mà file TRÊN THIẾT BỊ lệch intent (đọc thẳng, không suy từ repo), cộng máy
+    mà dnsmasq đã chết (Ngày 57: cấu hình đúng nhưng tiến trình chết thì chỉ cần khởi động lại)."""
     on_dev, in_repo = device_drift(intent, run), drift(intent, root)
-    if not on_dev and not in_repo:
-        say("Cấu hình DHCP/DNS trên thiết bị và trong repo đã khớp intent. Không có gì thay đổi.")
+    dead = [n for n in dead_nodes(intent, run) if n not in {owner(rel, intent) for rel in on_dev}]
+    if not on_dev and not in_repo and not dead:
+        say("Cấu hình DHCP/DNS trên thiết bị và trong repo đã khớp intent, dnsmasq đang chạy. "
+            "Không có gì thay đổi.")
         return 0
-    nodes = sorted({owner(rel, intent) for rel in on_dev})
+    nodes = sorted({owner(rel, intent) for rel in on_dev} | set(dead))
+    if dead:
+        say(f"dnsmasq không chạy trên: {', '.join(dead)} (cấu hình vẫn đúng, chỉ cần khởi động lại)")
     for rel, (have, want) in on_dev.items():
         say(diff_text(rel, have, want, f"trên {owner(rel, intent)}"))
     for rel in sorted(set(in_repo) - set(on_dev)):
@@ -270,7 +292,7 @@ def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=trans
     if not yes:
         say("Chỉ xem trước. Thêm --yes để áp dụng.")
         return 2
-    if not on_dev:                               # chỉ sửa bản lưu: mạng không đổi, không cần nhật ký
+    if not on_dev and not dead:                  # chỉ sửa bản lưu: mạng không đổi, không cần nhật ký
         for rel, (_, want) in in_repo.items():
             write_in_place(Path(root) / rel, want)
         say(f"Đã ghi lại {len(in_repo)} file trong repo. Thiết bị không đổi.")
@@ -287,11 +309,13 @@ def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=trans
     for rel in sorted(on_dev):
         n = owner(rel, intent)
         results[n] = install(rel, intent, run, say) and restart_node(n, intent, run, say)
+    for n in dead:
+        results[n] = restart_node(n, intent, run, say)
     changes = set(on_dev) | set(in_repo)
     code = 0 if all(results.values()) else 4
     result = "THÀNH CÔNG" if code == 0 else "LỖI"
     entry = audit.new_entry(intent_path, nodes, False, result, code, time.monotonic() - started,
-                            {"tool": "netauto.services --push", "files": sorted(changes),
+                            {"tool": "netauto.services --push", "files": sorted(changes), "dead": dead,
                              "restarted": {n: ("ok" if v else "lỗi") for n, v in results.items()}})
     try:
         say(f"Nhật ký kiểm toán: #{audit.record(conn, entry)} ({result})")
@@ -300,7 +324,8 @@ def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=trans
     finally:
         conn.close()
     for n, v in results.items():
-        say(f"   {n}: {'đã cài, đọc lại khớp, dnsmasq đang chạy' if v else 'LỖI: xem dòng LỖI ở trên'}")
+        ok_text = "đã khởi động lại dnsmasq" if n in dead else "đã cài, đọc lại khớp, dnsmasq đang chạy"
+        say(f"   {n}: {ok_text if v else 'LỖI: xem dòng LỖI ở trên'}")
     return code
 
 
@@ -324,8 +349,12 @@ def main(argv=None, run=transport.run) -> int:
         return up(intent, run=run)
     if args.push:
         return push(intent, args.intent, args.yes, run=run, audit_db=args.audit_db)
-    on_dev, in_repo = device_drift(intent, run), drift(intent)
+    on_dev, in_repo, dead = device_drift(intent, run), drift(intent), dead_nodes(intent, run)
+    if dead:
+        print(f"dnsmasq không chạy trên: {', '.join(dead)}. Khởi động lại: python3 -m netauto.services --push --yes")
     if not on_dev and not in_repo:
+        if dead:
+            return 2
         print("Cấu hình DHCP/DNS trên thiết bị và trong repo khớp intent.")
         return 0
     for rel, (have, want) in on_dev.items():

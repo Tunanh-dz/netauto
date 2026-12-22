@@ -79,7 +79,7 @@ def feature_names(intent: dict) -> list[str]:
 
 def step_vector(snapshot: dict, probes: list, intent: dict) -> list[float]:
     """Hàm thuần: một snapshot + kết quả ping của vòng đó → vector số theo feature_names."""
-    findings = check_snapshot(snapshot, intent)
+    findings = check_snapshot(snapshot, intent, services=False)   # Ngày 57: AI chỉ nhìn phần lõi
     level = {}
     for f in findings:
         key = f"{f.check}@{f.node}:{f.kind}"

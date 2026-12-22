@@ -19,6 +19,10 @@ LAYER = {
     "router.ospf": 2,
     "router.route": 3,
     "perf.flow": 4,
+    # Ngày 57: dịch vụ chạy trên nền mạng: đứt định tuyến làm hỏng relay, máy chủ hỏng làm máy khách hỏng
+    "service.reachable": 5, "service.address": 5, "service.dhcp": 5, "service.dns": 5,
+    "service.config": 5, "service.relay": 5,
+    "client.reachable": 6, "client.lease": 6, "client.dns": 6,
 }
 
 

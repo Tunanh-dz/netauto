@@ -138,6 +138,8 @@ class TestFeatureNames(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(dataset.__file__), "check.py"), encoding="utf-8").read()
         emitted = set(re.findall(r'Finding\([^,]+,\s*"([a-z.]+)",\s*"[a-z]+",\s*"([a-z]+)"', src))
         emitted.discard(("device.unknown", "extra"))       # thiết bị lạ không thuộc intent: không có cột
+        # Ngày 57: DHCP/DNS cố ý nằm ngoài bộ đặc trưng (step_vector dùng check_snapshot(services=False))
+        emitted = {p for p in emitted if not p[0].startswith(("service.", "client."))}
         known = {(c, k) for _, checks in dataset.CHECK_KINDS for c, kinds in checks for k in kinds}
         self.assertTrue(emitted)
         self.assertEqual(emitted - known, set())
@@ -148,7 +150,7 @@ class TestStepVector(unittest.TestCase):
         return dict(zip(dataset.feature_names(INTENT), dataset.step_vector(snap, probes, INTENT)))
 
     def test_the_healthy_snapshot_is_really_healthy(self):
-        self.assertEqual(check_snapshot(snapshot(iso(0)), INTENT), [])
+        self.assertEqual(check_snapshot(snapshot(iso(0)), INTENT, services=False), [])
 
     def test_healthy_network_is_all_zero_and_full_health(self):
         v = self.vec(snapshot(iso(0)), probe_rows())

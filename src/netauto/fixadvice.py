@@ -73,6 +73,23 @@ def _human_steps(node, code, kind, scope, intent) -> list:
                                f"docker exec {box} sh -c \"bridge vlan del dev {port} vid {vid or '<vid>'} && "
                                f"bridge vlan add dev {port} vid {vid or '<vid>'}\""))
         return steps
+    if code.startswith("service."):
+        steps = [_step("Xem cấu hình DHCP/DNS trên thiết bị có lệch intent không (chỉ đọc):",
+                       "python3 -m netauto.services"),
+                 _step("Xem nhật ký dnsmasq của thiết bị:",
+                       f"docker exec {box} tail -20 /var/log/dnsmasq" + ("-relay" if code == "service.relay" else "")
+                       + ".log")]
+        if code in ("service.reachable", "service.address"):
+            steps.insert(0, _step("Kiểm tra container máy chủ còn chạy không:", f"docker ps -a --filter name={box}"))
+        return steps + [_step("Cài lại cấu hình theo intent và khởi động lại dnsmasq (có nhật ký kiểm toán):",
+                              "python3 -m netauto.services --push --yes")]
+    if code.startswith("client."):
+        return [_step("Nếu đang có sự cố của máy chủ DHCP/DNS hoặc relay, xử lý nó trước: máy khách chỉ là hệ quả."),
+                _step("Xem nhật ký xin địa chỉ của máy khách:", f"docker exec {box} cat /tmp/dhcp.log"),
+                _step("Cho máy khách xin lại địa chỉ ngay:",
+                      f"docker exec {box} sh -c 'kill -USR1 $(cat /tmp/udhcpc.pid)'"),
+                _step("Nếu chương trình xin địa chỉ đã chết, dựng lại phần DHCP/DNS của lab:",
+                      "python3 -m netauto.services --up")]
     if code == "device.unknown":
         return [_step("Có thiết bị không được khai báo trong ý định. Nếu là thiết bị mới hợp lệ: khai báo vào "
                       "intent/network.yml. Nếu không: gỡ nó khỏi lab."),

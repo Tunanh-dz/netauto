@@ -532,6 +532,9 @@ CATEGORY = {
     "switch.access": "vlan", "host.gateway": "vlan",
     "perf.flow": "flow",
     "device.reachable": "device", "device.unknown": "device",
+    "service.reachable": "service", "service.address": "service", "service.dhcp": "service",
+    "service.dns": "service", "service.config": "service", "service.relay": "service",
+    "client.reachable": "client", "client.lease": "client", "client.dns": "client",
 }
 EVENT_WINDOW_S = 24 * 3600
 EVENT_STATES = ("all", "open", "closed")

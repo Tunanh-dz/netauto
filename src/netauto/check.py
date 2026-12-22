@@ -3,6 +3,7 @@
 Chạy: python3 -m netauto.check [--snapshot file.json] [--intent file.yml]
 """
 import argparse
+import hashlib
 import ipaddress
 import json
 import sys
@@ -149,9 +150,127 @@ def _node_scope(node: str, intent: dict) -> tuple:
 ROLES = [("routers", check_router), ("switches", check_switch), ("hosts", check_host)]
 
 
-def check_snapshot(snapshot: dict, intent: dict) -> list[Finding]:
+# ---------------------------------------------------------------- Ngày 57: DHCP + DNS
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def check_server(node, device, intent):
+    from netauto import services                 # nạp chậm: services cần intent đầy đủ
+    svc = intent["services"]
+    scope = tuple(sorted(svc["dhcp"]["pools"]))
+    want_ip, dns_ip = svc["server"]["ip"], str(ipaddress.ip_interface(svc["server"]["ip"]).ip)
+    out = []
+    eth1 = {i["name"]: i for i in device["interfaces"]}.get("eth1")
+    if eth1 is None or want_ip not in eth1["addresses"]:
+        out.append(Finding(node, "service.address", "critical", "wrong",
+                           f"máy chủ thiếu địa chỉ {want_ip} trên eth1: relay không gửi tới được", scope=scope))
+    s = device.get("service") or {}
+    if not s.get("dnsmasq"):
+        out.append(Finding(node, "service.dhcp", "critical", "down",
+                           "dnsmasq không chạy: máy mới không xin được địa chỉ, không tra được tên miền "
+                           "(máy đang có địa chỉ vẫn dùng được tới khi hết hạn thuê)", scope=scope))
+        return out
+    name = f"{svc['server']['node']}.{svc['domain']}"
+    if s.get("dns") is None:
+        out.append(Finding(node, "service.dns", "critical", "down", f"tra {name} trên máy chủ không có trả lời",
+                           scope=scope))
+    elif s["dns"] != dns_ip:
+        out.append(Finding(node, "service.dns", "critical", "wrong", f"tra {name} ra {s['dns']}, phải là {dns_ip}",
+                           scope=scope))
+    if s.get("config_sha") != _sha(services.server_conf(intent)):
+        out.append(Finding(node, "service.config", "warning", "wrong",
+                           "cấu hình dnsmasq trên máy chủ lệch intent (xem: python3 -m netauto.services)",
+                           scope=scope))
+    return out
+
+
+def check_relay(node, device, intent):
+    from netauto import services
+    vids = services.relay_vlans(intent, node)
+    s = device.get("service") or {}
+    if not s.get("dnsmasq"):
+        return [Finding(node, "service.relay", "critical", "down",
+                        f"relay DHCP không chạy: máy ở VLAN {', '.join(map(str, vids))} không xin được địa chỉ",
+                        scope=tuple(vids))]
+    if s.get("config_sha") != _sha(services.relay_conf(intent, node)):
+        return [Finding(node, "service.relay", "warning", "wrong",
+                        "cấu hình relay lệch intent (xem: python3 -m netauto.services)", scope=tuple(vids))]
+    return []
+
+
+def check_client(node, device, intent):
+    spec = intent["clients"][node]
+    vid, scope = spec["vlan"], (spec["vlan"],)
+    net = ipaddress.ip_network(intent["vlans"][vid]["subnet"])
+    eth1 = {i["name"]: i for i in device["interfaces"]}.get("eth1") or {"addresses": []}
+    addrs = [ipaddress.ip_interface(a) for a in eth1["addresses"] if ":" not in a]
+    if not addrs:
+        return [Finding(node, "client.lease", "critical", "missing", "chưa xin được địa chỉ IP qua DHCP",
+                        scope=scope)]
+    ip = addrs[0].ip
+    out = []
+    if ip not in net:
+        out.append(Finding(node, "client.lease", "critical", "wrong", f"nhận {ip}, không thuộc mạng {net}",
+                           scope=scope))
+    elif "ip" in spec and str(ip) != str(spec["ip"]):
+        out.append(Finding(node, "client.lease", "critical", "wrong",
+                           f"nhận {ip} thay vì địa chỉ giữ chỗ {spec['ip']} (MAC hoặc giữ chỗ sai?)", scope=scope))
+    elif "ip" not in spec:
+        pool = intent["services"]["dhcp"]["pools"][vid]
+        if not ipaddress.ip_address(str(pool["start"])) <= ip <= ipaddress.ip_address(str(pool["end"])):
+            out.append(Finding(node, "client.lease", "warning", "wrong",
+                               f"nhận {ip}, ngoài dải cấp phát {pool['start']}–{pool['end']} (có người đặt tay?)",
+                               scope=scope))
+    if not (device.get("service") or {}).get("dns"):
+        out.append(Finding(node, "client.dns", "critical", "down",
+                           "không tra được tên miền qua DNS mà DHCP cấp", scope=scope))
+    return out
+
+
+def check_services(devices: dict, intent: dict) -> list[Finding]:
+    svc = intent.get("services")
+    if not svc:
+        return []
+    srv = svc["server"]["node"]
+    scope = tuple(sorted(svc["dhcp"]["pools"]))
+    dev = devices.get(srv)
+    if dev is None:
+        out = [Finding(srv, "service.reachable", "critical", "missing", "máy chủ DHCP/DNS không có trong snapshot",
+                       scope=scope)]
+    elif not dev["reachable"]:
+        out = [Finding(srv, "service.reachable", "critical", "down", "không truy cập được máy chủ DHCP/DNS",
+                       scope=scope)]
+    else:
+        out = check_server(srv, dev, intent)
+    for router, vids in sorted((svc.get("relay") or {}).items()):
+        dev = devices.get(router)
+        if vids and dev and dev["reachable"]:            # router mất kết nối đã có device.reachable
+            out += check_relay(router, dev, intent)
+    for name, spec in sorted((intent.get("clients") or {}).items()):
+        dev = devices.get(name)
+        if dev is None:
+            out.append(Finding(name, "client.reachable", "critical", "missing", "máy khách không có trong snapshot",
+                               scope=(spec["vlan"],)))
+        elif not dev["reachable"]:
+            out.append(Finding(name, "client.reachable", "critical", "down", "không truy cập được máy khách",
+                               scope=(spec["vlan"],)))
+        else:
+            out += check_client(name, dev, intent)
+    return out
+
+
+def service_nodes(intent: dict) -> set:
+    svc = intent.get("services") or {}
+    return ({svc["server"]["node"]} if svc.get("server") else set()) | set(intent.get("clients") or {})
+
+
+def check_snapshot(snapshot: dict, intent: dict, services: bool = True) -> list[Finding]:
+    """services=False: chỉ phần lõi (routers, switches, hosts), đúng như lúc thu dữ liệu huấn luyện AI.
+    Bộ đặc trưng và điểm sức khỏe trong vector của AI dùng chế độ này, nên thêm DHCP/DNS không làm
+    lệch mô hình."""
     devices = {d["node"]: d for d in snapshot["devices"]}
-    findings, known = [], set()
+    findings, known = [], set(service_nodes(intent))
     for section, fn in ROLES:
         for node in intent[section]:
             known.add(node)
@@ -170,6 +289,8 @@ def check_snapshot(snapshot: dict, intent: dict) -> list[Finding]:
         if node not in known:
             findings.append(Finding(node, "device.unknown", "warning", "extra",
                                     "thiết bị không có trong intent"))
+    if services:
+        findings += check_services(devices, intent)
     return findings
 
 

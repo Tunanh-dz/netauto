@@ -55,6 +55,7 @@ class DeviceState:
     errors: list[str] = field(default_factory=list)
     ospf_facts: list[str] | None = None   # None = chưa đọc được; [] = đã đọc, không có cấu hình OSPF
     ip_forward: int | None = None         # giá trị sysctl net.ipv4.ip_forward (chỉ router)
+    service: dict | None = None           # Ngày 57: DHCP/DNS (máy chủ, relay trên router, máy khách)
 
 @dataclass
 class Snapshot:

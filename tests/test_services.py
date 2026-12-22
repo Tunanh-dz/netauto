@@ -62,8 +62,8 @@ class FakeRun:
         return [n for n, _ in self.calls]
 
     def changed(self):
-        """Máy bị đụng tới (có lệnh khác `cat <file>`)."""
-        return sorted({n for n, c in self.calls if c[0] != "cat"})
+        """Máy bị đụng tới (có lệnh khác `cat <file>` và `pgrep`)."""
+        return sorted({n for n, c in self.calls if c[0] not in ("cat", "pgrep")})
 
 
 class TestRender(unittest.TestCase):
@@ -181,6 +181,25 @@ class TestPush(Sandbox):
         self.assertEqual(self.run.changed(), [])
         self.assertEqual(services.drift(INTENT, self.root), {})
         self.assertFalse(os.path.exists(self.db))
+
+    def test_a_dead_dnsmasq_with_correct_config_is_restarted(self):
+        """Ngày 57: giám sát báo service.dhcp down, lời khuyên là --push --yes; lệnh đó phải làm được
+        việc dù cấu hình không lệch: khởi động lại đúng máy có dnsmasq chết, có nhật ký kiểm toán."""
+        class Dead(FakeRun):
+            def __call__(self, node, cmd, timeout=10):
+                if cmd[:2] == ["pgrep", "-x"]:
+                    self.calls.append((node, cmd))
+                    return Result(node != "srv", "", "", 0 if node != "srv" else 1)
+                return super().__call__(node, cmd, timeout)
+        run = Dead(files=on_devices(INTENT))
+        self.assertEqual(self.push(INTENT, yes=True, run=run), 0)
+        touched = [(n, c) for n, c in run.calls if c[0] not in ("cat", "pgrep")]
+        self.assertEqual([n for n, _ in touched], ["srv"])
+        self.assertIn("--conf-file=/etc/dnsmasq.conf", touched[0][1][-1])
+        self.assertTrue(any("dnsmasq không chạy trên: srv" in t for t in self.out))
+        conn = audit.connect(self.db)
+        self.assertIn('"dead": ["srv"]', conn.execute("SELECT detail FROM audit").fetchone()["detail"])
+        conn.close()
 
     def test_a_device_that_reads_back_wrong_is_an_error(self):
         run = FakeRun(files=on_devices(INTENT), corrupt={"srv"})
