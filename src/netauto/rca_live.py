@@ -192,7 +192,7 @@ def steps_from(conn, intent: dict, first_snapshot: int, n: int = STEPS, before=N
     đóng (không tính nó và các vòng sau: mạng đã lành, đọc vào sẽ pha loãng ý kiến)."""
     rows = conn.execute("SELECT id, data FROM snapshots WHERE id >= ? AND id < ? ORDER BY id LIMIT ?",
                         (first_snapshot, before if before is not None else 2 ** 62, n)).fetchall()
-    return [(sid, dataset.step_vector(json.loads(data), dataset._probes_of(conn, sid), intent))
+    return [(sid, dataset.step_vector(db.decode_data(data), dataset._probes_of(conn, sid), intent))
             for sid, data in rows]
 
 

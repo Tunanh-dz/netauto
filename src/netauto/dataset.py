@@ -110,7 +110,7 @@ def window(conn, inj: dict) -> list[tuple]:
     for sid, taken_at, data in cur:
         if incidents.duration_s(taken_at, inj["restored_at"]) <= END_GUARD_S:
             break
-        out.append((sid, taken_at, json.loads(data)))
+        out.append((sid, taken_at, db.decode_data(data)))
     return out
 
 
@@ -223,7 +223,7 @@ def normal_sample(conn, win: list[tuple], intent: dict) -> dict:
     first = win[0][1]
     steps = []
     for sid, taken_at in win:
-        data = json.loads(conn.execute("SELECT data FROM snapshots WHERE id = ?", (sid,)).fetchone()[0])
+        data = db.decode_data(conn.execute("SELECT data FROM snapshots WHERE id = ?", (sid,)).fetchone()[0])
         steps.append({"snapshot_id": sid, "t": round(incidents.duration_s(first, taken_at), 1),
                       "x": step_vector(data, _probes_of(conn, sid), intent)})
     return {"injection_id": None, "label": "normal", "node": None, "status": "normal",
