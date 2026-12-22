@@ -187,9 +187,23 @@ def install(rel: str, intent: dict, run, say) -> bool:
     return True
 
 
+def alive_cmd(name: str) -> list[str]:
+    """Ngày 57b: tiến trình `name` có đang SỐNG không. Không dùng `pgrep` trần: container của lab chạy
+    `sleep infinity` làm PID 1, không ai "nhặt" tiến trình con đã chết, nên dnsmasq bị giết thành
+    zombie (trạng thái Z) mà pgrep vẫn tìm thấy. Ở đây chỉ tính tiến trình không ở trạng thái Z."""
+    script = (f"for p in $(pgrep -x {name}); do "
+              "s=$(awk '/^State:/{print $2}' /proc/$p/status 2>/dev/null); "
+              '[ -n "$s" ] && [ "$s" != Z ] && exit 0; done; exit 1')
+    return ["sh", "-c", script]
+
+
+DNSMASQ_ALIVE = alive_cmd("dnsmasq")
+
+
 def restart_cmd(kind: str) -> list[str]:
     conf = IN_CONTAINER[kind]
-    return ["sh", "-c", f"pkill dnsmasq 2>/dev/null; sleep 0.3; dnsmasq --conf-file={conf} && pgrep dnsmasq"]
+    return ["sh", "-c", f"pkill dnsmasq 2>/dev/null; sleep 0.3; dnsmasq --conf-file={conf} && "
+                        f"{DNSMASQ_ALIVE[2]}"]
 
 
 STOP_CMD = ["sh", "-c", "pkill dnsmasq 2>/dev/null; true"]
@@ -260,7 +274,7 @@ def dead_nodes(intent: dict, run=transport.run) -> list[str]:
     out = []
     for n in dnsmasq_nodes(intent):
         try:
-            if not run(n, ["pgrep", "-x", "dnsmasq"]).ok:
+            if not run(n, DNSMASQ_ALIVE).ok:
                 out.append(n)
         except OSError:
             pass

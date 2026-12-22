@@ -2,6 +2,12 @@
 gốc / hệ quả, và quan trọng nhất: AI vẫn chỉ nhìn phần lõi như lúc huấn luyện."""
 import copy
 import hashlib
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -165,7 +171,7 @@ class FakeRun:
         self.missing = set(missing)
 
     def __call__(self, node, cmd, timeout=10):
-        if cmd[0] == "pgrep":
+        if cmd == services.DNSMASQ_ALIVE:
             return Result(node not in self.missing, "7\n", "", 0 if node not in self.missing else 1)
         if cmd[0] == "sha256sum":
             return Result(True, f"abc123  {cmd[1]}\n", "", 0)
@@ -176,6 +182,31 @@ class FakeRun:
         if cmd[:2] == ["ip", "-j"]:
             return Result(True, "[]", "", 0)
         return Result(True, "", "", 0)
+
+
+@unittest.skipUnless(shutil.which("pgrep") and shutil.which("awk"), "cần pgrep và awk")
+class TestZombieIsNotAlive(unittest.TestCase):
+    """Ngày 57b, đúng sự cố thật: `pkill dnsmasq` trên srv để lại zombie, pgrep vẫn thấy, monitor tưởng
+    dnsmasq còn sống. Chạy thật lệnh kiểm tra với một tiến trình tên lạ (không đụng dnsmasq của máy)."""
+
+    def test_a_live_process_counts_a_zombie_does_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "netautoz9")
+            shutil.copy(shutil.which("sleep"), exe)
+            cmd = services.alive_cmd("netautoz9")
+            self.assertNotEqual(subprocess.run(cmd).returncode, 0)            # chưa có tiến trình nào
+            proc = subprocess.Popen([exe, "30"])
+            try:
+                time.sleep(0.2)
+                self.assertEqual(subprocess.run(cmd).returncode, 0)           # đang sống
+                os.kill(proc.pid, signal.SIGKILL)
+                time.sleep(0.3)                                              # chưa wait(): thành zombie
+                found = subprocess.run(["pgrep", "-x", "netautoz9"], capture_output=True)
+                self.assertEqual(found.returncode, 0, "pgrep trần vẫn thấy zombie")
+                self.assertNotEqual(subprocess.run(cmd).returncode, 0)        # lệnh mới thì không
+            finally:
+                proc.kill()
+                proc.wait()
 
 
 class TestCollector(unittest.TestCase):

@@ -57,7 +57,8 @@ def collect_service(node: str, role: str, extra: dict) -> dict:
         return {"dns": _dig(node, extra["dns_name"])}            # tra qua resolv.conf mà DHCP cấp
     conf = "/etc/dnsmasq.conf" if role == "server" else "/etc/dnsmasq-relay.conf"
     sha = run(node, ["sha256sum", conf])
-    out = {"dnsmasq": run(node, ["pgrep", "-x", "dnsmasq"]).ok,
+    from netauto.services import DNSMASQ_ALIVE      # bỏ qua zombie (Ngày 57b)
+    out = {"dnsmasq": run(node, DNSMASQ_ALIVE).ok,
            "config_sha": _first_word(sha.stdout) if sha.ok else None}
     if role == "server":
         out["dns"] = _dig(node, extra["dns_name"], extra["dns_server"])
