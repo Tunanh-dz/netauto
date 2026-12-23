@@ -98,7 +98,7 @@ class TestDraft(unittest.TestCase):
         self.assertTrue(any("DHCP" in s for s in res["plan"]["summary"]))
 
     def test_the_form_checks_still_apply(self):
-        res = run('{"action": "create_department", "name": "Kho", "vlan": 20, "router": "r2"}')
+        res = run('{"action": "create_department", "name": "Kho", "vlan": 20, "router": "r2"}', "tạo phòng Kho vlan 20 r2")
         self.assertFalse(res["ok"])
         self.assertEqual((res["stage"], res["error"]), ("plan", "VLAN 20 đã tồn tại."))
         res = run('{"action": "remove_department", "vlan": 10}', "xóa phòng Sales")
@@ -176,11 +176,11 @@ class TestGemini(unittest.TestCase):
         self.assertEqual(llm("P"), '{"action": "ask", "question": "?"}')
         req, _ = op.requests[0]
         self.assertNotIn(SECRET, req.full_url)
-        self.assertTrue(req.full_url.endswith("/models/gemini-2.5-flash:generateContent"))
+        self.assertTrue(req.full_url.endswith("/models/gemini-3.5-flash-lite:generateContent"))
         self.assertEqual(req.get_header("X-goog-api-key"), SECRET)
         cfg = json.loads(req.data)["generationConfig"]
         self.assertEqual((cfg["temperature"], cfg["responseMimeType"]), (0, "application/json"))
-        self.assertEqual(llm.label, "gemini:gemini-2.5-flash")
+        self.assertEqual(llm.label, "gemini:gemini-3.5-flash-lite")
 
     def test_errors_are_explained_without_the_key(self):
         for code, words in ((429, "hạn mức"), (401, "khóa"), (404, "model")):
