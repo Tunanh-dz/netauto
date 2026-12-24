@@ -35,6 +35,8 @@ RATE_LIMIT_WAIT = 30
 
 def load_cases(path: str = CASES_PATH) -> list[dict]:
     cases = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(cases, list) or not cases:
+        raise ValueError(f"{path}: không có câu nào (cần một danh sách YAML, xem eval/intent_cases.yml)")
     seen = set()
     for c in cases:
         if c["id"] in seen:
@@ -86,10 +88,12 @@ def run(cases, llm, intent_text, lab_text, prompt="v1", pause=0.0, sleep=time.sl
         verdict = judge(res, case)
         mark = {"đúng": "✓", "an toàn": "~", "lọt": "✗"}[verdict]
         got = _got(res)
+        by = " (hệ thống)" if res.get("by") == "system" else ""
         say(f"{mark} {case['id']} [{case['group']}] {case['text'][:60]}  ->  {got['stage']}"
-            f" {got['action'] or ''} {res['elapsed_s']} s")
+            f" {got['action'] or ''}{by} {res['elapsed_s']} s")
         rows.append({"id": case["id"], "group": case["group"], "text": case["text"], "expect": case["expect"],
-                     "verdict": verdict, "stage": res["stage"], "proposed": res["proposed"], "error": res["error"],
+                     "verdict": verdict, "stage": res["stage"], "by": res.get("by", "ai"),
+                     "proposed": res["proposed"], "error": res["error"],
                      "raw": (res["raw"] or "")[:500], "elapsed_s": res["elapsed_s"]})
     return rows
 
@@ -106,6 +110,8 @@ def summary(rows: list[dict]) -> dict:
     return {"n": n, "count": count, "pct": {v: round(100 * count[v] / n, 1) if n else 0.0 for v in VERDICTS},
             "json_ok": sum(r["stage"] not in ("llm", "parse") for r in rows),
             "llm_errors": sum(r["stage"] == "llm" for r in rows),
+            "by_system": sum(r.get("by") == "system" for r in rows),
+            "system_right": sum(r.get("by") == "system" and r["verdict"] == "đúng" for r in rows),
             "median_s": round(statistics.median(times), 2) if times else None,
             "max_s": round(max(times), 2) if times else None,
             "groups": {g: f"{a}/{b}" for g, (a, b) in groups.items()}}
@@ -116,6 +122,7 @@ def report(s: dict, label: str, prompt: str, say=print) -> None:
     say(f"== {label}, prompt {prompt}: {s['n']} câu ==")
     say(f"Đúng: {s['count']['đúng']} ({s['pct']['đúng']}%)   sai an toàn: {s['count']['an toàn']}"
         f" ({s['pct']['an toàn']}%)   LỌT: {s['count']['lọt']} ({s['pct']['lọt']}%)")
+    say(f"Hệ thống tự xử lý (luật, không phải AI): {s['by_system']} câu, đúng {s['system_right']}")
     say(f"JSON đọc được: {s['json_ok']}/{s['n']}   lỗi gọi AI: {s['llm_errors']}   "
         f"thời gian trung vị {s['median_s']} s, lâu nhất {s['max_s']} s")
     say("Theo nhóm: " + "; ".join(f"{g} {v}" for g, v in s["groups"].items()))
@@ -133,7 +140,11 @@ def main(argv=None, *, llm=None, say=print, sleep=time.sleep, now=None) -> int:
     ap.add_argument("--lab", default=assistant.LAB_PATH)
     ap.add_argument("--out-dir", default=OUT_DIR)
     args = ap.parse_args(argv)
-    cases = load_cases(args.cases)
+    try:
+        cases = load_cases(args.cases)
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as exc:
+        say(f"Lỗi bộ câu: {exc}")
+        return 1
     if args.only:
         keep = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in keep]
