@@ -9,7 +9,7 @@ from pathlib import Path
 
 PAGE = Path(__file__).resolve().parent.parent / "src" / "netauto" / "static" / "index.html"
 
-GROUPS = [("Giám sát", ["overview", "map", "charts", "incidents"]),
+GROUPS = [("Giám sát", ["overview", "charts", "incidents"]),
           ("Vận hành", ["actions", "fixes", "config"]),
           ("Đánh giá", ["measure", "audit"]),
           ("Quản trị", ["users"])]

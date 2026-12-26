@@ -133,7 +133,7 @@ class TestOverviewPage(unittest.TestCase):
     def setUpClass(cls):
         cls.html = PAGE.read_text(encoding="utf-8")
         a = cls.html.index('id="tab-overview"')
-        cls.overview = cls.html[a:cls.html.index('id="tab-map"')]
+        cls.overview = cls.html[a:cls.html.index('id="tab-charts"')]
 
     def fn(self, name):
         return re.search(r"function " + name + r"\(.*?\n\}", self.html, re.S).group(0)

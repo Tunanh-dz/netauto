@@ -28,7 +28,7 @@ class TestOneWordForOneThing(Base):
 
 class TestOverviewKeepsOnlyTheEssentials(Base):
     def test_the_latency_table_is_gone_because_the_map_and_charts_already_show_it(self):
-        overview = self.panel("overview", "map")
+        overview = self.panel("overview", "charts")
         for element_id in ("widget-flows", "flows-bars"):
             self.assertNotIn('id="%s"' % element_id, overview)
         for name in ("renderFlowBars", "barCell"):
@@ -38,31 +38,25 @@ class TestOverviewKeepsOnlyTheEssentials(Base):
         self.assertNotIn("/api/topology", self.fn("refreshOverview"))
 
     def test_what_is_left(self):
-        overview = self.panel("overview", "map")
+        overview = self.panel("overview", "charts")
         for element_id in ("hero", "kpis", "widget-recent"):
             self.assertIn('id="%s"' % element_id, overview)
         self.assertEqual(overview.count('class="widget'), 1)
 
 
 class TestMap(Base):
-    def test_the_four_cards_became_one_line(self):
-        body = self.fn("renderMapSummary")
+    """Ngày 63: sơ đồ chuyển về Tổng quan, tab Sơ đồ riêng không còn."""
+
+    def test_there_is_only_one_map(self):
+        self.assertNotIn('id="tab-map"', self.html)
+        self.assertNotIn('data-tab="map"', self.html)
+        self.assertEqual(self.html.count('id="net"'), 1)
+
+    def test_the_numbers_are_one_line_under_the_map(self):
+        body = self.fn("renderNetStats")
         self.assertNotIn("kpi(", body)
-        self.assertIn("mapline", body)
-        for text in ("thiết bị bình thường", "liên kết", "luồng"):
+        for text in ("Thiết bị hoạt động", "Kết nối lỗi", "Luồng thông"):
             self.assertIn(text, body)
-
-    def test_the_flow_table_is_behind_a_details_toggle_with_a_count(self):
-        pane = self.panel("map", "charts")
-        box = pane[pane.index('<details'):]
-        self.assertIn('id="map-flows-count"', box[:box.index('id="map-flows"')])
-        self.assertIn('id="map-flows"', box)
-        self.assertNotIn("<h2>Các luồng được đo</h2>", pane)
-        self.assertIn("map-flows-count", self.fn("refreshMap"))
-
-    def test_the_map_comes_before_any_table(self):
-        pane = self.panel("map", "charts")
-        self.assertLess(pane.index('id="map"'), pane.index('id="map-flows"'))
 
 
 class TestCharts(Base):

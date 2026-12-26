@@ -32,7 +32,7 @@ class TestTopologyApi(unittest.TestCase):
         body = r.json()
         for key in ("nodes", "links", "flows", "links_source", "generated_at"):
             self.assertIn(key, body)
-        self.assertEqual(len(body["nodes"]), 8)
+        self.assertEqual(len(body["nodes"]), 12)                  # Ngày 63: 8 -> 12
 
     def test_topology_is_read_only(self):
         self.assertEqual(self.client.post("/api/topology").status_code, 405)

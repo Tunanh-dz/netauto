@@ -69,11 +69,14 @@ class TestNodesAndLinks(unittest.TestCase):
         roles = {n["name"]: n["role"] for n in self.data["nodes"]}
         self.assertEqual(roles, {"r1": "router", "r2": "router", "sw1": "switch", "sw2": "switch",
                                  "h-sales": "host", "h-guest": "host", "h-eng": "host",
-                                 "h-mgmt": "host"})
+                                 "h-mgmt": "host",
+                                 # Ngày 63: vẽ đủ cả máy chủ và máy khách DHCP
+                                 "srv": "server", "may-in": "client", "laptop-khach": "client",
+                                 "laptop-eng": "client"})
 
     def test_links_come_from_the_lab_file(self):
         self.assertEqual(self.data["links_source"], "lab")
-        self.assertEqual(len(self.data["links"]), 7)
+        self.assertEqual(len(self.data["links"]), 11)          # Ngày 63: 7 -> 11, thêm 4 máy cuối
         names = {n["name"] for n in self.data["nodes"]}
         for l in self.data["links"]:
             self.assertIn(l["a"], names)
@@ -103,7 +106,7 @@ class TestNodesAndLinks(unittest.TestCase):
         data = webdata.topology(make_conn(), now=T, lab_path="khong/co/file.yml")
         self.assertEqual(data["links"], [])
         self.assertEqual(data["links_source"], "missing")
-        self.assertEqual(len(data["nodes"]), 8)
+        self.assertEqual(len(data["nodes"]), 12)                  # Ngày 63: 8 -> 12
 
 
 class TestNodeAndLinkStatus(unittest.TestCase):

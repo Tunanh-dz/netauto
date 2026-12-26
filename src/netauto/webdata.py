@@ -387,6 +387,52 @@ def _latest_probes(conn) -> dict:
             for s, d, rc, lp, rtt in rows}
 
 
+FIX_RUNNING_MAX_S = 600      # lần tự sửa chưa có giờ kết thúc quá lâu: coi là bị ngắt, không phải đang chạy
+
+
+def _end_devices(data: dict):
+    """(tên, vai trò, VLAN, thông tin) của máy chủ và máy khách DHCP: có trong lab nhưng không nằm ở mục hosts."""
+    srv = (data.get("services") or {}).get("server")
+    if srv:
+        yield srv["node"], "server", srv["vlan"], f"VLAN {srv['vlan']}, {srv['ip']}, DHCP và DNS"
+    for name, c in sorted((data.get("clients") or {}).items()):
+        yield name, "client", c["vlan"], f"VLAN {c['vlan']}, " + (f"DHCP giữ chỗ {c['ip']}" if "ip" in c else "địa chỉ do DHCP cấp")
+
+
+def _port_vlans(data: dict, node: str, port: str) -> list[int]:
+    """VLAN đi qua một cổng switch theo intent; [] nếu không phải switch hoặc cổng lạ."""
+    sw = data["switches"].get(node)
+    if not sw:
+        return []
+    if port == sw["trunk"]["port"]:
+        return sorted(int(v) for v in sw["trunk"]["vlans"])
+    vid = (sw.get("access") or {}).get(port)
+    return [int(vid)] if vid is not None else []
+
+
+def _scope_vlans(incs) -> set:
+    return {int(v) for i in incs for v in (i.get("scope") or "").split(",") if v.strip().isdigit()}
+
+
+def _node_detail(dev: dict | None, ignore) -> dict:
+    """Phần chi tiết lấy từ snapshot. Chưa có snapshot thì để trống, không đoán."""
+    if dev is None:
+        return {"reachable": None, "updated_at": None, "interfaces": []}
+    ports = {v["port"]: [e["vid"] for e in v.get("vlans", [])] for v in dev.get("vlans", [])}
+    return {"reachable": bool(dev.get("reachable")), "updated_at": dev.get("collected_at"),
+            "interfaces": [{"name": i["name"], "state": i["state"], "addresses": i.get("addresses") or [],
+                            "vlans": ports.get(i["name"], [])}
+                           for i in dev.get("interfaces", []) if i["name"] != "lo" and i["name"] not in ignore]}
+
+
+def _fixing(conn, now: str):
+    """Thiết bị mà bộ tự sửa đang xử lý lúc này (đã bắt đầu, chưa ghi kết quả), hoặc None."""
+    row = conn.execute("SELECT node, started_at FROM remediations WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+    if row is None or _seconds_between(row[1], now) > FIX_RUNNING_MAX_S:
+        return None
+    return row[0]
+
+
 def topology(conn, now: str | None = None, intent_path: str | None = None,
              lab_path: str = LAB_PATH) -> dict:
     """Dữ liệu để vẽ sơ đồ: thiết bị (từ intent), liên kết (từ file lab), trạng thái từ các sự cố
@@ -394,23 +440,33 @@ def topology(conn, now: str | None = None, intent_path: str | None = None,
     now = now or runs.now()
     data = intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH)
     per_node: dict = {}
-    for inc in incidents.open_incidents(conn):
+    opened = incidents.open_incidents(conn)
+    for inc in opened:
         per_node.setdefault(inc["node"], []).append(inc)
+    snap = db.latest_snapshot(conn) or {"devices": []}
+    devs = {d["node"]: d for d in snap["devices"]}
+    ignore = intent_mod.ignore_interfaces(data)
+    names = {int(v): spec["name"] for v, spec in data["vlans"].items()}
+
+    def is_root(inc):
+        return inc["root_id"] in (None, inc["id"])
 
     def rank(items):
         return max((SEVERITY_RANK.get(i["severity"], 0) for i in items), default=0)
 
+    found = [(name, role, data[key][name].get("vlan") if role == "host" else None, _node_info(role, data[key][name]))
+             for key, role in ROLES for name in sorted(data[key])] + list(_end_devices(data))
     nodes = []
-    for key, role in ROLES:
-        for name in sorted(data[key]):
-            items = per_node.get(name, [])
-            nodes.append({
-                "name": name, "role": role, "status": STATUS_OF_RANK[rank(items)],
-                "info": _node_info(role, data[key][name]),
-                "incidents": [{"id": i["id"], "severity": i["severity"], "message": i["message"]}
-                              for i in items]})
+    for name, role, vlan, info in found:
+        items = per_node.get(name, [])
+        nodes.append({
+            "name": name, "role": role, "status": STATUS_OF_RANK[rank(items)], "info": info,
+            "vlan": vlan, "group": names.get(vlan), "root": any(is_root(i) for i in items),
+            "incidents": [{"id": i["id"], "severity": i["severity"], "message": i["message"]} for i in items],
+            **_node_detail(devs.get(name), ignore)})
     known = {n["name"] for n in nodes}
 
+    port_state = {(n["name"], i["name"]): i["state"] for n in nodes for i in n["interfaces"]}
     pairs, source = lab_links(lab_path)
     links = []
     for (a, pa), (b, pb) in pairs:
@@ -418,8 +474,10 @@ def topology(conn, now: str | None = None, intent_path: str | None = None,
             continue
         hit = [i for i in per_node.get(a, []) if port_mentioned(i["message"], pa)]
         hit += [i for i in per_node.get(b, []) if port_mentioned(i["message"], pb)]
-        links.append({"a": a, "a_port": pa, "b": b, "b_port": pb,
-                      "status": STATUS_OF_RANK[rank(hit)]})
+        vlans = _port_vlans(data, a, pa) or _port_vlans(data, b, pb)
+        links.append({"a": a, "a_port": pa, "b": b, "b_port": pb, "status": STATUS_OF_RANK[rank(hit)],
+                      "a_state": port_state.get((a, pa)), "b_state": port_state.get((b, pb)),
+                      "vlans": vlans, "vlans_down": sorted(_scope_vlans(hit) & set(vlans))})
 
     latest = _latest_probes(conn)
     flows = []
@@ -429,8 +487,12 @@ def topology(conn, now: str | None = None, intent_path: str | None = None,
                       "state": health.flow_state(p) if p else "unknown",
                       "loss_pct": p.loss_pct if p else None,
                       "rtt_avg": p.rtt_avg if p else None})
+    stats = {"devices": len(nodes), "reachable": sum(1 for n in nodes if n["reachable"]) if devs else None,
+             "links": len(links), "links_bad": sum(1 for l in links if l["status"] == "bad"),
+             "vlans_affected": sorted(_scope_vlans([i for i in opened if is_root(i)])),
+             "flows": len(flows), "flows_ok": sum(1 for f in flows if f["state"] == "ok")}
     return {"generated_at": now, "nodes": nodes, "links": links, "links_source": source,
-            "flows": flows}
+            "flows": flows, "stats": stats, "fixing": _fixing(conn, now)}
 
 
 # ---------------------------------------------------------------- 30A: lịch sử cho biểu đồ
