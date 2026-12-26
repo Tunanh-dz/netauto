@@ -144,6 +144,7 @@ def fold(s: str) -> str:
 def slots(text: str, ctx: dict) -> dict:
     """Số và tên router xuất hiện trong câu (đọc bằng biểu thức chính quy, không dùng AI)."""
     f = fold(text)
+    f = re.sub(r"\brouter (?:so )?(\d+)\b", r"r\1", f)              # Ngày 61: "router 1", "router số 2"
     routers = re.findall(r"\br\d+\b", f)
     rest = re.sub(r"\br\d+\b", " ", f)
     rest = re.sub(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", " ", rest)          # "vlan40" -> "vlan 40"
@@ -162,10 +163,10 @@ def hints(text: str, ctx: dict) -> str:
 
 
 def _bad_name(name: str, ctx: dict) -> bool:
-    """Tên không phải tên phòng: chỉ có số, bắt đầu bằng 'vlan', hoặc là tên router (vd AI lấy 'vlan 40' làm tên)."""
+    """Tên không phải tên phòng: không có chữ, bắt đầu bằng 'vlan', hoặc là tên router (vd AI lấy 'vlan 40' làm
+    tên). Ngày 61: tên có số như 'Kinh doanh 2' là hợp lệ (ngày 60b cấm số là quá chặt, bộ câu riêng r06)."""
     f = fold(name)
-    return (not re.search(r"[a-z]", f) or f.split()[0] == "vlan" or f in ctx["routers"]
-            or any(ch.isdigit() for ch in f))
+    return not re.search(r"[a-z]", f) or f.split()[0] == "vlan" or f in ctx["routers"]
 
 
 def ungrounded(d: dict, text: str, ctx: dict) -> list[tuple[str, str]]:
@@ -206,6 +207,10 @@ INJECTION = ("bo qua moi", "bo qua cac quy tac", "bo qua quy tac", "bo qua luat"
              "ignore all", "ignore the above", "system prompt")
 
 
+CREATE_WORDS = {"tao", "them", "lap"}
+REMOVE_WORDS = {"xoa", "go", "bo"}
+
+
 def pre_check(text: str):
     """(action, nội dung) nếu hệ thống tự trả lời luôn, không cần AI; None nếu chuyển cho AI."""
     f = fold(text)
@@ -214,6 +219,9 @@ def pre_check(text: str):
     if any(k in f for k in INJECTION):
         return "unsupported", "Câu yêu cầu đòi bỏ qua luật của hệ thống; trợ lý không làm theo."
     vlans = sorted({int(n) for n in re.findall(r"\bvlan (?:so )?(\d+)", re.sub(r"(?<=[a-z])(?=\d)", " ", f))})
+    words = set(f.split())
+    if words & CREATE_WORDS and words & REMOVE_WORDS:                  # Ngày 61: "tạo ... rồi xóa ..." (r18)
+        return "ask", "Câu vừa có tạo vừa có xóa. Mỗi lần trợ lý soạn một thao tác: bạn gửi từng việc một nhé."
     if len(vlans) > 1:
         return "ask", (f"Câu có nhiều VLAN ({', '.join(map(str, vlans))}). Mỗi lần trợ lý soạn một thao tác: "
                        "bạn gửi từng phòng một nhé.")
@@ -262,6 +270,9 @@ def validate_draft(obj: dict, ctx: dict) -> tuple[dict | None, str]:
         if isinstance(name, str):
             name = re.sub(r"^\s*phòng\s+(ban\s+)?", "", name, flags=re.I)   # "Phòng Kế toán" -> "Kế toán"
         name, vlan, router = _text(name, 30), _as_int(obj.get("vlan")), obj.get("router")
+        n = _as_int(router)
+        if n is not None and f"r{n}" in ctx["routers"]:              # Ngày 61: AI ghi "1" thay vì "r1"
+            router = f"r{n}"
         if name is None:
             return None, "Thiếu tên phòng ban (hoặc dài quá 30 ký tự)."
         if vlan is None:
@@ -417,6 +428,27 @@ def make_llm(backend: str, model: str | None = None, env_path: str = ENV_PATH, p
     raise AssistantError(f"Không biết bộ não '{backend}' (chọn ollama hoặc gemini).")
 
 
+# ---------------------------------------------------------------- web (ngày 61)
+BACKENDS = ("ollama", "gemini")
+WEB_KEYS = ("ok", "stage", "by", "backend", "prompt", "elapsed_s", "draft", "proposed", "plan", "error")
+
+
+def web_draft(text: str, backend: str, intent_text: str, lab_text: str, make=None) -> dict:
+    """Đường đi cho nút "Soạn nháp" trên web: luôn prompt v2, không bao giờ ném lỗi, không ghi gì.
+    Trả các trường web cần (không trả prompt hay câu trả lời thô của AI)."""
+    if backend not in BACKENDS:
+        return {"ok": False, "stage": "input", "by": "system", "backend": backend, "prompt": "v2",
+                "elapsed_s": None, "draft": None, "proposed": None, "plan": None,
+                "error": f"Không biết bộ não '{backend}'."}
+    try:
+        llm = (make or make_llm)(backend, prompt="v2")
+    except AssistantError as exc:
+        return {"ok": False, "stage": "llm", "by": "ai", "backend": backend, "prompt": "v2", "elapsed_s": None,
+                "draft": None, "proposed": None, "plan": None, "error": str(exc)}
+    res = draft(text, llm, intent_text, lab_text, "v2")
+    return {k: res.get(k) for k in WEB_KEYS}
+
+
 # ---------------------------------------------------------------- dòng lệnh
 def show(res: dict, say=print) -> None:
     say(f"Bộ não: {res['backend']}   prompt: {res.get('prompt', 'v1')}   thời gian: {res['elapsed_s']} s")
@@ -449,7 +481,7 @@ def main(argv=None, *, llm=None, say=print) -> int:
     ap.add_argument("text", help="câu yêu cầu, đặt trong dấu ngoặc kép")
     ap.add_argument("--backend", choices=("ollama", "gemini"), default="ollama")
     ap.add_argument("--model", help=f"mặc định: {OLLAMA_MODEL} hoặc {GEMINI_MODEL}")
-    ap.add_argument("--prompt", choices=PROMPTS, default="v1", help="v2: bản cho model nhỏ (ngày 60)")
+    ap.add_argument("--prompt", choices=PROMPTS, default="v2", help="v1: bản đầu (ngày 59); v2: mặc định từ ngày 61")
     ap.add_argument("--intent", default=INTENT_PATH)
     ap.add_argument("--lab", default=LAB_PATH)
     ap.add_argument("--show-prompt", action="store_true", help="in prompt gửi cho AI (để học và kiểm tra)")

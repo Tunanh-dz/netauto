@@ -247,6 +247,7 @@
   .hright { display: flex; align-items: center; gap: 10px; margin-left: auto; flex: none; }
   .panel[hidden] { display: none; }
   .dpbox { margin-top: 4px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); border-left-width: 5px; background: var(--card); }
+  .aibox { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
   .dpbox.dp-info { border-left-color: var(--accent); } .dpbox.dp-ok { border-left-color: var(--ok); } .dpbox.dp-bad { border-left-color: var(--bad); }
   .dptitle { font-weight: 600; margin-bottom: 4px; }
   .dplist { margin: 0; padding-left: 20px; } .dplist li { margin: 2px 0; overflow-wrap: anywhere; }
@@ -917,6 +918,20 @@
             <button type="button" role="tab" data-mode="intent" aria-selected="false">Nạp tệp intent</button>
           </div>
           <div class="modepane" data-mode="add">
+      <div class="aibox" id="ai-box">
+        <div class="dptitle">Nhờ trợ lý AI soạn nháp</div>
+        <div class="muted">Gõ yêu cầu bằng tiếng Việt. AI chỉ điền sẵn form bên dưới (hoặc mở xem trước xóa ở cột phải); bạn vẫn bấm Xem trước rồi Xác nhận như bình thường. Mỗi lần nhờ AI đều ghi vào tab Kiểm toán.</div>
+        <div class="toolbar" style="margin-top:8px">
+          <input type="text" id="ai-text" maxlength="300" size="38" aria-label="Yêu cầu cho trợ lý AI"
+                 placeholder="vd. tạo phòng Kế toán vlan 40 ở r1">
+          <label>Bộ não <select id="ai-backend">
+            <option value="ollama">Llama 3B trong máy</option>
+            <option value="gemini">Gemini trên mây</option>
+          </select></label>
+          <button class="btn" id="btn-ai-draft" type="button">Soạn nháp</button>
+        </div>
+        <div id="ai-result"></div>
+      </div>
       <div class="muted" style="margin-bottom:10px">Nhập tên và số VLAN: hệ thống tự chọn subnet và gateway, tự tạo máy trạm trong lab, tự cấu hình router/switch và thêm luồng đo. Sơ đồ và tab Đo lường tự hiện phòng ban mới.</div>
       <div class="toolbar">
         <label>Tên phòng ban <input type="text" id="dp-name" maxlength="30" placeholder="vd. Tài chính" size="18"></label>
@@ -3164,6 +3179,59 @@ function previewRemoval(vlan) {
     $("btn-dr-confirm").hidden = false;
   }).catch(function (e) { drShow("Không xem trước được", "bad", [e.message]); });
 }
+// Ngày 61: trợ lý AI soạn nháp. Chỉ điền form / mở xem trước; không gọi API thay đổi mạng nào.
+function aiShow(title, tone, lines) {
+  var box = $("ai-result"); clear(box);
+  var c = el("div", "dpbox dp-" + tone);
+  c.appendChild(el("div", "dptitle", title));
+  var ul = el("ul", "dplist");
+  lines.forEach(function (t) { if (t) ul.appendChild(el("li", "", t)); });
+  c.appendChild(ul);
+  box.appendChild(c);
+}
+function aiFill(d) {
+  $("dp-name").value = d.name; $("dp-vlan").value = d.vlan;
+  var sel = $("dp-router");
+  for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === d.router) sel.selectedIndex = i;
+  dpReset(); clear($("dp-result"));
+}
+function aiResult(r) {
+  var who = r.by === "system" ? "Hệ thống" : "AI";
+  var meta = "Bộ não: " + r.backend + (r.elapsed_s === null ? "" : ", " + r.elapsed_s + " giây") +
+             (r.by === "system" ? ". Câu trả lời do hệ thống soạn theo luật cố định." : ". Do AI tạo, cần kiểm tra.");
+  var d = r.draft || {};
+  if (r.stage === "ask") return aiShow(who + " cần hỏi thêm", "info", [d.question, meta]);
+  if (r.stage === "unsupported") return aiShow(who + " không soạn việc này", "info", [d.reason, meta]);
+  if (d.action === "create_department" && (r.stage === "ready" || r.stage === "plan")) {
+    aiFill(d);
+    if (r.stage === "ready")
+      return aiShow("AI đã điền sẵn form bên dưới: " + d.name + ", VLAN " + d.vlan + ", " + d.router, "ok",
+                    ["Kiểm tra lại rồi bấm Xem trước, sau đó Xác nhận tạo.", meta]);
+    return aiShow("Bản nháp vi phạm luật mạng (đã điền form để bạn sửa)", "bad", [r.error, meta]);
+  }
+  if (d.action === "remove_department" && (r.stage === "ready" || r.stage === "plan")) {
+    if (r.stage === "plan") return aiShow("Không xóa được VLAN " + d.vlan, "bad", [r.error, meta]);
+    previewRemoval(d.vlan);
+    return aiShow("AI đề xuất xóa VLAN " + d.vlan, "ok", ["Đã mở xem trước ở cột bên phải; kiểm tra rồi bấm Xác nhận xóa.", meta]);
+  }
+  var lines = [r.error, meta];
+  if (r.stage === "llm" && r.backend === "gemini") lines.push("Gợi ý: chọn Llama 3B trong máy rồi thử lại (không cần mạng).");
+  return aiShow("Trợ lý chưa soạn được", "bad", lines);
+}
+function initAssistant() {
+  function go() {
+    var text = $("ai-text").value.trim();
+    if (!text) { aiShow("Chưa có yêu cầu", "bad", ["Gõ một câu, vd. tạo phòng Kế toán vlan 40 ở r1."]); return; }
+    var btn = $("btn-ai-draft"); btn.disabled = true;
+    aiShow("Đang hỏi AI...", "info", [$("ai-backend").value === "ollama" ? "Llama chạy bằng CPU, có thể mất 5-30 giây." : "Đang gọi Gemini."]);
+    postJSON("/api/assistant/draft", {text: text, backend: $("ai-backend").value})
+      .then(aiResult)
+      .catch(function (e) { aiShow("Không gọi được trợ lý", "bad", [e.message]); })
+      .then(function () { btn.disabled = false; });
+  }
+  $("btn-ai-draft").addEventListener("click", go);
+  $("ai-text").addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+}
 function initDepartmentList() {
   refreshDepartments();
   $("btn-dr-confirm").addEventListener("click", function () {
@@ -3728,6 +3796,7 @@ Array.prototype.forEach.call(document.querySelectorAll("#cf-subnav .subbtn"), fu
 });
 initDepartment();
 initDepartmentList();
+initAssistant();
 initIntent();
 initCharts();
 initLab();

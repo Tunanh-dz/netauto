@@ -235,7 +235,7 @@ class TestCli(unittest.TestCase):
 
     def test_show_prompt(self):
         code, out = self.cli('{"action": "ask", "question": "?"}', "--show-prompt")
-        self.assertIn("Phòng ban hiện có:", out)
+        self.assertIn("Phòng ban đang có:", out)            # ngày 61: CLI mặc định prompt v2
         self.assertIn("AI cần hỏi lại: ?", out)
 
     def test_nothing_is_written(self):

@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, auth, configview, db, department, deptexec, intentload, labjobs, maintenance, risk, webauth, webdata
+from netauto import actions, assistant, auth, configview, db, department, deptexec, intentload, labjobs, maintenance, risk, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -60,6 +60,11 @@ class DepartmentBody(BaseModel):
     vlan: int | None = None
     router: str = ""
     confirm: bool = False
+
+
+class AssistantBody(BaseModel):
+    text: str = ""
+    backend: str = "ollama"
 
 
 class RemoveBody(BaseModel):
@@ -123,7 +128,8 @@ def parse_plan_json(text: str):
 
 def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=actions,
                dept=deptexec, intent_path: str = INTENT_PATH, lab_path: str = deptexec.LAB_PATH,
-               auth_enabled: bool = False, view=configview, lab_mode: bool | None = None, lab=labjobs) -> FastAPI:
+               auth_enabled: bool = False, view=configview, lab_mode: bool | None = None, lab=labjobs,
+               assistant_llm=None) -> FastAPI:
     """auth_enabled=True: mọi yêu cầu (trừ trang đăng nhập) cần phiên đăng nhập và đủ vai trò (33B).
     lab_mode=True: có thêm các đường /api/lab để gây lỗi có chủ đích (Ngày 41). None = theo NETAUTO_LAB_MODE."""
     lab_mode = labjobs.enabled() if lab_mode is None else lab_mode
@@ -453,6 +459,15 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
     @app.get("/api/departments")
     def departments():
         return {"items": department.list_departments(*read_texts())}
+
+    @app.post("/api/assistant/draft", dependencies=[Depends(guard)])
+    def assistant_draft(body: AssistantBody, request: Request):
+        """Ngày 61: trợ lý AI soạn nháp. Không áp dụng gì; web chỉ điền sẵn form để người xem trước và xác nhận."""
+        res = assistant.web_draft(body.text, body.backend, *read_texts(), make=assistant_llm)
+        noted(request, "TRỢ LÝ AI SOẠN NHÁP", {"text": " ".join(body.text.split())[:300], "backend": res["backend"],
+                                                "stage": res["stage"], "by": res["by"], "draft": res["draft"],
+                                                "elapsed_s": res["elapsed_s"]})
+        return res
 
     @app.post("/api/department/remove/preview", dependencies=[Depends(guard)])
     def department_remove_preview(body: RemoveBody):

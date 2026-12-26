@@ -249,6 +249,7 @@ OPERATOR_POSTS = frozenset({
     "/api/plan", "/api/apply", "/api/maintenance/open", "/api/maintenance/close",
     "/api/department", "/api/department/preview", "/api/department/remove", "/api/department/remove/preview",
     "/api/intent/preview", "/api/intent/load",
+    "/api/assistant/draft",                      # Ngày 61: chỉ soạn nháp, nhưng tốn hạn mức AI và ghi kiểm toán
 })
 
 
