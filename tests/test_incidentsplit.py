@@ -188,8 +188,8 @@ class TestPage(unittest.TestCase):
         self.assertNotIn("Chỉ sự kiện đang mở", self.html)
 
     def test_history_is_a_table(self):
-        body = self.fn("renderEventHistory")
-        for col in ("Mở lúc", "Đóng lúc", "Kéo dài", "Thiết bị", "Cách xử lý"):
+        body = self.fn("renderHistoryRows")                         # Ngày 64: giờ đóng xem ở bước Kiểm chứng
+        for col in ("Mở lúc", "Thiết bị", "Sự cố", "Mức", "Kéo dài", "Trạng thái", "Kiểm toán"):
             self.assertIn(col, body)
         for text in ("Tự động khắc phục", "Xử lý thủ công", "Tự phục hồi"):         # Ngày 63b: tách ba cách đóng
             self.assertIn(text, self.html)

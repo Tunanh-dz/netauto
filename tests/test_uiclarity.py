@@ -67,7 +67,7 @@ class TestHowAnIncidentEnded(Base):
         self.assertLess(body.index("!hands.audit"), body.index('return "self"'))
 
     def test_the_page_says_what_self_recovery_really_means(self):
-        self.assertIn("không ghi nhận thao tác nào", self.fn("renderEventHistory"))
+        self.assertIn("không ghi nhận thao tác nào", self.fn("buildHistoryFilters"))
 
 
 class TestMapFits(Base):

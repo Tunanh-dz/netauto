@@ -117,8 +117,8 @@ class TestPage(unittest.TestCase):
         self.assertIn("aiTag(e.ai)", card)
         self.assertIn("aiSentence(e.ai)", card)
         self.assertIn("e.ai.held", card)
-        start = self.html.index("function renderEventHistory")
-        self.assertIn('"AI"', self.html[start:start + 1600])
+        start = self.html.index("function storySteps")             # Ngày 64: ý kiến AI nằm ở bước Phân tích nguyên nhân
+        self.assertIn("aiSentence(e.ai)", self.html[start:start + 2500])
         start = self.html.index("function renderAdvice")
         self.assertIn("a.ai", self.html[start:start + 1500])
 
