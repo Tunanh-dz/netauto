@@ -55,7 +55,7 @@ class TestMap(Base):
     def test_the_numbers_are_one_line_under_the_map(self):
         body = self.fn("renderNetStats")
         self.assertNotIn("kpi(", body)
-        for text in ("Thiết bị hoạt động", "Kết nối lỗi", "Luồng thông"):
+        for text in ("Thiết bị hoạt động", "Kết nối hoạt động", "Kết nối gặp sự cố", "VLAN bị ảnh hưởng", "Luồng thông"):
             self.assertIn(text, body)
 
 

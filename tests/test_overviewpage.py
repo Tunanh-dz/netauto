@@ -62,7 +62,7 @@ class TestRecentActivity(unittest.TestCase):
 
     def test_each_row_says_what_happened_and_how_it_ended(self):
         body = self.html[self.html.index("function recentEnd"):self.html.index("function refreshOverview")]
-        for text in ("đang mở", "Đã tự sửa", "tự hết", "stamp("):
+        for text in ("đang mở", "Tự động khắc phục", "Tự phục hồi", "stamp("):
             self.assertIn(text, body)
 
     def test_empty_state_is_explained(self):

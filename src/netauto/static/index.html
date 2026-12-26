@@ -307,11 +307,11 @@
   .home { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 330px; align-items: start; }
   .netcard, .homeside { background: var(--card); border: 1px solid var(--line); border-radius: 16px; min-width: 0; margin: 0; }
   .netcard { display: flex; flex-direction: column; }
-  .netlegend, .netstats { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 14px 20px; font-size: 14px; color: var(--muted); }
-  .netlegend { padding-bottom: 0; } .netlegend span { display: inline-flex; align-items: center; gap: 8px; }
-  .netstats { border-top: 1px solid var(--line); } .netstats b { font-size: 18px; color: var(--ink); } .netstats .bad b { color: var(--bad); }
-  .netscroll { flex: 1; overflow-x: auto; } #net { position: relative; height: 520px; margin: 0 auto; } #net > svg { position: absolute; left: 0; top: 0; pointer-events: none; }
-  .nzone { position: absolute; top: 352px; height: 156px; padding: 122px 14px 0; border-radius: 14px; background: var(--bg); display: flex; justify-content: space-between; gap: 8px; font-size: 14px; white-space: nowrap; }
+  .netlegend, .netstats { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 12px 20px; font-size: 14px; color: var(--muted); }
+  .netlegend { padding-bottom: 8px; } .netlegend span { display: inline-flex; align-items: center; gap: 8px; }
+  .netstats { border-top: 1px solid var(--line); gap: 4px 18px; } .netstats b { font-size: 16px; color: var(--ink); } .netstats .bad b { color: var(--bad); }
+  .netscroll { flex: 1; overflow-x: auto; } #net { position: relative; height: 468px; margin: 0 auto; } #net > svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .nzone { position: absolute; top: 308px; height: 152px; padding: 118px 14px 0; border-radius: 14px; background: var(--bg); display: flex; justify-content: space-between; gap: 8px; font-size: 14px; white-space: nowrap; }
   .nzone span { color: var(--muted); } .nzone.bad { background: var(--bad-bg); } .nzone.bad span { color: var(--bad); font-weight: 600; } .nzone.warn { background: var(--warn-bg); } .nzone.warn span { color: var(--warn); font-weight: 600; }
   .nline { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; }
   .netlegend .nline.ok { stroke: var(--ok); }
@@ -324,7 +324,7 @@
   .nnode:hover .nicon { transform: translateY(-3px); } .nnode:active .nicon { transform: none; }
   .nnode.warn .nicon { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); } .nnode.bad .nicon { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
   .nnode.fix .nicon { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); } .nnode.sel .nicon { border-color: var(--ink); }
-  .nname { font-size: 14px; font-weight: 600; white-space: nowrap; line-height: 1.3; } .nstate { font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--warn); }
+  .nname { font-size: 14px; font-weight: 600; white-space: nowrap; line-height: 1.3; } .nstate { white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--warn); }
   .nnode.bad .nstate { color: var(--bad); } .nnode.fix .nstate { color: var(--accent); }
   .njoint { position: absolute; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; }
   .njoint i { width: 12px; height: 12px; border-radius: 6px; border: 2px solid var(--muted); background: var(--card); transition: transform .15s; } .njoint:hover i { transform: scale(1.6); }
@@ -335,8 +335,17 @@
   .homeside { padding: 20px; } #home-calm, #net-detail { display: grid; gap: 18px; align-content: start; } .homeside h2 { margin: 0; font-size: 16px; }
   .homeside #kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .homeside .kscore { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; align-items: center; } .homeside .big { font-size: 54px; line-height: 1; letter-spacing: -.04em; }
-  .homeside svg.spark { height: 34px; margin: 0; } .homeside .ringcard { display: grid; gap: 6px; justify-items: center; } .homeside svg.ring { max-width: 84px; } .homeside .ringcard h2 { font-size: 13px; font-weight: 600; }
+  .homeside svg.spark { height: 34px; margin: 0; } .homeside .ringcard { display: grid; gap: 6px; justify-items: center; align-content: start; } .homeside svg.ring { max-width: 84px; } .homeside .ringcard h2 { font-size: 13px; font-weight: 600; }
   .nflow { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: 14px; } .nflow b { white-space: nowrap; } .nflow .bad { color: var(--bad); }
+  .tipbtn { width: 22px; height: 22px; margin-left: 2px; padding: 0; border: 1px solid var(--line); border-radius: 11px; background: var(--idle-bg); color: var(--muted); font: 700 13px/1 inherit; font-family: inherit; cursor: help; }
+  .tipbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .homeside .kscore { position: relative; }
+  .tipbox { position: absolute; z-index: 15; left: 0; right: 0; top: 60px; display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink);
+            font-size: 14px; font-weight: 400; line-height: 1.45; box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
+  .tipbox b { font-weight: 700; } .tipbox .muted { font-size: 13px; }
+  .fixstate { padding: 5px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; line-height: 1.3; background: var(--idle-bg); color: var(--ink); }
+  .fixstate.ok { background: var(--ok-bg); color: var(--ok); } .fixstate.bad { background: var(--bad-bg); color: var(--bad); } .fixstate.warn { background: var(--warn-bg); color: var(--warn); } .fixstate.fix { background: var(--accent-soft); color: var(--accent); }
+  .evhow { flex-basis: 100%; font-size: 13px; }
   .homeside .recent { margin: 0; border: 0; border-radius: 0; background: transparent; } .homeside .recent .whead { padding: 0 0 6px; border: 0; } .homeside .recent .wbody { padding: 0; }
   .homeside .rrow { grid-template-columns: 14px minmax(0, 1fr); padding: 8px 0; } .homeside .rrow > * { grid-column: 2; } .homeside .rrow .rdot { grid-column: 1; grid-row: 1; } .homeside .rrow .rend { white-space: normal; }
   .ndhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; } #net-detail h2 { font-size: 22px; letter-spacing: -.02em; overflow-wrap: anywhere; } #net-detail { gap: 14px; }
@@ -660,12 +669,13 @@
       <div id="home-calm">
         <div id="kpis">
           <div class="kscore"><div id="score" class="big">-</div>
-            <div><h2>Điểm sức khỏe</h2><div id="grade" class="muted">-</div></div>
+            <div><h2>Điểm sức khỏe <span class="tipwrap" id="score-tipwrap"><button type="button" class="tipbtn" id="score-help" aria-label="Cách tính điểm sức khỏe" aria-expanded="false" aria-describedby="score-tip">?</button><span class="tipbox" id="score-tip" role="tooltip" hidden></span></span></h2><div id="grade" class="muted">-</div></div>
             <svg id="spark" class="spark" style="grid-column: 1 / -1" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"></svg></div>
           <div class="ringcard"><h2>Độ sẵn sàng</h2>
             <svg id="ring-uptime" class="ring" viewBox="0 0 120 120" role="img" aria-label="Độ sẵn sàng"></svg>
             <div id="ring-uptime-sub" class="muted">-</div></div>
-          <div class="ringcard"><h2>Tự sửa thành công</h2>
+          <div class="ringcard"><h2>Tự động khắc phục</h2>
+            <div id="fix-state" class="fixstate">-</div>
             <svg id="ring-fix" class="ring" viewBox="0 0 120 120" role="img" aria-label="Tự sửa thành công"></svg>
             <div id="ring-fix-sub" class="muted">-</div></div>
         </div>
@@ -1085,6 +1095,31 @@ function renderMonitor(m) {
   p.className = "pill " + v[1];
 }
 
+// Ngày 63b: giải thích điểm sức khỏe. Số lấy đúng từ health.py (W_CRITICAL...); test_uiclarity.py so hai nơi để không lệch nhau.
+var SCORE_RULE = {critical: 20, warning: 5, flows_down: 15, flows_degraded: 5, good: 90, watch: 70, slow_ms: 10};
+function renderScoreTip(h) {
+  var box = $("score-tip"), w = SCORE_RULE; clear(box);
+  box.appendChild(el("b", "", "Bắt đầu từ 100 điểm, rồi trừ:"));
+  [["critical", "mỗi lỗi cấu hình nghiêm trọng"], ["warning", "mỗi cảnh báo"], ["flows_down", "mỗi luồng mất kết nối"],
+   ["flows_degraded", "mỗi luồng mất gói hoặc chậm hơn " + w.slow_ms + " ms"]].forEach(function (x) {
+    box.appendChild(el("span", "", "−" + w[x[0]] + " " + x[1] + (h && h[x[0]] ? " (đang có " + h[x[0]] + ")" : "")));
+  });
+  box.appendChild(el("span", "muted", "Thấp nhất là 0. TỐT từ " + w.good + ", CHÚ Ý từ " + w.watch + ", dưới " + w.watch + " là NGUY HIỂM."));
+  if (h) {
+    var off = 100 - h.score;
+    box.appendChild(el("b", "", off ? "Lần đo " + stamp(h.at) + ": bị trừ " + off + " điểm." : "Lần đo " + stamp(h.at) + ": không bị trừ điểm nào."));
+  }
+}
+function initScoreTip() {
+  var wrap = $("score-tipwrap"), btn = $("score-help"), pinned = false;
+  function show(on) { $("score-tip").hidden = !on; btn.setAttribute("aria-expanded", String(on)); }
+  wrap.addEventListener("mouseenter", function () { show(true); });
+  wrap.addEventListener("mouseleave", function () { if (!pinned) show(false); });
+  btn.addEventListener("click", function () { pinned = !pinned; show(pinned); });        // chạm trên điện thoại, hoặc bấm để giữ
+  btn.addEventListener("blur", function () { pinned = false; show(false); });
+  btn.addEventListener("keydown", function (e) { if (e.key === "Escape") { pinned = false; show(false); } });
+}
+
 function renderHealth(h, spark) {
   var score = $("score");
   if (!h) { score.textContent = "-"; score.className = "big"; $("grade").textContent = "chưa có dữ liệu"; }
@@ -1093,6 +1128,7 @@ function renderHealth(h, spark) {
     score.className = "big " + tone(h.grade);
     $("grade").textContent = h.grade;
   }
+  renderScoreTip(h);
   drawSpark(spark);
 }
 
@@ -1172,15 +1208,67 @@ function renderWidgets(hist) {
   ring($("ring-uptime"), av, av === null ? "-" : av.toFixed(1) + "%",
        av === null ? "Độ sẵn sàng: chưa có dữ liệu" : "Độ sẵn sàng 1 giờ qua: " + av.toFixed(1) + " phần trăm", uptimeTone);
   $("ring-uptime-sub").textContent = av === null ? "Chưa có dữ liệu" : "1 giờ qua · điểm sức khỏe từ 90 trở lên · " + sum.samples + " lần quét";
+  $("ring-fix").toggleAttribute("hidden", fx === null);          // chưa có lần nào thì không vẽ vòng rỗng
   ring($("ring-fix"), fx, fx === null ? "-" : fx.toFixed(0) + "%",
        fx === null ? "Tự sửa: chưa có lần nào" : "Tự sửa thành công: " + fx.toFixed(0) + " phần trăm");
-  $("ring-fix-sub").textContent = fx === null ? "Chưa có lần tự sửa trong 1 giờ" : sum.fix_attempts + " lần tự sửa trong 1 giờ qua";
+  $("ring-fix-sub").textContent = fx === null ? "" : sum.fix_attempts + " lần tự sửa trong 1 giờ qua";
+}
+
+// Ngày 63b: chức năng tự sửa đang thế nào trong 1 giờ qua. Chỉ đọc lần tự sửa gần nhất và danh sách sự cố đã có sẵn.
+var FIX_WHY = {rolled_back: "đã hoàn tác", failed: "lệnh sửa bị lỗi", ineffective: "đã sửa nhưng lỗi vẫn còn", refused: "bị biện pháp an toàn từ chối, chưa thay đổi gì"};
+function fixState(s, events) {
+  var r = s.last_remediation && s.last_remediation.incident_id && s.last_remediation.outcome !== "reset" ? s.last_remediation : null;
+  var step = fixPhase(s), recent = function (at) { return secondsBetween(at, s.generated_at) <= 3600; };
+  var last = r && r.finished_at ? "Lần gần nhất: " + stamp(r.finished_at) + ", " + r.node + ", " + (r.outcome === "fixed" ? "thành công" : FIX_WHY[r.outcome] || r.outcome) + "." : "";
+  if (step === "fix") return ["Đang xử lý", "fix", "Đang sửa " + r.node + "."];
+  if (step === "check") return ["Đang xử lý", "fix", "Lỗi trên " + r.node + " đã hết, đang kiểm chứng."];
+  if (s.breaker_open) return ["Đang tạm dừng", "warn", "Cầu chì an toàn đã ngắt. " + last];
+  if (r && r.finished_at && recent(r.finished_at)) return r.outcome === "fixed" ? ["Thành công", "ok", last] : ["Thất bại", "bad", last];
+  if (s.headline.open) return ["Chưa can thiệp", "warn", "Có sự cố đang mở, chưa có lần tự sửa nào. " + last];
+  if (events === null) return ["Chưa rõ", "", last];
+  if (events.some(function (e) { return recent(e.opened_at); })) return ["Không can thiệp", "", "Có sự cố trong 1 giờ qua nhưng đã hết mà không cần tự sửa. " + last];
+  return ["Chưa phát sinh sự cố", "", "Trong 1 giờ qua. " + last];
+}
+function renderFixState(s, d) {
+  var f = fixState(s, d ? d.events : null), box = $("fix-state");
+  box.textContent = f[0]; box.className = "fixstate " + f[1];
+  var sub = $("ring-fix-sub"); sub.textContent = (sub.textContent ? sub.textContent + ". " : "") + f[2];
 }
 
 function recentEnd(e) {
   if (e.open) return "đang mở";
   var t = e.duration_s === null ? "" : " sau " + fmtAge(e.duration_s);
-  return e.resolved_by === "auto_fix" ? "Đã tự sửa" + t : "đã đóng (tự hết / thủ công)" + t;
+  return HOW_NAME[closedBy(e)] + t;
+}
+
+// Ngày 63b: sự cố đóng nhờ đâu. auto_fix do máy chủ kết luận. Phần còn lại đối chiếu với nhật ký kiểm toán và các lần đo:
+// có thao tác tay thành công trên thiết bị đó khi sự cố còn mở thì là thủ công; không thấy gì thì là tự phục hồi.
+var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Tự phục hồi", unknown: "Chưa xác định"};
+var HOW_TIP = {auto_fix: "Bộ tự sửa đã sửa và kiểm chứng đạt.", manual: "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra.",
+               self: "NetAuto không ghi nhận thao tác nào trên thiết bị khi sự cố còn mở.", unknown: "Chưa đủ dữ liệu để kết luận."};
+var MANUAL_RESULTS = ["THÀNH CÔNG", "THÊM PHÒNG BAN", "XÓA PHÒNG BAN"], HANDS_LIMIT = 500;
+var hands = {at: 0, audit: null, since: null, tests: null};
+function loadHands() {
+  if (hands.audit && Date.now() - hands.at < 30000) return Promise.resolve();
+  return Promise.all([getJSON("/api/audit?category=action&limit=" + HANDS_LIMIT), getJSON("/api/injections?limit=" + HANDS_LIMIT)]).then(function (r) {
+    var items = r[0].items, tests = {};
+    hands.since = items.length < HANDS_LIMIT ? null : items[items.length - 1].at;      // danh sách bị cắt: trước mốc này không kết luận
+    hands.audit = items.filter(function (a) { return a.actor_kind !== "auto" && MANUAL_RESULTS.indexOf(a.result) >= 0 && (a.result !== "THÀNH CÔNG" || a.steps.done > 0); });
+    r[1].items.forEach(function (i) { if (i.incident_id && i.mode === "detect" && i.restored_at) tests[i.incident_id] = true; });
+    hands.tests = tests; hands.at = Date.now();
+  }).catch(function () {});                       // không đọc được thì để "Chưa xác định", không đoán
+}
+function closedBy(e) {
+  if (e.resolved_by === "auto_fix") return "auto_fix";
+  if (!hands.audit || !e.closed_at || (e.fix && !e.fix.finished_at)) return "unknown";
+  if (hands.tests[e.id]) return "manual";
+  var opened = Date.parse(e.opened_at), closed = Date.parse(e.closed_at);
+  if (hands.audit.some(function (a) {
+    var end = Date.parse(a.at), start = end - (a.duration_s || 0) * 1000;
+    return start <= closed && end >= opened && (a.nodes === "tất cả" || a.nodes.split(",").indexOf(e.node) >= 0);
+  })) return "manual";
+  if ((hands.since && opened < Date.parse(hands.since)) || Date.now() - closed < 60000) return "unknown";    // vừa đóng: nhật ký có thể chưa ghi xong
+  return "self";
 }
 function renderRecent(d) {
   var box = $("ov-recent"); clear(box);
@@ -1301,12 +1389,14 @@ function refreshOverview() {
     getJSON("/api/status"),
     getJSON("/api/health?limit=60"),
     getJSON("/api/history?range=1h").catch(function () { return null; }),
-    getJSON("/api/events?limit=6").catch(function () { return null; })
+    getJSON("/api/events?limit=6").catch(function () { return null; }),
+    loadHands()
   ]).then(function (r) {
     var status = r[0], hist = r[1];
     lastStatus = status;
     renderHero(status.headline);
     renderWidgets(r[2]);
+    renderFixState(status, r[3]);
     renderRecent(r[3]);
     renderMonitor(status.monitor);
     renderHealth(status.health, hist.items);
@@ -1335,7 +1425,7 @@ function impactText(imp) {
   return "Ảnh hưởng: " + imp.vlans.length + " VLAN (" + imp.vlans.join(", ") + ")";
 }
 function evClass(e) {
-  // đỏ/vàng chỉ dành cho sự kiện ĐANG MỞ (mạng đang lỗi); đã đóng thì xanh (tự sửa) hoặc xám (tự hết/thủ công)
+  // đỏ/vàng chỉ dành cho sự kiện ĐANG MỞ (mạng đang lỗi); đã đóng thì xanh (tự sửa) hoặc xám (tự phục hồi/thủ công)
   if (!e.open) return e.resolved_by === "auto_fix" ? "ev-fixed" : "ev-closed";
   return e.severity === "critical" ? "ev-crit" : "ev-warn";
 }
@@ -1541,7 +1631,6 @@ function renderDiagnosis(dg) {
   card.appendChild(ol);
   box.appendChild(card);
 }
-var HOW_NAME = {auto_fix: "Tự sửa", other: "Tự hết / thủ công"};
 function renderEvents() {
   var d = evState.data; if (!d) return;
   var open = evState.view === "open";
@@ -1558,7 +1647,7 @@ function renderEvents() {
 function eventMatches(e) {
   return (evState.sev === "all" || e.severity === evState.sev) && (evState.cat === "all" || e.category === evState.cat)
       && (evState.node === "all" || e.node === evState.node)
-      && (evState.how === "all" || (e.resolved_by || "other") === evState.how);
+      && (evState.how === "all" || closedBy(e) === evState.how);
 }
 function renderEventsOpen(d) {
   renderOpenKpis(d);
@@ -1586,16 +1675,17 @@ function renderEventHistory(d) {
   selectFilter(box, "Mức", "sev", ["critical", "warning"], {critical: "Nghiêm trọng", warning: "Cảnh báo"});
   selectFilter(box, "Nhóm lỗi", "cat", Object.keys(CATEGORY_NAME), CATEGORY_NAME);
   selectFilter(box, "Thiết bị", "node", d.nodes, null);
-  selectFilter(box, "Cách xử lý", "how", ["auto_fix", "other"], HOW_NAME);
+  selectFilter(box, "Cách xử lý", "how", ["auto_fix", "manual", "self", "unknown"], HOW_NAME);
+  box.appendChild(el("div", "muted evhow", "Tự phục hồi: NetAuto không ghi nhận thao tác nào khi sự cố còn mở. Lỗi cố ý gây ra để thu dữ liệu cho AI và lệnh gõ tay ngoài NetAuto cũng nằm ở đây."));
   table($("ev-list"),
     ["Mở lúc", "Đóng lúc", "Kéo dài", "Thiết bị", "Nhóm lỗi", "Sự cố", "Cách xử lý", "AI", "#"],
     d.events.filter(eventMatches).map(function (e) {
-      var how = e.resolved_by || "other";
+      var how = closedBy(e), tag = pill(HOW_NAME[how], how === "auto_fix" ? "ok" : ""); tag.title = HOW_TIP[how];
       return [{text: stamp(e.opened_at)}, {text: stamp(e.closed_at)},
               {text: e.duration_s === null ? "-" : fmtAge(e.duration_s)},
               {text: e.node}, {text: CATEGORY_NAME[e.category] || e.category},
               {text: e.message + (e.symptoms.length ? " (+" + e.symptoms.length + " triệu chứng)" : ""), cls: "msg"},
-              {node: pill(HOW_NAME[how], how === "auto_fix" ? "ok" : "")},
+              {node: tag},
               e.ai ? {node: aiTag(e.ai)} : {text: "-"}, {text: "#" + e.id}];
     }),
     "Chưa có sự cố nào đã đóng khớp bộ lọc.");
@@ -1618,6 +1708,8 @@ function evChooseView(view) {
 function refreshIncidents() {
   var view = evState.view, history = view === "history";
   return getJSON("/api/events?limit=" + (history ? 200 : 100) + "&state=" + (history ? "closed" : "open")).then(function (d) {
+    return history ? loadHands().then(function () { return d; }) : d;
+  }).then(function (d) {
     if (view !== evState.view) return;               // người dùng đã chuyển sang phần khác trong lúc chờ
     evState.data = d; renderEvents();
     Object.keys(evState.advice).forEach(function (id) { if (evState.advice[id]) loadAdvice(id); });   // giữ "Bộ tự sửa lúc này" luôn mới
@@ -3284,7 +3376,7 @@ var NET_ICON = {
   host: "M4 5h16v11H4zM9 20h6M12 16v4", client: "M4 5h16v11H4zM9 20h6M12 16v4",
   server: "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01",
   laptop: "M6 6h12v9H6zM3 19h18", printer: "M7 8V4h10v4M5 8h14v8H5zM8 13h8v7H8z"};
-var NET_Y = {router: 14, switch: 182, end: 362, zone: 352}, NET_MIN_W = 820, NET_SLOT = 91;
+var NET_Y = {router: 10, switch: 156, end: 318}, NET_H = 468, NET_MIN_W = 820, NET_SLOT = 91;
 var net = {data: null, sel: null, sig: ""};       // sel: "n:r1" (thiết bị) hoặc "l:r1|sw1" (đường nối)
 
 function svgEl(tag, attrs, text) {
@@ -3369,17 +3461,19 @@ function linkShape(l, d, lay) {
   }
   if (by[b].role === "switch") {
     var vs = l.vlans.length ? l.vlans : [null], gap = Math.min(18, 48 / vs.length);
-    return {mx: (p.x + q.x) / 2, my: 149, lanes: vs.map(function (v, i) {
+    return {mx: (p.x + q.x) / 2, my: 134, lanes: vs.map(function (v, i) {
       var o = (i - (vs.length - 1) / 2) * gap;
-      return {d: "M " + (p.x + o) + " 118 L " + (q.x + o) + " 180", st: laneState(l, v, d)};
+      return {d: "M " + (p.x + o) + " 113 L " + (q.x + o) + " 154", st: laneState(l, v, d)};
     })};
   }
-  return {mx: q.x * 0.7 + p.x * 0.3, my: 324, lanes: [{d: "M " + p.x + " 286 C " + p.x + " 324 " + q.x + " 306 " + q.x + " 360", st: laneState(l, l.vlans[0], d)}]};
+  return {mx: q.x * 0.7 + p.x * 0.3, my: 290, lanes: [{d: "M " + p.x + " 258 C " + p.x + " 292 " + q.x + " 276 " + q.x + " 316", st: laneState(l, l.vlans[0], d)}]};
 }
 
 function pickNet(key) {
   net.sel = net.sel === key ? null : key;
   drawNet(net.data);
+  var box = $("net-detail");                       // màn hẹp: bảng nằm dưới sơ đồ, không cuộn tới thì tưởng bấm không ăn
+  if (net.sel && box.getBoundingClientRect().top > window.innerHeight - 120) box.scrollIntoView({block: "center"});
 }
 function drawNet(d) {
   var sig = JSON.stringify([net.sel, d.fixing, d.stats, d.nodes.map(function (n) { return [n.name, n.vlan, nodeState(n, d)]; }),
@@ -3398,7 +3492,7 @@ function drawNet(d) {
     e.appendChild(el("span", "", hurt ? "Có máy lỗi" : (hit ? "Bị ảnh hưởng" : "VLAN " + z.vlan)));
     box.appendChild(e);
   });
-  var svg = svgEl("svg", {width: lay.width, height: 520, viewBox: "0 0 " + lay.width + " 520", "aria-hidden": "true"});
+  var svg = svgEl("svg", {width: lay.width, height: NET_H, viewBox: "0 0 " + lay.width + " " + NET_H, "aria-hidden": "true"});
   box.appendChild(svg);
   d.links.forEach(function (l) {
     var shape = linkShape(l, d, lay), key = linkKey(l), st = linkState(l, d);
@@ -3432,11 +3526,10 @@ function drawNet(d) {
 
 function renderNetStats(d) {
   var s = d.stats, box = $("net-stats"); clear(box);
-  var lost = s.reachable === null ? null : s.devices - s.reachable;
-  [["Thiết bị hoạt động", s.reachable === null ? "-" : s.reachable + "/" + s.devices, false],
-   ["Mất liên lạc", lost === null ? "-" : String(lost), lost > 0],
-   ["Kết nối lỗi", s.links ? s.links_bad + "/" + s.links : "-", s.links_bad > 0],
-   ["VLAN ảnh hưởng", s.vlans_affected.length ? s.vlans_affected.join(", ") : "Không", s.vlans_affected.length > 0],
+  [["Thiết bị hoạt động", s.reachable === null ? "-" : s.reachable + "/" + s.devices, s.reachable !== null && s.reachable < s.devices],
+   ["Kết nối hoạt động", s.links ? (s.links - s.links_bad) + "/" + s.links : "-", s.links_bad > 0],
+   ["Kết nối gặp sự cố", s.links ? String(s.links_bad) : "-", s.links_bad > 0],
+   ["VLAN bị ảnh hưởng", s.vlans_affected.length ? s.vlans_affected.join(", ") : "Không", s.vlans_affected.length > 0],
    ["Luồng thông", s.flows ? s.flows_ok + "/" + s.flows : "-", s.flows_ok < s.flows]].forEach(function (x) {
     var e = el("span", x[2] ? "bad" : ""); e.appendChild(document.createTextNode(x[0] + " ")); e.appendChild(el("b", "", x[1])); box.appendChild(e);
   });
@@ -3922,6 +4015,7 @@ initAssistant();
 initIntent();
 initCharts();
 initNet();
+initScoreTip();
 initLab();
 Array.prototype.forEach.call(document.querySelectorAll("#ms-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { msChooseView(b.getAttribute("data-view")); });

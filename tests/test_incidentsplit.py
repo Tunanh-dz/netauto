@@ -191,7 +191,8 @@ class TestPage(unittest.TestCase):
         body = self.fn("renderEventHistory")
         for col in ("Mở lúc", "Đóng lúc", "Kéo dài", "Thiết bị", "Cách xử lý"):
             self.assertIn(col, body)
-        self.assertIn("Tự hết / thủ công", self.html)
+        for text in ("Tự động khắc phục", "Xử lý thủ công", "Tự phục hồi"):         # Ngày 63b: tách ba cách đóng
+            self.assertIn(text, self.html)
 
     def test_open_view_has_a_calm_empty_state(self):
         self.assertIn("không có sự cố nào đang diễn ra", self.fn("renderEventsOpen"))
