@@ -258,10 +258,6 @@
   .subbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .subpane .card + .card { margin-top: 16px; }
   .cfbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-  .cfdevices { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cfdev { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
-  .cfdev small { color: var(--muted); margin-left: 4px; }
-  .cfdev[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } .cfdev[aria-selected="true"] small { color: var(--on-accent); }
   .cfsec { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
   .cfsec.bad { border-left: 5px solid var(--bad); }
   .cfsec summary { padding: 10px 14px; font-weight: 600; cursor: pointer; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
@@ -352,6 +348,26 @@
   .kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 7px 10px; margin: 10px 0 0; line-height: 1.45; } .kv dt { font-size: 13px; color: var(--muted); } .kv dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; } .spart { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--muted); } .term { margin-bottom: 2px; }
   .aiview { display: grid; gap: 3px; margin-top: 4px; padding: 9px 11px; border: 1px dashed var(--line); border-radius: 9px; font-size: 13px; line-height: 1.5; } .aiview b { color: var(--accent); }
   .sload { margin-bottom: 14px; font-size: 14px; color: var(--muted); } .sload.bad { color: var(--bad); } .everr { display: grid; justify-items: start; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+  /* ---- Ngày 66: tab Cấu hình và DHCP/DNS ---- */
+  #tab-config .tablewrap, #tab-dhcp .tablewrap { border-radius: 14px; } #tab-config th, #tab-dhcp th { background: transparent; font-size: 13px; } #tab-config .subbtn span, #tab-dhcp .muted, #tab-config .muted { font-size: 13px; }
+  .picker { position: relative; } .pickbtn { display: inline-flex; align-items: center; gap: 8px; min-width: 260px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+  .pickbtn:hover, .pickbtn[aria-expanded="true"] { border-color: var(--accent); } .pickbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .pickbtn .chev { margin-left: auto; }
+  .pickpop { position: absolute; z-index: 30; left: 0; top: calc(100% + 6px); width: min(340px, 86vw); padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 14px 36px rgba(0, 0, 0, .35); } .pickpop[hidden] { display: none; } .pickpop input { width: 100%; }
+  #cf-list { max-height: 320px; margin-top: 8px; overflow-y: auto; } .pickgroup { padding: 8px 10px 4px; font-size: 13px; font-weight: 600; color: var(--muted); } .pickempty { padding: 10px; }
+  .pickopt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; } .pickopt:hover { background: var(--idle-bg); } .pickopt.at { background: var(--accent-soft); } .picknow { margin-left: auto; font-size: 13px; color: var(--accent); }
+  .cfstate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 12px 0 10px; } .cftools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; } .cftools[hidden] { display: none; } .cftools .evsearch { max-width: 420px; }
+  .cfsec { margin: 0 0 14px; border-radius: 14px; } .cfhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 9px 10px 9px 14px; } .cfsec .cfn { margin-left: auto; font-size: 13px; color: var(--muted); } .cfsec .cfcmd { font-size: 13px; }
+  .cftitle { display: inline-flex; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; } .cftitle .chev { margin: 0; } .cftitle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; } .cfbtns { display: flex; gap: 6px; }
+  .cfsec .tbtn { border-color: var(--line); color: var(--ink); } .cfsec pre { font-size: 13px; line-height: 1.55; padding: 12px 14px; } .cfnote { padding: 9px 14px; border-top: 1px solid var(--line); }
+  .cfsec.full { position: fixed; inset: 12px; z-index: 70; display: flex; flex-direction: column; margin: 0; background: var(--card); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); } .cfsec.full pre { flex: 1; max-height: none; font-size: 14px; } body.nofloat { overflow: hidden; }
+  .cfsec .t-ip { color: var(--accent); } .cfsec .t-if { color: var(--devor); } .cfsec .t-kw { color: #8b5fbf; } .cfsec .t-note, .cfsec .t-mac { color: var(--muted); } .cfsec .t-up { color: var(--ok); font-weight: 700; } .cfsec .t-down { color: var(--bad); font-weight: 700; } :root[data-theme="dark"] .cfsec .t-kw { color: #c3a6ff; }
+  .cfsec mark { background: var(--warn-bg); color: inherit; box-shadow: 0 0 0 1px var(--warn); border-radius: 3px; }
+  .cfdiff { margin-bottom: 16px; } .cfdiff code { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; } .fd { white-space: pre-wrap; } .fd i { display: inline-block; width: 18px; font-style: normal; font-weight: 700; color: var(--muted); } .fd.miss { background: var(--bad-bg); } .fd.miss i { color: var(--bad); } .fd.extra { background: var(--warn-bg); } .fd.extra i { color: var(--warn); } .fd.same { box-shadow: inset 2px 0 0 var(--ok); padding-left: 6px; } .fd.miss, .fd.extra { padding-left: 6px; }
+  #dh-alerts { margin: 0 0 14px; padding: 13px 16px; border: 1px solid var(--bad); border-radius: 14px; background: var(--bad-bg); font-size: 14px; } #dh-alerts ul { margin: 6px 0; padding-left: 18px; } #dh-alerts a { color: var(--accent); }
+  .dhsvc { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; } .svccard { margin: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); } .svchead { display: flex; align-items: center; gap: 12px; } .svchead h2 { margin: 0; font-size: 17px; } .svccard .kv { grid-template-columns: 110px minmax(0, 1fr); } .relays { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dhh2 { margin: 0 0 10px; font-size: 16px; } .dhgrid { display: grid; gap: 20px; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; margin-top: 20px; } td.ipstrong { font-weight: 700; font-variant-numeric: tabular-nums; } #tab-dhcp td.mono { font-size: 13px; }
+  #tab-dhcp .pbar { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 110px; } #tab-dhcp .pbar::before { content: ""; width: 70px; height: 6px; border-radius: 3px; background: var(--idle-bg); } #tab-dhcp .pbar i { position: absolute; left: 0; height: 6px; max-width: 70px; border-radius: 3px; background: var(--accent); } #tab-dhcp .pbar b { font-size: 13px; font-weight: 600; }
+  @media (max-width: 1180px) { .dhgrid { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 760px) { .dhsvc { grid-template-columns: minmax(0, 1fr); } .cfsec .cfn { margin-left: 0; } }
   #print-box { display: none; }
   @media print { body.printing > *:not(#print-box) { display: none !important; } body.printing { background: #fff; } body.printing #print-box { display: block; color: #000; } body.printing #print-box * { color: #000 !important; background: transparent !important; }
                  #print-box .btn, #print-box .tbtn, #print-box .tout, #print-box .itip, #print-box .chev { display: none; } #print-box .sstep .sbody { display: block; } #print-box .cchip { border: 1px solid #888; } #print-box .printhead { display: block; } #print-box .ssteps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 20px; } #print-box .sstep::before { display: none; } }
@@ -810,13 +826,17 @@
   </div>
 
   <div id="tab-dhcp" class="panel" hidden>
-    <div class="toolbar"><span id="dh-summary" class="fxsum">-</span></div>
-    <div id="dh-state" style="display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px"></div>
-    <h3 class="dhh">Dải cấp phát theo VLAN</h3><div class="tablewrap" id="dh-pools"></div>
-    <h3 class="dhh">Địa chỉ đã cấp</h3><div class="tablewrap" id="dh-leases"></div>
-    <h3 class="dhh">Máy khách xin địa chỉ bằng DHCP</h3><div class="tablewrap" id="dh-clients"></div>
-    <h3 class="dhh">Danh bạ tên miền</h3><div class="tablewrap" id="dh-records"></div>
-    <div class="muted" style="margin-top:12px">Chỉ đọc, theo intent và lần giám sát gần nhất. Thay đổi DHCP/DNS: sửa intent rồi chạy <code>python3 -m netauto.services --push --yes</code>, hoặc tạo phòng ban ở tab Thao tác.</div>
+    <div id="dh-alerts" hidden></div>
+    <div class="dhsvc" id="dh-state"></div>
+    <div class="cftools"><label class="evsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg><input type="text" id="dh-q" maxlength="60" placeholder="Tìm máy, IP, MAC hoặc tên miền" aria-label="Tìm trong DHCP/DNS"></label>
+      <span class="muted" id="dh-summary" role="status">-</span></div>
+    <h2 class="dhh2">Máy đang dùng DHCP</h2><div class="tablewrap" id="dh-clients"></div>
+    <div class="dhgrid">
+      <div><h2 class="dhh2">Dải địa chỉ theo phòng ban</h2><div class="tablewrap" id="dh-pools"></div></div>
+      <div><h2 class="dhh2">Danh bạ tên miền</h2><div class="tablewrap" id="dh-records"></div>
+        <div class="muted" style="margin-top:8px">Đây là danh sách tên đã khai báo hoặc tự đăng ký, chưa phải kết quả tra từng tên. Hệ thống chỉ tra thử tên của máy chủ, kết quả ở thẻ DNS phía trên.</div></div>
+    </div>
+    <div class="muted" style="margin-top:12px">Theo intent và lần giám sát gần nhất. Thay đổi DHCP/DNS: sửa intent rồi chạy <code>python3 -m netauto.services --push --yes</code>, hoặc tạo phòng ban ở tab Thao tác.</div>
   </div>
 
   <div id="tab-fixes" class="panel" hidden>
@@ -914,17 +934,29 @@
 
   <div id="tab-config" class="panel" hidden>
     <div class="cfbar">
-      <div id="cf-devices" class="cfdevices" role="tablist" aria-label="Thiết bị"></div>
-      <button class="btn" id="btn-cf-reload" type="button">Làm mới</button>
+      <div class="picker" id="cf-devices">
+        <button type="button" class="pickbtn" id="cf-pick" aria-haspopup="listbox" aria-expanded="false" aria-controls="cf-list"><span class="muted">Thiết bị</span> <b id="cf-pick-name">-</b> <span class="muted" id="cf-pick-role"></span><span class="chev" aria-hidden="true">▾</span></button>
+        <div class="pickpop" id="cf-pop" hidden>
+          <input type="text" id="cf-find" maxlength="40" placeholder="Tìm theo tên, loại hoặc phòng ban" aria-label="Tìm thiết bị" aria-controls="cf-list" autocomplete="off">
+          <div id="cf-list" role="listbox" aria-label="Thiết bị"></div>
+        </div>
+      </div>
+      <button class="btn" id="btn-cf-reload" type="button">Đọc lại</button>
     </div>
-    <div id="cf-meta" class="muted" style="margin:8px 0 14px"></div>
+    <div class="cfstate"><span id="cf-sync" class="stpill">Chưa đối chiếu</span><span id="cf-meta" class="muted"></span></div>
     <div class="subnav" id="cf-subnav" role="tablist" aria-label="Loại cấu hình">
-      <button class="subbtn" id="cf-view-live" role="tab" data-view="live" aria-selected="true"><b>Đang chạy trên thiết bị</b><span>đọc trực tiếp từ thiết bị ngay lúc này</span></button>
-      <button class="subbtn" id="cf-view-intent" role="tab" data-view="intent" aria-selected="false"><b>Mong muốn (từ intent)</b><span>lệnh hệ thống sẽ áp dụng theo file intent</span></button>
+      <button class="subbtn" id="cf-view-live" role="tab" data-view="live" aria-selected="true"><b>Đang chạy trên thiết bị</b><span>đọc trực tiếp từ thiết bị</span></button>
+      <button class="subbtn" id="cf-view-intent" role="tab" data-view="intent" aria-selected="false"><b>Mong muốn (từ intent)</b><span>lệnh sinh ra từ file intent</span></button>
+      <button class="subbtn" id="cf-view-diff" role="tab" data-view="diff" aria-selected="false"><b>Đối chiếu</b><span id="cf-diff-count">khớp, thiếu, thừa</span></button>
+    </div>
+    <div class="cftools" id="cf-tools">
+      <label class="evsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg><input type="text" id="cf-q" maxlength="60" placeholder="Tìm trong cấu hình: eth1.10, 192.168.10.1, ospf" aria-label="Tìm trong cấu hình"></label>
+      <span class="muted" id="cf-hits" role="status"></span>
     </div>
     <div id="cf-live" data-view="live"></div>
     <div id="cf-intent" data-view="intent" hidden></div>
-    <div class="muted" style="margin-top:12px">Chỉ đọc: hệ thống chạy các lệnh xem cố định trên thiết bị, không thay đổi gì. Dòng chứa mật khẩu bị che. Muốn thay đổi cấu hình, dùng tab Thao tác.</div>
+    <div id="cf-diff" data-view="diff" hidden></div>
+    <div class="muted" style="margin-top:12px">Dòng chứa mật khẩu đã được máy chủ che. Muốn thay đổi cấu hình, dùng tab Thao tác.</div>
   </div>
 
   <div id="tab-users" class="panel" hidden>
@@ -2169,39 +2201,69 @@ function renderFixTable(items) {
 }
 
 // Ngày 58: tab DHCP/DNS (chỉ đọc)
+var dhUi = {data: null, open: null, q: ""};
 function refreshDhcp() {
-  return getJSON("/api/dhcp").then(function (d) {
-    var st = $("dh-state"); clear(st);
-    if (!d.enabled) {
-      $("dh-summary").textContent = "Intent không có mục services: mạng này chưa có DHCP/DNS.";
-      ["dh-pools", "dh-leases", "dh-clients", "dh-records"].forEach(function (id) { clear($(id)); });
-      return;
-    }
-    $("dh-summary").textContent = "Máy chủ " + d.server.node + " (" + d.server.ip + "), tên miền " + d.domain +
-      ", thời hạn thuê " + d.lease + ". " + d.leases.length + " địa chỉ đang cấp. Cập nhật " + stamp(d.taken_at) + ".";
-    st.appendChild(pill(d.server.running ? "DHCP đang chạy" : "DHCP KHÔNG chạy", d.server.running ? "ok" : "bad"));
-    st.appendChild(pill(d.server.dns_ok ? "DNS trả lời" : "DNS KHÔNG trả lời", d.server.dns_ok ? "ok" : "bad"));
-    d.relays.forEach(function (r) {
-      st.appendChild(pill("Relay " + r.router + " (VLAN " + r.vlans.join(", ") + "): " + (r.running ? "chạy" : "KHÔNG chạy"),
-                          r.running ? "ok" : "bad"));
-    });
-    table($("dh-pools"), ["VLAN", "Phòng ban", "Dải", "Đã cấp", "Relay"], d.pools.map(function (p) {
-      return [{text: String(p.vlan)}, {text: p.name}, {text: p.start + " – " + p.end},
-              {text: p.used + " / " + p.size}, {text: p.relay}];
-    }), "Chưa có dải cấp phát nào.");
-    table($("dh-leases"), ["Địa chỉ", "Tên", "MAC", "VLAN", "Loại", "Còn hạn"], d.leases.map(function (l) {
-      return [{text: l.ip}, {text: l.name}, {text: l.mac, cls: "mono"}, {text: l.vlan === null ? "-" : String(l.vlan)},
-              {text: l.kind}, {text: l.left_h + " giờ (tới " + stamp(l.expires_at) + ")"}];
-    }), "Máy chủ chưa cấp địa chỉ nào.");
-    table($("dh-clients"), ["Máy", "VLAN", "MAC", "Mong muốn", "Đang có", "Tra tên"], d.clients.map(function (c) {
-      var want = c.reserved ? c.reserved + " (giữ chỗ)" : "từ dải cấp phát";
-      return [{text: c.name}, {text: String(c.vlan)}, {text: c.mac, cls: "mono"}, {text: want},
-              {node: pill(c.ip || "chưa có", c.ip ? "ok" : "bad")}, {node: pill(c.dns_ok ? "được" : "không", c.dns_ok ? "ok" : "bad")}];
-    }), "Intent không khai báo máy khách nào.");
-    table($("dh-records"), ["Tên", "Địa chỉ", "Nguồn"], d.records.map(function (r) {
-      return [{text: r.name, cls: "mono"}, {text: r.ip}, {text: r.source}];
-    }), "Danh bạ trống.");
+  return Promise.all([getJSON("/api/dhcp"), getJSON("/api/events?state=open").then(function (d) { return d.events; }).catch(function () { return null; })]).then(function (r) {
+    dhUi.data = r[0]; dhUi.open = r[1]; renderDhcp();
   });
+}
+// Cảnh báo lấy thẳng từ các sự cố DHCP/DNS đang mở (máy chủ, relay, tra tên, địa chỉ sai...). Trang không tự đặt thêm ngưỡng.
+function dhcpAlerts(events) {
+  var out = [];
+  (events || []).forEach(function (e) { [e].concat(e.symptoms).forEach(function (x) { if ((x.category === "service" || x.category === "client") && !x.closed_at) out.push(x); }); });
+  return out;
+}
+function svcCard(title, state, tone, rows) {
+  var c = el("section", "svccard"), h = el("div", "svchead"); h.appendChild(el("h2", "", title)); h.appendChild(el("span", "stpill " + tone, state)); c.appendChild(h);
+  var dl = el("dl", "kv"); rows.forEach(function (v) { dl.appendChild(el("dt", "", v[0])); var dd = el("dd"); if (v[1] instanceof Node) dd.appendChild(v[1]); else dd.textContent = v[1]; dl.appendChild(dd); }); c.appendChild(dl);
+  return c;
+}
+function renderDhcp() {
+  var d = dhUi.data, st = $("dh-state"), al = $("dh-alerts"); if (!d) return; clear(st); clear(al); al.hidden = true;
+  if (!d.enabled) {
+    $("dh-summary").textContent = "Intent không có mục services: mạng này chưa có DHCP/DNS.";
+    ["dh-pools", "dh-clients", "dh-records"].forEach(function (id) { clear($(id)); });
+    return;
+  }
+  var alerts = dhcpAlerts(dhUi.open), known = !!d.taken_at, relays = el("span", "relays"), ip = d.server.ip.split("/")[0];
+  if (alerts.length) {
+    al.hidden = false; al.appendChild(el("b", "", alerts.length + " vấn đề DHCP/DNS đang mở"));
+    var ul = el("ul"); alerts.slice(0, 6).forEach(function (x) { ul.appendChild(el("li", "", x.node + ": " + x.message + " (từ " + stamp(x.opened_at) + ")")); }); al.appendChild(ul);
+    var go = el("a", "", "Xem ở trang Sự cố"); go.href = "#incidents"; al.appendChild(go);
+  }
+  d.relays.forEach(function (r) { relays.appendChild(el("span", "stpill " + (known ? (r.running ? "ok" : "bad") : ""), r.router + " (VLAN " + r.vlans.join(", ") + ") " + (known ? (r.running ? "chạy" : "KHÔNG chạy") : "chưa rõ"))); });
+  function mark(on, good, bad) { return !known ? ["Chưa rõ", ""] : (!d.server.reachable ? ["Không liên lạc được", "bad"] : (on ? [good, "ok"] : [bad, "bad"])); }
+  var relayBad = known && d.relays.some(function (r) { return !r.running; }), a = mark(d.server.running, "Đang chạy", "Không chạy"), n = mark(d.server.dns_ok, "Có trả lời", "Không trả lời");
+  if (a[1] === "ok" && relayBad) a = ["Đang chạy, relay lỗi", "warn"];
+  var ask = d.clients.filter(function (c) { return c.dns_ok; }).length;
+  if (n[1] === "ok" && ask < d.clients.length) n = ["Có trả lời, có máy tra lỗi", "warn"];
+  st.appendChild(svcCard("DHCP", a[0], a[1], [["Máy chủ", d.server.node + ", " + ip], ["Đang cấp", d.leases.length + " địa chỉ"], ["Thời hạn thuê", d.lease], ["Relay", relays]]));
+  st.appendChild(svcCard("DNS", n[0], n[1], [["Máy chủ", d.server.node + ", " + ip], ["Tên miền", d.domain], ["Số tên", d.records.length + " tên trong danh bạ"], ["Máy tra được", ask + "/" + d.clients.length + " máy khách"]]));
+  renderDhcpTables();
+}
+function renderDhcpTables() {
+  var d = dhUi.data, q = plain(dhUi.q).trim(), lease = {}, rows = []; if (!d || !d.enabled) return;
+  function hit(list) { return !q || plain(list.join(" ")).indexOf(q) >= 0; }
+  d.leases.forEach(function (l) { lease[l.mac] = l; });
+  function left(l) { return l ? (l.left_h > 0 ? l.left_h + " giờ, tới " + stamp(l.expires_at) : "Đã hết hạn " + stamp(l.expires_at)) : "Không rõ"; }
+  function ipCell(ip) { return ip ? {text: ip, cls: "ipstrong"} : {node: el("span", "stpill bad", "Chưa có")}; }
+  d.clients.forEach(function (c) {                 // gộp "địa chỉ đã cấp" vào "máy khách": cùng một máy thì một dòng
+    var l = lease[c.mac]; delete lease[c.mac];
+    if (hit([c.name, c.ip, c.mac])) rows.push([{text: c.name}, {text: String(c.vlan)}, ipCell(c.ip), {text: c.reserved ? "Giữ chỗ" : "Dải cấp phát"}, {text: left(l)}, {node: el("span", "stpill " + (c.dns_ok ? "ok" : "bad"), c.dns_ok ? "Được" : "Không")}, {text: c.mac, cls: "mono"}]);
+  });
+  Object.keys(lease).forEach(function (mac) {      // máy có địa chỉ nhưng không khai báo trong intent
+    var l = lease[mac]; if (hit([l.name, l.ip, mac])) rows.push([{text: (l.name === "*" ? "Không tên" : l.name) + " (ngoài intent)"}, {text: l.vlan === null ? "-" : String(l.vlan)}, ipCell(l.ip), {text: l.kind === "giữ chỗ" ? "Giữ chỗ" : "Dải cấp phát"}, {text: left(l)}, {text: "Không đo"}, {text: mac, cls: "mono"}]);
+  });
+  table($("dh-clients"), ["Máy", "VLAN", "Địa chỉ IP", "Kiểu cấp", "Còn hạn", "Tra tên miền", "MAC"], rows, q ? "Không có máy nào khớp." : "Chưa có máy nào nhận địa chỉ bằng DHCP.");
+  table($("dh-pools"), ["VLAN", "Phòng ban", "Dải cấp phát", "Đã cấp", "Còn trống", "Tỉ lệ dùng", "Relay"], d.pools.map(function (p) {
+    var pct = p.size ? 100 * p.used / p.size : 0, bar = el("span", "pbar"), fill = el("i"), keep = d.leases.filter(function (l) { return l.vlan === p.vlan && l.kind === "giữ chỗ"; }).length, used = el("span", "", String(p.used));
+    fill.style.width = Math.min(100, pct) * 0.7 + "px"; bar.appendChild(fill); bar.appendChild(el("b", "", num(pct, pct % 1 ? 1 : 0) + "%"));
+    if (keep) used.appendChild(el("span", "sub2", "+" + keep + " giữ chỗ"));
+    return [{text: String(p.vlan)}, {text: p.name}, {text: p.start + " – " + p.end}, {node: used}, {text: String(p.size - p.used)}, {node: bar}, {text: p.relay}];
+  }), "Chưa có dải cấp phát nào.");
+  var recs = d.records.filter(function (x) { return hit([x.name, x.ip]); });
+  table($("dh-records"), ["Tên", "Địa chỉ", "Nguồn"], recs.map(function (x) { return [{text: x.name, cls: "mono"}, {text: x.ip}, {text: x.source}]; }), q ? "Không có tên nào khớp." : "Danh bạ trống.");
+  $("dh-summary").textContent = (q ? rows.length + " máy, " + recs.length + " tên khớp. " : "") + (d.taken_at ? "Kiểm tra gần nhất " + stamp(d.taken_at) + "." : "Chưa có lần giám sát nào.");
 }
 
 function refreshFixes() {
@@ -3110,20 +3172,140 @@ function initActions() {
 
 // ---- 33D: tab Cấu hình (chỉ đọc)
 var cfNode = null, cfSeq = 0, cfDevicesBuilt = false;
+var cfUi = {q: "", fold: {}, at: null, data: null, plan: null, planAt: null, planErr: null, busy: false, full: false};
+function cfForget() { cfUi.data = null; cfUi.plan = null; cfUi.planErr = null; cfUi.planAt = null; cfUi.at = null; ["cf-live", "cf-intent"].forEach(function (id) { clear($(id)); }); cfRenderDiff(); }
+function cfCountHits() {
+  var n = 0; Array.prototype.forEach.call(document.querySelectorAll("#cf-" + (cfView === "intent" ? "intent" : "live") + " .cfsec"), function (x) { n += x.cfHits || 0; });
+  $("cf-hits").textContent = cfUi.q ? (n ? n + " chỗ khớp" : "Không thấy trong cấu hình này") : "";
+}
+function cfRender() {
+  var v = cfUi.data; if (!v) return;
+  var live = $("cf-live"), want = $("cf-intent"), from = window.scrollY; clear(live); clear(want);
+  v.sections.forEach(function (s) { live.appendChild(cfSection(s.title, s.command, s.output, s.ok, s.truncated ? "Kết quả dài, đã cắt bớt." : "")); });
+  if (v.intended.shell.length) want.appendChild(cfSection("Lệnh shell sẽ áp dụng", "", v.intended.shell.join("\n"), true, ""));
+  if (v.intended.vtysh) want.appendChild(cfSection("Cấu hình FRR (vtysh) sẽ áp dụng", "", v.intended.vtysh, true, ""));
+  if (!v.intended.shell.length && !v.intended.vtysh) want.appendChild(el("div", "muted", "Intent không sinh lệnh nào cho thiết bị này."));
+  cfCountHits(); cfRenderDiff(); window.scrollTo(0, from);
+}
+// Tự làm mới 5 giây một lần: khối nào nội dung y nguyên thì chỉ đổi giờ đọc, để không mất chỗ đang cuộn hay nút đang chọn
+function cfPatch(old, v) {
+  var boxes = $("cf-live").children, same = old && old.node === v.node && old.sections.length === v.sections.length && boxes.length === v.sections.length
+    && JSON.stringify(old.intended) === JSON.stringify(v.intended);
+  if (!same) { cfRender(); return; }
+  v.sections.forEach(function (s, i) {
+    if (s.output === old.sections[i].output && s.ok === old.sections[i].ok) { var t = boxes[i].querySelector(".cfn"); t.textContent = t.textContent.replace(/đọc lúc .*$/, "đọc lúc " + clock(v.taken_at)); return; }
+    var top = boxes[i].querySelector("pre").scrollTop, fresh = cfSection(s.title, s.command, s.output, s.ok, s.truncated ? "Kết quả dài, đã cắt bớt." : "");
+    $("cf-live").replaceChild(fresh, boxes[i]); fresh.querySelector("pre").scrollTop = top;
+  });
+  cfCountHits();
+}
+// Đối chiếu bằng chính bước "Xem trước" của tab Thao tác: chỉ đọc thiết bị, không áp dụng. Trang không tự so rồi tự kết luận.
+function cfCompare() {
+  var node = cfNode; if (!node || ME.role === "viewer") { cfRenderDiff(); return Promise.resolve(); }
+  cfUi.busy = true; cfUi.planErr = null; cfRenderDiff();
+  return postJSON("/api/plan", {node: node, structured: true}).then(function (r) {
+    if (node !== cfNode) return;
+    cfUi.plan = r.plan; cfUi.planAt = Date.now(); cfUi.planErr = r.plan ? null : "Mã thoát " + r.exit_code + ": " + r.meaning;
+  }).catch(function (e) { if (node === cfNode) cfUi.planErr = e.message; }).then(function () { if (node === cfNode) { cfUi.busy = false; cfRenderDiff(); } });
+}
+var CF_STATE = {ok: ["Khớp", "ok", "Đã có đúng"], add: ["Thiếu", "bad", "Chưa có"], remove: ["Thừa", "warn", "Đang có"], blocked: ["Bị chặn", "bad", "Không đọc hoặc không áp được"], unknown: ["Chưa rõ", "", "Chưa đọc được"]};
+function cfSync() {                               // trạng thái chung của thiết bị
+  if (ME.role === "viewer") return ["Chưa rõ", "", "Đối chiếu cần vai trò Vận hành hoặc Quản trị."];
+  if (cfUi.busy) return ["Đang đối chiếu", "run", ""];
+  if (cfUi.planErr) return ["Chưa rõ", "", "Không đối chiếu được: " + cfUi.planErr];
+  if (!cfUi.plan) return ["Chưa đối chiếu", "", ""];
+  var s = cfUi.plan.summary, bad = [];
+  if (s.add) bad.push(s.add + " thiếu"); if (s.remove) bad.push(s.remove + " thừa"); if (s.blocked) bad.push(s.blocked + " bị chặn"); if (s.unknown) bad.push(s.unknown + " chưa rõ");
+  if (s.add || s.blocked) return ["Lệch intent: " + bad.join(", "), "bad", ""];
+  if (s.remove || s.unknown) return [(s.remove ? "Lệch intent: " : "Chưa rõ hết: ") + bad.join(", "), "warn", ""];
+  return ["Khớp intent", "ok", s.ok + " mục đều đúng"];
+}
+function cfRenderDiff() {
+  var x = cfSync(), pillBox = $("cf-sync"), box = $("cf-diff"), p = cfUi.plan; clear(box);
+  pillBox.textContent = x[0] + (p && cfUi.planAt && !cfUi.busy ? " (lúc " + stampMs(cfUi.planAt).split(" ")[0] + ")" : ""); pillBox.className = "stpill " + x[1]; pillBox.title = x[2];
+  $("cf-diff-count").textContent = p ? p.summary.ok + " khớp, " + (p.summary.add + p.summary.blocked) + " thiếu, " + p.summary.remove + " thừa" : "khớp, thiếu, thừa";
+  var bar = el("div", "evbar"), say = el("span", "", p ? x[0] + (x[2] ? ", " + x[2] : "") : (x[2] || x[0]));
+  if (cfUi.planAt) say.appendChild(el("span", "muted", "  Đối chiếu lúc " + stampMs(cfUi.planAt) + "."));
+  bar.appendChild(say);
+  if (ME.role !== "viewer") { var again = el("button", "btn", cfUi.busy ? "Đang đối chiếu..." : "Đối chiếu lại"); again.type = "button"; again.disabled = cfUi.busy; again.addEventListener("click", cfCompare); bar.appendChild(again); }
+  box.appendChild(bar);
+  if (!p) return;
+  var order = {blocked: 0, add: 1, remove: 2, unknown: 3, ok: 4}, holder = el("div", "tablewrap cfdiff");
+  table(holder, ["Trạng thái", "Mục cấu hình", "Trên thiết bị", "Theo intent"], p.items.slice().sort(function (a, b) { return order[a.action] - order[b.action]; }).map(function (it) {
+    var st = CF_STATE[it.action] || [it.action, "", "-"], what = el("span", "", (KIND_TEXT[it.kind] || it.kind) + (it.target && it.kind !== "device" ? ": " + it.target : "")), want = el("span");
+    if (it.reason) what.appendChild(el("span", "sub2", it.reason));
+    if (it.action === "remove") want.textContent = "Không khai báo";
+    else if (it.kind === "ospf") want.textContent = "Xem bảng FRR bên dưới";
+    else want.appendChild(el("code", "", it.command || "-"));
+    return [{node: el("span", "stpill " + st[1], st[0])}, {node: what, cls: "cellwrap"}, {text: st[2]}, {node: want, cls: "cellwrap"}];
+  }), "Intent không có mục nào cho thiết bị này.");
+  box.appendChild(holder);
+  cfFrrDiff(box);
+}
+// FRR: hai bên cùng dạng văn bản nên so được từng dòng. So theo khối (interface eth2, router ospf...), không phụ thuộc thứ tự khối.
+function frrBlocks(text) {
+  var out = {}, cur = null;
+  text.split("\n").forEach(function (raw) {
+    var t = raw.replace(/\s+$/, "");
+    if (/^(interface|router) /.test(t)) { cur = t; out[cur] = out[cur] || []; } else if (t === "exit" || t === "end") cur = null; else if (cur && /^ \S/.test(t)) out[cur].push(t.trim());
+  });
+  return out;
+}
+function cfFrrDiff(box) {
+  var v = cfUi.data; if (!v || !v.intended.vtysh) return;
+  var run = v.sections.filter(function (s) { return /running-config/.test(s.command); })[0]; if (!run || !run.ok || run.truncated) return;
+  var have = frrBlocks(run.output), want = frrBlocks(v.intended.vtysh), pre = el("pre", "cfd"), n = {same: 0, miss: 0, extra: 0};
+  Object.keys(want).concat(Object.keys(have).filter(function (k) { return !want[k]; })).forEach(function (k) {
+    var w = want[k] || [], h = have[k] || [];
+    function line(kind, sign, text) { n[kind]++; var d = el("div", "fd " + kind); d.appendChild(el("i", "", sign)); d.appendChild(cfLine(text, "").node); pre.appendChild(d); }
+    line(want[k] && have[k] ? "same" : (want[k] ? "miss" : "extra"), want[k] && have[k] ? " " : (want[k] ? "−" : "+"), k);
+    w.forEach(function (t) { var ok = h.indexOf(t) >= 0; line(ok ? "same" : "miss", ok ? " " : "−", " " + t); });
+    h.filter(function (t) { return w.indexOf(t) < 0; }).forEach(function (t) { line("extra", "+", " " + t); });
+  });
+  var sec = el("section", "cfsec"), head = el("div", "cfhead"); head.appendChild(el("b", "", "FRR, từng dòng")); head.appendChild(el("span", "cfcmd", "đang chạy so với intent"));
+  head.appendChild(el("span", "cfn", n.same + " khớp, " + n.miss + " thiếu, " + n.extra + " thừa")); sec.appendChild(head); sec.appendChild(pre);
+  sec.appendChild(el("div", "muted cfnote", "Dấu − là intent có mà thiết bị chưa có, dấu + là thiết bị có mà intent không khai báo. Dòng mặc định của FRR như phiên bản, tên máy không đưa vào so."));
+  box.appendChild(sec);
+}
 var CF_ROLE = {router: "Router", switch: "Switch", host: "Máy trạm"};
 
+// Tô màu từng dòng để dễ đọc. Chỉ bọc chữ bằng thẻ span, nội dung CLI giữ nguyên từng ký tự.
+var CF_TOKEN = new RegExp(["([!#].*$)", "(\\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\\b)", "(\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?:\\/\\d{1,2})?\\b)", "(\\b(?:eth\\d+(?:\\.\\d+)?|br\\d+|lo)\\b(?:@\\w+)?)",
+  "(\\bUP\\b|\\bFull\\/\\S+)", "(\\bDOWN\\b|\\bLOWERLAYERDOWN\\b)", "(\\b(?:ip|link|addr|route|bridge|vlan|router|network|area|interface|ospf|passive|exit|add|del|set|replace|dev|via|proto|scope|src|metric|master|type|name|id|vid|pvid|PVID|untagged|Untagged|Egress|default|sysctl|hostname|frr|end|up)\\b)"].join("|"), "g");
+var CF_KIND = ["", "t-note", "t-mac", "t-ip", "t-if", "t-up", "t-down", "t-kw"];
+function cfLine(text, q) {                       // trả về {node, hits}
+  var cls = new Array(text.length), mark = new Array(text.length), m, hits = 0, line = document.createDocumentFragment(), i, j;
+  CF_TOKEN.lastIndex = 0;
+  while ((m = CF_TOKEN.exec(text))) { for (j = 1; j < CF_KIND.length; j++) if (m[j] !== undefined) for (i = m.index; i < m.index + m[0].length; i++) cls[i] = CF_KIND[j]; if (!m[0].length) CF_TOKEN.lastIndex++; }
+  if (q) for (i = text.toLowerCase().indexOf(q); i >= 0; i = text.toLowerCase().indexOf(q, i + q.length)) { hits++; for (j = i; j < i + q.length; j++) mark[j] = true; }
+  for (i = 0; i < text.length; i = j) {
+    for (j = i + 1; j < text.length && cls[j] === cls[i] && mark[j] === mark[i]; j++) { /* gom các ký tự cùng kiểu */ }
+    var part = text.slice(i, j);
+    line.appendChild(cls[i] || mark[i] ? el(mark[i] ? "mark" : "span", cls[i] || "", part) : document.createTextNode(part));
+  }
+  return {node: line, hits: hits};
+}
+function cfPaint(pre, text, q) {
+  var hits = 0, top = pre.scrollTop; clear(pre);
+  text.split("\n").forEach(function (t, i) { if (i) pre.appendChild(document.createTextNode("\n")); var x = cfLine(t, q); hits += x.hits; pre.appendChild(x.node); });
+  pre.scrollTop = top; return hits;
+}
 function cfSection(title, command, text, ok, note) {
-  var box = el("details", "cfsec" + (ok ? "" : " bad"));
-  box.open = true;                                           // mở sẵn, bấm tiêu đề để thu gọn
-  var body = text && text.trim() ? text.replace(/\s+$/, "") : "";
-  var head = el("summary", "");
-  head.appendChild(el("span", "", (ok ? "" : "✕ ") + title));
+  var key = title, body = text && text.trim() ? text.replace(/\s+$/, "") : "", box = el("section", "cfsec" + (ok ? "" : " bad")), head = el("div", "cfhead"), t = el("button", "cftitle"), pre = el("pre", "", ""), tools = el("span", "cfbtns");
+  function fold(on) { cfUi.fold[key] = on; pre.hidden = on; t.setAttribute("aria-expanded", String(!on)); t.firstChild.textContent = on ? "▸" : "▾"; }
+  t.type = "button"; t.appendChild(el("span", "chev")); t.appendChild(el("b", "", (ok ? "" : "✕ ") + title)); t.addEventListener("click", function () { fold(!cfUi.fold[key]); }); head.appendChild(t);
   if (command) head.appendChild(el("span", "cfcmd", "$ " + command));
-  head.appendChild(el("span", "cfn", body ? body.split("\n").length + " dòng" : "trống"));
-  box.appendChild(head);
-  box.appendChild(el("pre", "", body || "(trống)"));
-  if (note) box.appendChild(el("div", "muted", note));
+  head.appendChild(el("span", "cfn", (body ? body.split("\n").length + " dòng" : "trống") + (cfUi.at ? ", đọc lúc " + clock(cfUi.at) : "")));
+  var copy = copyButton(text || ""); copy.className = "tbtn"; copy.setAttribute("aria-label", "Chép " + title); tools.appendChild(copy);
+  var full = el("button", "tbtn", "Toàn màn hình"); full.type = "button"; full.addEventListener("click", function () { cfFull(box, full); }); tools.appendChild(full);
+  head.appendChild(tools); box.appendChild(head); pre.setAttribute("tabindex", "0"); pre.setAttribute("aria-label", title); box.appendChild(pre);
+  if (note) box.appendChild(el("div", "muted cfnote", note));
+  box.cfHits = cfPaint(pre, body || "(trống)", body ? cfUi.q : ""); fold(!!cfUi.fold[key] && !(cfUi.q && box.cfHits));      // đang tìm mà có chỗ khớp thì mở ra
   return box;
+}
+function cfFull(box, btn) {
+  var on = !box.classList.contains("full"); Array.prototype.forEach.call(document.querySelectorAll(".cfsec.full"), function (x) { x.classList.remove("full"); });
+  box.classList.toggle("full", on); document.body.classList.toggle("nofloat", on); cfUi.full = on; btn.textContent = on ? "Thu nhỏ" : "Toàn màn hình"; btn.focus();
 }
 
 var cfView = "live";
@@ -3132,48 +3314,77 @@ function cfChooseView(name) {
   Array.prototype.forEach.call(document.querySelectorAll("#cf-subnav .subbtn"), function (b) {
     b.setAttribute("aria-selected", b.getAttribute("data-view") === name ? "true" : "false");
   });
-  $("cf-live").hidden = (name !== "live");
-  $("cf-intent").hidden = (name !== "intent");
+  ["live", "intent", "diff"].forEach(function (v) { $("cf-" + v).hidden = (name !== v); });
+  $("cf-tools").hidden = name === "diff";
+  cfCountHits();
 }
 
+// Ngày 66b: ô xổ xuống có tìm kiếm thay cho hàng nút. Vài chục hay vài trăm thiết bị vẫn gọn một ô.
+var cfPick = {nodes: [], at: 0};
 function buildConfigDevices(nodes) {
-  var box = $("cf-devices"); clear(box);
-  ["router", "switch", "host"].forEach(function (role) {
-    nodes.filter(function (n) { return n.role === role; }).forEach(function (n) {
-      var b = el("button", "cfdev"); b.type = "button"; b.setAttribute("role", "tab");
-      b.setAttribute("data-node", n.name); b.setAttribute("aria-selected", n.name === cfNode ? "true" : "false");
-      b.appendChild(document.createTextNode(n.name)); b.appendChild(el("small", "", CF_ROLE[role]));
-      b.addEventListener("click", function () { cfNode = n.name; refreshConfig(); });
-      box.appendChild(b);
-    });
-  });
-  cfDevicesBuilt = true;
+  cfPick.nodes = ["router", "switch", "host"].reduce(function (all, role) { return all.concat(nodes.filter(function (n) { return n.role === role; })); }, []);
+  cfDevicesBuilt = true; cfPickShow();
 }
+function cfPickShow() {                           // chữ trên ô đang đóng
+  var n = cfPick.nodes.filter(function (x) { return x.name === cfNode; })[0];
+  $("cf-pick-name").textContent = cfNode || "-"; $("cf-pick-role").textContent = n ? CF_ROLE[n.role] + (n.group ? ", " + n.group : "") : "";
+}
+function cfPickHits() {
+  var q = plain($("cf-find").value).trim();
+  return cfPick.nodes.filter(function (n) { return !q || plain([n.name, CF_ROLE[n.role], n.group || "", n.vlan ? "vlan " + n.vlan : ""].join(" ")).indexOf(q) >= 0; });
+}
+function cfPickList() {
+  var box = $("cf-list"), hits = cfPickHits(), last = null; clear(box); cfPick.at = Math.max(0, Math.min(cfPick.at, hits.length - 1));
+  if (!hits.length) box.appendChild(el("div", "muted pickempty", "Không có thiết bị nào khớp."));
+  hits.forEach(function (n, i) {
+    if (n.role !== last) { last = n.role; box.appendChild(el("div", "pickgroup", CF_ROLE[n.role] + " (" + hits.filter(function (x) { return x.role === n.role; }).length + ")")); }
+    var o = el("div", "pickopt" + (i === cfPick.at ? " at" : "")); o.id = "cf-opt-" + i; o.setAttribute("role", "option"); o.setAttribute("data-node", n.name); o.setAttribute("aria-selected", String(n.name === cfNode));
+    o.appendChild(el("b", "", n.name)); if (n.group) o.appendChild(el("span", "muted", n.group + ", VLAN " + n.vlan)); if (n.name === cfNode) o.appendChild(el("span", "picknow", "đang xem"));
+    o.addEventListener("click", function () { cfPickGo(n.name); }); box.appendChild(o);
+  });
+  var cur = $("cf-opt-" + cfPick.at); $("cf-find").setAttribute("aria-activedescendant", cur ? cur.id : ""); if (cur) cur.scrollIntoView({block: "nearest"});
+}
+function cfPickOpen(on) {
+  $("cf-pop").hidden = !on; $("cf-pick").setAttribute("aria-expanded", String(on)); if (!on) return;
+  $("cf-find").value = ""; cfPick.at = Math.max(0, cfPick.nodes.map(function (n) { return n.name; }).indexOf(cfNode)); cfPickList(); $("cf-find").focus();
+  getJSON("/api/topology").then(function (d) { buildConfigDevices(d.nodes); if (!$("cf-pop").hidden) cfPickList(); }).catch(function () {});      // phòng ban vừa tạo thì có ngay; lỗi thì dùng danh sách cũ
+}
+function cfPickGo(name) {
+  cfPickOpen(false); $("cf-pick").focus(); if (name === cfNode) return;
+  cfNode = name; cfPickShow(); cfForget(); refreshConfig(); cfCompare();
+}
+function initConfigPicker() {
+  $("cf-pick").addEventListener("click", function () { cfPickOpen($("cf-pop").hidden); });
+  $("cf-pick").addEventListener("keydown", function (e) { if (e.key === "ArrowDown") { e.preventDefault(); cfPickOpen(true); } });
+  $("cf-find").addEventListener("input", function () { cfPick.at = 0; cfPickList(); });
+  $("cf-find").addEventListener("keydown", function (e) {
+    var hits = cfPickHits();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); cfPick.at += e.key === "ArrowDown" ? 1 : -1; cfPickList(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (hits[cfPick.at]) cfPickGo(hits[cfPick.at].name); }      // chặn mặc định: nếu không, Enter bấm luôn vào ô vừa nhận con trỏ và mở lại
+    else if (e.key === "Escape") { cfPickOpen(false); $("cf-pick").focus(); }
+    else if (e.key === "Tab") cfPickOpen(false);
+  });
+  document.addEventListener("click", function (e) { if (!$("cf-pop").hidden && !$("cf-devices").contains(e.target) && document.contains(e.target)) cfPickOpen(false); });
+}
+initConfigPicker();
 
-function refreshConfig() {
-  var seq = ++cfSeq;
+function refreshConfig(force) {
+  var seq = ++cfSeq, first = !cfDevicesBuilt;
   var devices = cfDevicesBuilt ? Promise.resolve(null) : getJSON("/api/topology").then(function (d) { return d.nodes; });
   return devices.then(function (nodes) {
     if (nodes) { if (!cfNode && nodes.length) cfNode = nodes[0].name; buildConfigDevices(nodes); }
-    Array.prototype.forEach.call(document.querySelectorAll("#cf-devices .cfdev"), function (b) {
-      b.setAttribute("aria-selected", b.getAttribute("data-node") === cfNode ? "true" : "false");
-    });
     if (!cfNode) return null;
-    $("cf-meta").textContent = "Đang đọc cấu hình của " + cfNode + "...";
+    if (!cfUi.data) $("cf-meta").textContent = "Đang đọc cấu hình của " + cfNode + "...";
+    if (first) cfCompare();
     return getJSON("/api/config/" + encodeURIComponent(cfNode));
   }).then(function (v) {
     if (!v || seq !== cfSeq) return;                         // bỏ kết quả cũ nếu đã chọn thiết bị khác
     $("cf-meta").textContent = v.node + " (" + CF_ROLE[v.role] + ") · đọc lúc " + stamp(v.taken_at);
-    var live = $("cf-live"); clear(live);
-    v.sections.forEach(function (s) {
-      live.appendChild(cfSection(s.title, s.command, s.output, s.ok, s.truncated ? "Kết quả dài, đã cắt bớt." : ""));
-    });
-    var want = $("cf-intent"); clear(want);
-    if (v.intended.shell.length) want.appendChild(cfSection("Lệnh shell sẽ áp dụng", "", v.intended.shell.join("\n"), true, ""));
-    if (v.intended.vtysh) want.appendChild(cfSection("Cấu hình FRR (vtysh) sẽ áp dụng", "", v.intended.vtysh, true, ""));
-    if (!v.intended.shell.length && !v.intended.vtysh) want.appendChild(el("div", "muted", "Intent không sinh lệnh nào cho thiết bị này."));
+    var old = cfUi.data; cfUi.data = v; cfUi.at = v.taken_at;
+    var picking = String(window.getSelection && window.getSelection()).length > 0;       // đang bôi đen để chép, hoặc đang xem toàn màn hình: không vẽ lại
+    if (force === true || !$("cf-live").firstChild) cfRender(); else if (!picking && !cfUi.full) cfPatch(old, v); else cfUi.data = old;
   }).catch(function (e) {
-    if (seq === cfSeq) $("cf-meta").textContent = "Không đọc được cấu hình: " + e.message;
+    if (seq === cfSeq) { $("cf-meta").textContent = "Không đọc được cấu hình: " + e.message; }
   });
 }
 
@@ -4329,7 +4540,9 @@ function currentTab() {
 }
 
 // Ngày 38: nhóm và tên của từng tab, cho đường dẫn trang ở thanh trên và tiêu đề tab trình duyệt
-var PAGE_SUB = {incidents: "Lỗi đang diễn ra và lịch sử. Bấm vào một sự cố để xem đủ 4 bước xử lý."};       // tab nào có câu mô tả thì hiện tiêu đề chung
+var PAGE_SUB = {config: "Cấu hình đang chạy trên thiết bị, cấu hình mong muốn từ intent, và chỗ lệch nhau. Chỉ xem, không thay đổi gì.",
+                dhcp: "Máy chủ cấp địa chỉ IP và tra tên miền cho các phòng ban. Chỉ xem.",
+                incidents: "Lỗi đang diễn ra và lịch sử. Bấm vào một sự cố để xem đủ 4 bước xử lý."};       // tab nào có câu mô tả thì hiện tiêu đề chung
 var TAB_TITLE = {overview: ["Giám sát", "Tổng quan"], charts: ["Giám sát", "Biểu đồ"],
                  incidents: ["Giám sát", "Sự cố"], actions: ["Vận hành", "Thao tác"], fixes: ["Vận hành", "Tự sửa"],
                  config: ["Vận hành", "Cấu hình"], measure: ["Đánh giá", "Đo lường"], audit: ["Đánh giá", "Kiểm toán"],
@@ -4408,7 +4621,10 @@ initAuth();
 Array.prototype.forEach.call(document.querySelectorAll("#au-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { auChooseView(b.getAttribute("data-view")); });
 });
-$("btn-cf-reload").addEventListener("click", function () { refreshConfig(); });
+$("btn-cf-reload").addEventListener("click", function () { refreshConfig(true); cfCompare(); });
+$("dh-q").addEventListener("input", function () { dhUi.q = $("dh-q").value; renderDhcpTables(); });
+$("cf-q").addEventListener("input", function () { cfUi.q = $("cf-q").value.trim().toLowerCase(); cfRender(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && cfUi.full) { var x = document.querySelector(".cfsec.full"); if (x) cfFull(x, x.querySelectorAll(".cfbtns .tbtn")[1]); } });
 Array.prototype.forEach.call(document.querySelectorAll("#cf-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { cfChooseView(b.getAttribute("data-view")); });
 });

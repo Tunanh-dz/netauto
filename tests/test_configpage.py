@@ -24,7 +24,10 @@ class TestConfigTab(unittest.TestCase):
 
     def test_reads_config_endpoint_and_is_read_only(self):
         self.assertIn("/api/config/", self.js)
-        self.assertNotIn("postJSON", self.js)
+        # Ngày 66: được gọi đúng một đường POST là /api/plan (xem trước, chỉ đọc thiết bị); không bao giờ áp dụng
+        import re
+        self.assertEqual(set(re.findall(r'postJSON\("([^"]+)"', self.js)), {"/api/plan"})
+        self.assertNotIn("/api/apply", self.js)
 
     def test_shows_failures_and_truncation(self):
         self.assertIn("truncated", self.js)
@@ -41,8 +44,8 @@ class TestConfigTab(unittest.TestCase):
         self.assertIn("function cfChooseView", self.html)
 
     def test_sections_are_collapsible_and_show_line_count(self):
-        self.assertIn('el("details"', self.js)
-        self.assertIn('el("summary"', self.js)
+        self.assertIn("cfUi.fold[key]", self.js)                 # Ngày 66: nhớ khối đang thu gọn qua lần tự làm mới
+        self.assertIn("aria-expanded", self.js)
         self.assertIn("dòng", self.js)
 
 
