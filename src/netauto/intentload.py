@@ -8,6 +8,8 @@ Quy trình nạp (mỗi bước lỗi đều dừng; đã ghi tệp thì trả l
   4. chạy `netauto.apply --yes` (đường chính thức: kiểm chứng, hoàn tác, kiểm toán); `--prune` chỉ khi người chọn
   5. thành công: lưu phiên bản mới, ghi kiểm toán "NẠP INTENT"; không thành công: ghi lại intent cũ,
      ghi "NẠP INTENT LỖI"; cuối cùng luôn đóng cửa sổ bảo trì
+Ngày 67: intent mới làm đổi DHCP/DNS thì sau bước 4 có thêm bước cập nhật dịch vụ và cho máy khách bị ảnh hưởng
+xin lại địa chỉ (netauto.svcchange), có kiểm chứng; hỏng thì trả lại cả intent cũ lẫn cấu hình dịch vụ cũ.
 Xem trước (`preview`) không ghi gì: kế hoạch chạy trên một tệp tạm chứa nội dung mới.
 """
 import hashlib
@@ -18,7 +20,7 @@ from datetime import datetime
 
 import yaml
 
-from netauto import actions, maintenance
+from netauto import actions, maintenance, svcchange
 from netauto.intent import validate_intent
 
 MAX_BYTES = 64 * 1024
@@ -112,6 +114,38 @@ def _diff_section(area, label, old: dict, new: dict, out: list) -> None:
             out.append(_change(area, "change", f"Đổi {label} {key}: " + "; ".join(parts)))
 
 
+def _pool_text(p) -> str:
+    return f"{p.get('start')}–{p.get('end')}" if isinstance(p, dict) else str(p)
+
+
+def _diff_services(old, new, out: list) -> None:
+    """Ngày 67: chỉ nói đúng chỗ đổi (trước đây in lại cả mục services hai lần, không ai đọc nổi)."""
+    if old == new:
+        return
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        kind = "add" if not old else "remove" if not new else "change"
+        out.append(_change("services", kind, f"{'Thêm' if not old else 'Bỏ' if not new else 'Đổi'} mục services (DHCP/DNS)"))
+        return
+    pools = [((x.get("dhcp") or {}).get("pools")) or {} for x in (old, new)]
+    for vid in sorted(set(pools[0]) | set(pools[1]), key=str):
+        a, b = pools[0].get(vid), pools[1].get(vid)
+        if a == b:
+            continue
+        if a is None:
+            out.append(_change("services", "add", f"Thêm dải DHCP VLAN {vid}: {_pool_text(b)}"))
+        elif b is None:
+            out.append(_change("services", "remove", f"Bỏ dải DHCP VLAN {vid} (trước là {_pool_text(a)})"))
+        else:
+            out.append(_change("services", "change", f"Đổi dải DHCP VLAN {vid}: {_pool_text(a)} → {_pool_text(b)}"))
+
+    def rest(x):
+        return {**x, "dhcp": {k: v for k, v in (x.get("dhcp") or {}).items() if k != "pools"}}
+    parts: list = []
+    _detail("", rest(old), rest(new), parts)
+    if parts:
+        out.append(_change("services", "change", "Đổi DHCP/DNS: " + "; ".join(parts)))
+
+
 def _probe_key(p) -> str:
     return f"{p.get('src')} → {p.get('dst')}" if isinstance(p, dict) else str(p)
 
@@ -128,8 +162,10 @@ def diff(old: dict, new: dict) -> list[dict]:
         out.append(_change("probes", "add", f"Thêm luồng đo {p}"))
     for p in sorted(old_p - new_p):
         out.append(_change("probes", "remove", f"Bỏ luồng đo {p}"))
+    _diff_section("clients", "máy xin DHCP", old.get("clients") or {}, new.get("clients") or {}, out)
+    _diff_services(old.get("services"), new.get("services"), out)
     for key in sorted(set(old) | set(new), key=str):
-        if key in ("vlans", "routers", "switches", "hosts", "probes"):
+        if key in ("vlans", "routers", "switches", "hosts", "probes", "clients", "services"):
             continue
         if old.get(key) != new.get(key):
             out.append(_change("other", "change", f"Đổi mục {key}: {_fmt(old.get(key))} → {_fmt(new.get(key))}"))
@@ -189,13 +225,20 @@ def _tail(text: str) -> str:
 
 
 # ------------------------------------------------------------------ xem trước (không ghi gì)
-def preview(text, *, intent_path: str, lab_path: str, run_plan=None) -> dict:
+def _leftovers(changes) -> bool:
+    """Có mục bị bỏ mà cấu hình cũ còn nằm lại trên router/switch (DHCP/DNS thì file được sinh lại trọn vẹn)."""
+    return any(c["kind"] == "remove" and c["area"] not in ("clients", "services") for c in changes)
+
+
+def preview(text, *, intent_path: str, lab_path: str, run_plan=None, svc=svcchange) -> dict:
     run_plan = run_plan or actions.run_plan_intent
     data, errors = parse(text)
     if errors:
-        return {"ok": False, "errors": errors, "changes": [], "gaps": [], "plan": None, "unchanged": False}
+        return {"ok": False, "errors": errors, "changes": [], "gaps": [], "plan": None, "unchanged": False,
+                "service": None}
     current = _read(intent_path)
-    changes = diff(_load_yaml(intent_path) or {}, data)
+    old = _load_yaml(intent_path) or {}
+    changes = diff(old, data)
     gaps = lab_gaps(data, _load_yaml(lab_path))
     fd, tmp = tempfile.mkstemp(suffix=".yml", prefix="intent-preview-")
     try:
@@ -209,9 +252,10 @@ def preview(text, *, intent_path: str, lab_path: str, run_plan=None) -> dict:
     finally:
         os.unlink(tmp)
     unchanged = sha(text) == sha(current)
-    return {"ok": not gaps and not unchanged, "errors": [], "changes": changes, "gaps": gaps, "plan": plan,
+    service = svc.preview(old, data)
+    return {"ok": not gaps and not unchanged and not (service and service["blockers"]), "service": service, "errors": [], "changes": changes, "gaps": gaps, "plan": plan,
             "unchanged": unchanged, "sha": sha(text), "current_sha": sha(current),
-            "removals": any(c["kind"] == "remove" for c in changes)}
+            "removals": _leftovers(changes)}
 
 
 # ------------------------------------------------------------------ phiên bản
@@ -243,8 +287,36 @@ def _latest_sha(conn):
 
 
 # ------------------------------------------------------------------ nạp
+def _undo_service(old, current, changes, done, *, svc, step, close, audit, run_apply, intent_path, db_path, log) -> dict:
+    """Router/switch đã xong nhưng DHCP/DNS không đạt kiểm chứng: đưa mọi thứ về intent cũ."""
+    back = True
+    try:
+        _write(intent_path, current)
+        step("Trả lại intent cũ", True)
+    except OSError as exc:
+        step("Trả lại intent cũ", False, str(exc))
+        back = False
+    if back:
+        undo = svc.settle(old, intent_path=intent_path, db_path=db_path, force=tuple(done["renewed"]))
+        for label, ok, out in undo["steps"]:
+            step("Quay lại: " + label, ok, out)
+        back = undo["ok"]
+        if any(c["area"] not in ("services", "clients") for c in changes):
+            try:
+                code, out = run_apply(None, db_path, prune=False)
+            except subprocess.TimeoutExpired:
+                code, out = None, "apply chạy quá lâu nên đã bị dừng."
+            step(f"Quay lại: áp dụng intent cũ (mã thoát {code})", code == 0, out)
+            back = back and code == 0
+    close()
+    audit("NẠP INTENT LỖI", {"stage": "dịch vụ", "restored": back})
+    return {"ok": False, "stage": "dịch vụ", "message": "DHCP/DNS không đạt kiểm chứng sau khi đổi.", "steps": log,
+            "advice": "Đã quay lại intent và cấu hình DHCP/DNS cũ." if back else
+            "Quay lại chưa trọn vẹn: xem các bước lỗi ở trên, rồi chạy python3 -m netauto.services --push --yes."}
+
+
 def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bool = False, note: str = "",
-         run_apply=None, record=None) -> dict:
+         run_apply=None, record=None, svc=svcchange, base_sha: str = "") -> dict:
     """Nạp và áp dụng. Không ném lỗi ra ngoài: trả {"ok", "stage", "message", "steps", "advice", ...}."""
     run_apply = run_apply or actions.run_apply
     record = record or actions.record_audit
@@ -263,11 +335,18 @@ def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bo
     current = _read(intent_path)
     if sha(text) == sha(current):
         return refuse("kiểm tra", "Nội dung giống hệt intent đang dùng, không có gì để nạp.")
+    if base_sha and base_sha != sha(current):
+        return refuse("kiểm tra", "Intent đang dùng đã được người khác thay đổi sau lúc bạn xem trước. Lấy lại intent "
+                      "đang dùng, làm lại thay đổi rồi xem trước lần nữa.")
+    old = _load_yaml(intent_path) or {}
+    service = svc.preview(old, data)
+    if service and service["blockers"]:
+        return refuse("dịch vụ", " ".join(service["blockers"]))
     gaps = lab_gaps(data, _load_yaml(lab_path))
     if gaps:
         return refuse("hạ tầng", "Lab chưa có đủ máy hoặc cổng cho intent này: " + "; ".join(gaps)
                       + ". Cần thêm vào lab/topology.clab.yml và dựng lại lab trước.")
-    changes = diff(_load_yaml(intent_path) or {}, data)
+    changes = diff(old, data)
     actor = actions.current_actor.get()
 
     try:
@@ -333,11 +412,19 @@ def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bo
         return {"ok": False, "stage": "áp dụng", "message": f"apply không thành công (mã {code}): {meaning}",
                 "steps": log, "advice": advice}
 
+    if service:
+        done = svc.settle(data, intent_path=intent_path, db_path=db_path)
+        for label, ok, out in done["steps"]:
+            step(label, ok, out)
+        if not done["ok"]:
+            return _undo_service(old, current, changes, done, svc=svc, step=step, close=close, audit=audit,
+                                 run_apply=run_apply, intent_path=intent_path, db_path=db_path, log=log)
+
     vid = save_version(conn, text, actor, note, "nạp từ web")
     step(f"Lưu phiên bản mới #{vid}", True)
     audit("NẠP INTENT", {"version": vid})
     close()
     return {"ok": True, "stage": "xong", "message": f"Đã nạp intent mới (phiên bản #{vid}) và áp dụng thành công.",
-            "steps": log, "advice": "" if not any(c["kind"] == "remove" for c in changes) or prune else
+            "steps": log, "advice": "" if not _leftovers(changes) or prune else
             "Intent mới bỏ bớt một số mục nhưng chưa gỡ chúng khỏi thiết bị (không chọn --prune): "
             "các sự cố 'thừa' sẽ hiện với nhãn Cần duyệt.", "version_id": vid, "changes": changes}

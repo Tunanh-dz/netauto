@@ -357,9 +357,9 @@ SCHEMA = {"type": "object", "required": ["action"],
 
 
 def ollama_llm(model: str = OLLAMA_MODEL, url: str = OLLAMA_URL, timeout: float = 180,
-               opener=urllib.request.urlopen, structured: bool = False):
+               opener=urllib.request.urlopen, structured: bool = False, schema: dict | None = None):
     def call(prompt: str) -> str:
-        body = {"model": model, "prompt": prompt, "stream": False, "format": SCHEMA if structured else "json",
+        body = {"model": model, "prompt": prompt, "stream": False, "format": (schema or SCHEMA) if structured else "json",
                 "options": {"temperature": 0}}
         try:
             return _post(opener, url + "/api/generate", body, {}, timeout)["response"]
@@ -418,9 +418,10 @@ def load_env(path: str = ENV_PATH) -> dict:
     return out
 
 
-def make_llm(backend: str, model: str | None = None, env_path: str = ENV_PATH, prompt: str = "v1"):
+def make_llm(backend: str, model: str | None = None, env_path: str = ENV_PATH, prompt: str = "v1",
+             schema: dict | None = None):
     if backend == "ollama":
-        return ollama_llm(model or OLLAMA_MODEL, structured=prompt == "v2")
+        return ollama_llm(model or OLLAMA_MODEL, structured=prompt == "v2", schema=schema)
     if backend == "gemini":
         env = load_env(env_path)
         key = env.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY", "")

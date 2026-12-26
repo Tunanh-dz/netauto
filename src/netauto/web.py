@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, assistant, auth, configview, db, department, deptexec, intentload, labjobs, maintenance, risk, webauth, webdata
+from netauto import actions, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, maintenance, risk, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -67,6 +67,12 @@ class AssistantBody(BaseModel):
     backend: str = "ollama"
 
 
+class IntentAiBody(BaseModel):
+    text: str = ""                    # yêu cầu bằng lời
+    base: str = ""                    # nội dung đang có trong ô soạn intent
+    backend: str = "ollama"
+
+
 class RemoveBody(BaseModel):
     vlan: int | None = None
     confirm: bool = False
@@ -77,6 +83,7 @@ class IntentBody(BaseModel):
     confirm: bool = False
     prune: bool = False
     note: str = ""
+    base_sha: str = ""                # Ngày 67: intent lúc xem trước; đổi rồi thì không cho nạp đè
 
 
 class LoginBody(BaseModel):
@@ -446,7 +453,7 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
                 webdata.ensure_all(conn)
                 return intentload.load(body.text, conn=conn, db_path=db_path, intent_path=intent_path,
                                        lab_path=lab_path, prune=body.prune, note=body.note,
-                                       run_apply=runner.run_apply)
+                                       run_apply=runner.run_apply, base_sha=body.base_sha)
             finally:
                 conn.close()
         finally:
@@ -467,6 +474,17 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         noted(request, "TRỢ LÝ AI SOẠN NHÁP", {"text": " ".join(body.text.split())[:300], "backend": res["backend"],
                                                 "stage": res["stage"], "by": res["by"], "draft": res["draft"],
                                                 "elapsed_s": res["elapsed_s"]})
+        return res
+
+    @app.post("/api/assistant/intent", dependencies=[Depends(guard)])
+    def assistant_intent(body: IntentAiBody, request: Request):
+        """Ngày 67: lời tiếng Việt -> phần thay đổi của tệp intent. Trả nội dung mới cho ô soạn; không ghi tệp."""
+        base = body.base if body.base.strip() else read_texts()[0]
+        res = intentai.web_edit(body.text, body.backend, base, make=assistant_llm)
+        noted(request, "TRỢ LÝ AI SOẠN INTENT", {
+            "text": " ".join(body.text.split())[:intentai.MAX_TEXT], "backend": res["backend"], "ok": res["ok"],
+            "stage": res["stage"], "items": [{"status": i["status"], "title": i["title"]} for i in res["items"]],
+            "elapsed_s": res["elapsed_s"]})
         return res
 
     @app.post("/api/department/remove/preview", dependencies=[Depends(guard)])

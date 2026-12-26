@@ -108,6 +108,34 @@ def _ip(value):
         return None
 
 
+LEASE_RE = re.compile(r"^([1-9]\d*[smhd]?|infinite)$")
+
+
+def fixed_addresses(data: dict, vid) -> list[tuple]:
+    """[(tên, địa chỉ)] không được cấp cho máy khách: gateway, máy tĩnh, máy chủ, địa chỉ mạng và broadcast."""
+    out = [("gateway", _ip(data["vlans"][vid].get("gateway")))]
+    for h, spec in data["hosts"].items():
+        if isinstance(spec, dict) and spec.get("vlan") == vid:
+            try:
+                out.append((f"host {h}", ipaddress.ip_interface(str(spec["ip"])).ip))
+            except (KeyError, ValueError):
+                pass                                          # validate_intent đã báo lỗi địa chỉ này
+    server = (data.get("services") or {}).get("server") or {}
+    if server.get("vlan") == vid:
+        out.append(("máy chủ", _ip(str(server.get("ip", "")).split("/")[0])))
+    try:
+        net = ipaddress.ip_network(str(data["vlans"][vid]["subnet"]))
+        out += [("địa chỉ mạng", net.network_address), ("địa chỉ broadcast", net.broadcast_address)]
+    except ValueError:
+        pass
+    return [(w, a) for w, a in out if a is not None]
+
+
+def _why_taken(what: str) -> str:
+    return ("máy không dùng được địa chỉ này" if what in ("địa chỉ mạng", "địa chỉ broadcast")
+            else "hai máy sẽ tranh nhau một địa chỉ")
+
+
 def validate_services(data: dict, nets: dict) -> list[str]:
     """Mục services (máy chủ DHCP/DNS, dải cấp phát, relay) và clients (máy xin địa chỉ bằng DHCP).
     Cả hai đều tuỳ chọn. Hai mục này tách khỏi hosts: monitor và bộ đặc trưng của AI không đổi."""
@@ -140,6 +168,9 @@ def validate_services(data: dict, nets: dict) -> list[str]:
         errors.append("services thiếu 'domain'")
 
     pools = ((svc.get("dhcp") or {}).get("pools")) or {}
+    lease = (svc.get("dhcp") or {}).get("lease")
+    if pools and not LEASE_RE.match(str(lease)):          # Ngày 67: sai dạng thì dnsmasq không khởi động, mất cả DNS
+        errors.append(f"services.dhcp: lease không hợp lệ ({lease!r}); viết dạng 24h, 30m")
     ranges = {}
     for vid, pool in pools.items():
         if vid not in nets:
@@ -153,15 +184,10 @@ def validate_services(data: dict, nets: dict) -> list[str]:
             errors.append(f"services.dhcp.pools VLAN {vid}: dải {lo}–{hi} không nằm trong {nets[vid]}")
             continue
         ranges[vid] = (lo, hi)
-        fixed = [("gateway", _ip(data["vlans"][vid]["gateway"]))]
-        fixed += [(f"host {h}", ipaddress.ip_interface(str(spec["ip"])).ip)
-                  for h, spec in data["hosts"].items() if spec.get("vlan") == vid]
-        if srv_vlan == vid and _ip(str(server.get("ip", "")).split("/")[0]):
-            fixed.append(("máy chủ", _ip(str(server["ip"]).split("/")[0])))
-        for what, addr in fixed:
+        for what, addr in fixed_addresses(data, vid):
             if addr is not None and lo <= addr <= hi:
                 errors.append(f"services.dhcp.pools VLAN {vid}: {what} ({addr}) nằm trong dải cấp phát; "
-                              "hai máy sẽ tranh nhau một địa chỉ")
+                              + _why_taken(what))
 
     relay = svc.get("relay") or {}
     relayed = set()
@@ -206,6 +232,9 @@ def validate_services(data: dict, nets: dict) -> list[str]:
                 errors.append(f"client {name}: ip giữ chỗ {spec['ip']!r} không nằm trong {nets[vid]}")
             elif vid in ranges and ranges[vid][0] <= addr <= ranges[vid][1]:
                 errors.append(f"client {name}: ip giữ chỗ {addr} nằm trong dải cấp phát; đặt ngoài dải")
+            elif addr in (taken := {a: w for w, a in fixed_addresses(data, vid)}):     # Ngày 67
+                errors.append(f"client {name}: ip giữ chỗ {addr} trùng với {taken[addr]}; "
+                              + _why_taken(taken[addr]))
             elif addr in seen_ip:
                 errors.append(f"client {name}: ip giữ chỗ {addr} trùng với {seen_ip[addr]}")
             else:

@@ -518,6 +518,12 @@
                     font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
   .inchg { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 14px; }
   .inchg li { padding: 2px 0; } .inchg .add { color: var(--ok); } .inchg .remove { color: var(--bad); } .inchg .change { color: var(--warn); }
+  /* Ngày 67: nhờ AI soạn phần thay đổi của tệp intent */
+  textarea.aiask { width: 100%; min-height: 58px; box-sizing: border-box; margin-top: 8px; padding: 9px 11px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
+  .aiitems { margin: 8px 0 0; padding: 0; list-style: none; } .aiitems li { display: grid; grid-template-columns: 92px 1fr; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 14px; } .aiitems li:first-child { border-top: 0; }
+  .aiitems .st { font-size: 13px; font-weight: 600; } .aiitems .st.ok { color: var(--ok); } .aiitems .st.ask { color: var(--warn); } .aiitems .st.bad { color: var(--bad); } .aiitems .st.off { color: var(--muted); }
+  .aiitems b { overflow-wrap: anywhere; } .aiitems .muted { grid-column: 2; }
+  .ailines { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; } .ailines div { white-space: pre; } .ailines .add { color: var(--ok); } .ailines .remove { color: var(--bad); }
   /* Ngày 39: Trung tâm Thao tác */
   .pagehead { margin: 0 0 18px; }
   .pagetitle { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
@@ -1043,6 +1049,21 @@
       <div id="dp-result"></div>
           </div><!-- /mode -->
           <div class="modepane" data-mode="intent" hidden>
+      <div class="aibox" id="ii-box">
+        <div class="dptitle">Viết bằng lời, AI soạn phần thay đổi</div>
+        <div class="muted">Viết được nhiều ý một lần: đổi tên phòng, đổi dải địa chỉ DHCP, giữ chỗ địa chỉ cho một máy, đổi thời gian thuê. Thiếu hoặc sai thì hệ thống báo ngay ở từng ý. Đủ hết mới sửa vào ô intent bên dưới; bạn vẫn là người xác nhận nạp.</div>
+        <textarea id="ii-text" class="aiask" maxlength="600" aria-label="Yêu cầu thay đổi intent bằng lời"
+                  placeholder="vd. đổi tên phòng Guest thành Khách, cấp địa chỉ từ 50 đến 90, laptop-khach luôn nhận 192.168.30.95"></textarea>
+        <div class="toolbar" style="margin-top:8px">
+          <label>Bộ não <select id="ii-backend">
+            <option value="ollama">Llama 3B trong máy</option>
+            <option value="gemini">Gemini trên mây</option>
+          </select></label>
+          <button class="btn" id="btn-ii-draft" type="button">Nhờ AI soạn</button>
+          <button class="btn" id="btn-ii-undo" type="button" hidden>Bỏ phần AI vừa sửa</button>
+        </div>
+        <div id="ii-result" aria-live="polite"></div>
+      </div>
       <div class="muted" style="margin-bottom:10px">Chọn một tệp intent (.yml) hoặc sửa trực tiếp trong ô bên dưới. Hệ thống kiểm tra hợp lệ, cho xem khác biệt so với intent đang dùng và kế hoạch lệnh trên thiết bị, rồi mới cho nạp. Khi nạp: tự mở bảo trì, lưu phiên bản cũ, áp dụng có kiểm chứng; áp dụng không thành công thì tự trả lại intent cũ.</div>
       <div class="toolbar">
         <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
@@ -3698,7 +3719,7 @@ function renderMaintList() {
 }
 
 // ---- Ngày 37: nạp intent (xem trước bắt buộc; sửa nội dung sau khi xem trước thì phải xem trước lại)
-var inPlanned = null;
+var inPlanned = null, inBaseSha = "";
 var IN_SIGN = {add: "+ ", remove: "− ", change: "~ "};
 function inReset() { inPlanned = null; $("in-confirm").hidden = true; }
 function inBox(title, tone) {
@@ -3729,8 +3750,14 @@ function renderIntentPreview(p) {
     var pl = inBox("Kế hoạch trên thiết bị: " + p.plan.meaning, "info");
     var pre = el("pre", "out", p.plan.output || "(không có đầu ra)"); pl.appendChild(pre);
   }
+  if (p.service) {
+    var sv = inBox("DHCP/DNS sẽ cập nhật trên " + p.service.nodes.join(", "), p.service.blockers.length ? "bad" : "info");
+    if (p.service.blockers.length) { sv.appendChild(el("b", "", "Chưa cho nạp:")); inList(sv, p.service.blockers); }
+    inList(sv, p.service.notes);
+    sv.appendChild(el("pre", "out", p.service.diff));
+  }
   if (p.ok) {
-    $("in-confirm-text").textContent = "Sẽ ghi intent mới và áp dụng cho mọi thiết bị" + ($("in-prune").checked ? ", GỠ cả phần thừa" : "")
+    $("in-confirm-text").textContent = "Sẽ ghi intent mới và áp dụng cho mọi thiết bị" + (p.service ? ", cập nhật DHCP/DNS" : "") + ($("in-prune").checked ? ", GỠ cả phần thừa" : "")
       + ". Có kiểm chứng; áp dụng hỏng thì tự trả lại intent cũ.";
     $("in-confirm").hidden = false;
   }
@@ -3761,7 +3788,7 @@ function refreshIntentVersions() {
       var td = el("td", ""); var b = el("button", "btn", "Dùng lại"); b.type = "button"; b.title = "Đưa phiên bản này vào ô soạn để xem trước và nạp lại";
       b.addEventListener("click", function () {
         getJSON("/api/intent/versions/" + v.id).then(function (x) {
-          $("in-text").value = x.text; inReset(); clear($("in-result"));
+          $("in-text").value = x.text; inReset(); iiForget(); clear($("in-result"));
           inBox("Đã đưa phiên bản #" + v.id + " vào ô soạn. Bấm Kiểm tra và xem trước để quay lại bản này.", "info");
         });
       });
@@ -3770,25 +3797,80 @@ function refreshIntentVersions() {
     return d;
   });
 }
+// Ngày 67: AI soạn phần thay đổi của tệp intent. Chỉ sửa ô soạn rồi gọi xem trước (chỉ đọc); không gọi API nạp.
+var iiBefore = null;
+var II_STATE = {ok: ["✓ Đủ", "ok"], same: ["= Đã đúng", "off"], ask: ["? Cần rõ hơn", "ask"], bad: ["✗ Không được", "bad"], unsupported: ["– Ngoài việc", "off"]};
+function iiForget() { iiBefore = null; $("btn-ii-undo").hidden = true; }
+function iiShow(title, tone, lines) {
+  var box = $("ii-result"); clear(box);
+  var c = el("div", "dpbox dp-" + tone); c.appendChild(el("div", "dptitle", title));
+  (lines || []).forEach(function (t) { if (t) c.appendChild(el("div", "muted", t)); });
+  box.appendChild(c); return c;
+}
+function iiResult(r, sent) {
+  var meta = "Bộ não: " + r.backend + (r.elapsed_s === null ? "" : ", " + r.elapsed_s + " giây") + ". AI tách ý; đúng sai do hệ thống kiểm tra theo luật mạng.";
+  if (r.ok && $("in-text").value !== sent) return iiShow("Ô intent đã thay đổi trong lúc chờ AI", "bad", ["Chưa sửa gì. Bấm Nhờ AI soạn lại."]);
+  var todo = r.items.filter(function (i) { return i.status !== "ok" && i.status !== "same"; }).length;
+  var c = r.ok ? iiShow("Đã sửa vào ô intent bên dưới, chưa nạp", "ok")
+    : r.items.length && !r.error ? iiShow(todo + "/" + r.items.length + " ý chưa đạt, nên chưa sửa gì", "bad", ["Sửa lại câu ở trên rồi bấm Nhờ AI soạn."])
+    : iiShow(r.items.length ? "Không có gì để sửa" : "Trợ lý chưa soạn được", r.items.length ? "info" : "bad", [r.error, r.stage === "llm" && r.backend === "gemini" ? "Gợi ý: chọn Llama 3B trong máy rồi thử lại (không cần mạng)." : ""]);
+  if (r.items.length) {
+    var ul = el("ul", "aiitems");
+    r.items.forEach(function (i) {
+      var s = II_STATE[i.status], li = el("li"); li.appendChild(el("span", "st " + s[1], s[0])); li.appendChild(el("b", "", i.title));
+      if (i.detail) li.appendChild(el("div", "muted", i.detail)); ul.appendChild(li);
+    });
+    c.appendChild(ul);
+  }
+  if (r.lines.length) {
+    var d = el("div", "ailines");
+    r.lines.forEach(function (x) {
+      if (x.old) d.appendChild(el("div", "remove", "− " + x.old.trim())); if (x.new) d.appendChild(el("div", "add", "+ " + x.new.trim()));
+    });
+    c.appendChild(d);
+  }
+  c.appendChild(el("div", "muted", meta));
+  if (!r.ok) return;
+  $("in-text").value = r.text; iiBefore = sent; $("btn-ii-undo").hidden = false;
+  $("in-note").value = $("ii-text").value.trim().replace(/\s+/g, " ").substr(0, 200);
+  $("btn-in-preview").click();
+}
+function initIntentAi() {
+  $("btn-ii-draft").addEventListener("click", function () {
+    var text = $("ii-text").value.trim(), sent = $("in-text").value, btn = $("btn-ii-draft");
+    if (!text) { iiShow("Chưa có yêu cầu", "bad", ["Viết điều bạn muốn đổi, vd. đổi tên phòng Guest thành Khách."]); return; }
+    btn.disabled = true; inReset(); clear($("in-result"));
+    iiShow("Đang hỏi AI...", "info", [$("ii-backend").value === "ollama" ? "Llama chạy bằng CPU, câu nhiều ý có thể lâu hơn." : "Đang gọi Gemini."]);
+    postJSON("/api/assistant/intent", {text: text, base: sent, backend: $("ii-backend").value})
+      .then(function (r) { iiResult(r, sent); })
+      .catch(function (e) { iiShow("Không gọi được trợ lý", "bad", [e.message]); })
+      .then(function () { btn.disabled = false; });
+  });
+  $("btn-ii-undo").addEventListener("click", function () {
+    if (iiBefore === null) return;
+    $("in-text").value = iiBefore; $("in-note").value = ""; iiForget(); inReset(); clear($("in-result")); iiShow("Đã bỏ phần AI vừa sửa", "info");
+  });
+}
 function initIntent() {
+  initIntentAi();
   var buttons = ["btn-in-preview", "btn-in-load", "btn-in-current"];
-  $("in-text").addEventListener("input", inReset);
+  $("in-text").addEventListener("input", function () { inReset(); iiForget(); });
   $("in-prune").addEventListener("change", inReset);
   $("in-file").addEventListener("change", function () {
     var f = $("in-file").files[0]; if (!f) return;
     var reader = new FileReader();
-    reader.onload = function () { $("in-text").value = String(reader.result); inReset(); clear($("in-result")); };
+    reader.onload = function () { $("in-text").value = String(reader.result); inReset(); iiForget(); clear($("in-result")); };
     reader.onerror = function () { clear($("in-result")); inBox("Không đọc được tệp đã chọn.", "bad"); };
     reader.readAsText(f);
   });
   $("btn-in-current").addEventListener("click", function () {
-    refreshIntentVersions().then(function (d) { $("in-text").value = d.text; inReset(); clear($("in-result")); });
+    refreshIntentVersions().then(function (d) { $("in-text").value = d.text; inReset(); iiForget(); clear($("in-result")); });
   });
   $("btn-in-preview").addEventListener("click", function () {
     var text = $("in-text").value;
     inReset(); busy(buttons, true); clear($("in-result")); inBox("Đang kiểm tra và lập kế hoạch...", "info");
     postJSON("/api/intent/preview", {text: text}).then(function (p) {
-      renderIntentPreview(p); if (p.ok) inPlanned = text;
+      renderIntentPreview(p); if (p.ok) { inPlanned = text; inBaseSha = p.current_sha; }
     }).catch(function (e) { clear($("in-result")); inBox("Không xem trước được: " + e.message, "bad"); })
       .then(function () { busy(buttons, false); });
   });
@@ -3797,7 +3879,7 @@ function initIntent() {
     if (inPlanned === null) return;
     var text = inPlanned;
     busy(buttons, true); $("in-confirm").hidden = true; clear($("in-result")); inBox("Đang nạp và áp dụng (có thể mất một phút)...", "info");
-    postJSON("/api/intent/load", {text: text, confirm: true, prune: $("in-prune").checked, note: $("in-note").value})
+    postJSON("/api/intent/load", {text: text, confirm: true, prune: $("in-prune").checked, note: $("in-note").value, base_sha: inBaseSha})
       .then(renderIntentLoad)
       .catch(function (e) { clear($("in-result")); inBox("Không nạp được: " + e.message, "bad"); })
       .then(function () { inReset(); busy(buttons, false); refreshIntentVersions(); });

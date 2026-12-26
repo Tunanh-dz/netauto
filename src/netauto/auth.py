@@ -250,6 +250,7 @@ OPERATOR_POSTS = frozenset({
     "/api/department", "/api/department/preview", "/api/department/remove", "/api/department/remove/preview",
     "/api/intent/preview", "/api/intent/load",
     "/api/assistant/draft",                      # Ngày 61: chỉ soạn nháp, nhưng tốn hạn mức AI và ghi kiểm toán
+    "/api/assistant/intent",                     # Ngày 67: soạn phần thay đổi của tệp intent, cũng không áp dụng gì
 })
 
 
