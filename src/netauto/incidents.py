@@ -66,6 +66,8 @@ def ensure_schema(conn) -> None:
     for col, decl in NEW_COLUMNS.items():
         if col not in have:
             conn.execute(f"ALTER TABLE incidents ADD COLUMN {col} {decl}")
+    # Ngày 62: tìm triệu chứng của một sự cố gốc mà không quét cả bảng. Đặt SAU khi thêm cột: CSDL cũ chưa có root_id.
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_incidents_root ON incidents(root_id)")
     conn.commit()
 
 

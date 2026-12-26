@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS probes (
     rtt_max     REAL,
     error       TEXT    NOT NULL DEFAULT ''
 );
+CREATE INDEX IF NOT EXISTS ix_probes_snapshot ON probes(snapshot_id);   -- Ngày 62: lấy kết quả ping của một vòng
 """
 
 # "5 packets transmitted, 5 received" (iputils) hoặc "... 5 packets received" (busybox)

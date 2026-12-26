@@ -1031,6 +1031,8 @@
 <script>
 "use strict";
 var REFRESH_MS = 5000;
+var REFRESH_STUCK_MS = 30000;       // Ngày 62: lần làm mới quá lâu coi như treo, cho phép gọi lại
+var refreshBusy = 0, refreshSince = 0;
 var TOKEN = "__NETAUTO_TOKEN__";
 var $ = function (id) { return document.getElementById(id); };
 
@@ -1587,6 +1589,7 @@ function evSetView(view) {
     b.setAttribute("aria-selected", b.getAttribute("data-view") === view ? "true" : "false");
   });
   clear($("ev-list")); clear($("ev-kpis")); clear($("ev-filters")); clear($("ev-diag"));
+  $("ev-list").appendChild(el("div", "muted", "Đang tải danh sách sự cố..."));       // renderEvents xóa dòng này
 }
 function evChooseView(view) {
   evSetView(view);
@@ -3751,13 +3754,22 @@ function showTab() {
 
 function refresh() {
   var name = currentTab();
+  refreshBusy++; refreshSince = Date.now();
   var jobs = [refreshOverview()];                   // thanh trên cùng luôn cần dữ liệu tổng quan
   if (name !== "overview") jobs.push(TABS[name]());
   return Promise.all(jobs).then(function () {
+    refreshBusy--;
     $("banner").style.display = "none";
-  }).catch(function () {
+  }, function () {
+    refreshBusy--;
     $("banner").style.display = "block";
   });
+}
+// Ngày 62: hẹn giờ chỉ gọi khi lần trước đã xong; đổi tab thì gọi refresh() thẳng nên không phải chờ.
+function tick() {
+  if (document.hidden) return;
+  if (refreshBusy > 0 && Date.now() - refreshSince < REFRESH_STUCK_MS) return;
+  refresh();
 }
 
 function applyHashView() {
@@ -3809,7 +3821,7 @@ Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), fu
 applyHashView();
 showTab();
 refresh();
-setInterval(function () { if (!document.hidden) refresh(); }, REFRESH_MS);
+setInterval(tick, REFRESH_MS);
 </script>
 </body>
 </html>
