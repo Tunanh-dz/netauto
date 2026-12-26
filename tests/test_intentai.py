@@ -321,6 +321,31 @@ class TestPage(unittest.TestCase):
         self.assertIn("p.service.blockers", PAGE)
 
 
+class TestBusyServer(unittest.TestCase):
+    def run_with(self, *errors):
+        waits, left = [], list(errors)
+
+        def llm(prompt):
+            if left:
+                raise AssistantError(left.pop(0))
+            return json.dumps({"changes": [rename("Guest", "Khách")]})
+        res = intentai.web_edit("đổi tên Guest thành Khách", "gemini", BASE, make=lambda *a, **k: llm, sleep=waits.append)
+        return res, waits
+
+    def test_an_overloaded_server_is_asked_again(self):
+        busy = "Gemini trả lỗi HTTP 503: máy chủ Google đang quá tải"
+        res, waits = self.run_with(busy)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(waits), 1)
+        res, waits = self.run_with(busy, busy, busy, busy)
+        self.assertEqual((res["ok"], res["stage"], len(waits)), (False, "llm", 2))
+        self.assertIn("Đã thử 3 lần", res["error"])
+
+    def test_other_errors_are_not_repeated(self):
+        for err in ("Gemini trả lỗi HTTP 429: hết hạn mức", "Gemini trả lỗi HTTP 403: khóa không có quyền"):
+            self.assertEqual(self.run_with(err)[1], [], err)
+
+
 @unittest.skipUnless(HAVE, "cần: pip install fastapi uvicorn httpx")
 class TestApi(unittest.TestCase):
     def setUp(self):

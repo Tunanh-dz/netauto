@@ -1072,7 +1072,7 @@
           <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
           <button class="btn" id="btn-in-current" type="button">Lấy intent đang dùng</button>
         </div>
-        <textarea id="in-text" class="intext" spellcheck="false" aria-label="Nội dung intent (YAML)"
+        <textarea id="in-text" class="intext" spellcheck="false" autocomplete="off" aria-label="Nội dung intent (YAML)"
                   placeholder="Chọn tệp, bấm Lấy intent đang dùng, hoặc dán nội dung YAML vào đây"></textarea>
         <div class="toolbar" style="margin-top:10px">
           <button class="btn primary" id="btn-in-preview" type="button">Kiểm tra và xem trước</button>
@@ -1082,8 +1082,8 @@
       <div id="in-result" aria-live="polite"></div>
       <div id="in-confirm" class="confirmbar" hidden>
         <span id="in-confirm-text"></span>
-        <label>Ghi chú <input type="text" id="in-note" maxlength="200" placeholder="vd. thêm VLAN Marketing" size="28"></label>
-        <label><input type="checkbox" id="in-prune"> Gỡ cả phần thừa (--prune)</label>
+        <label>Ghi chú <input type="text" id="in-note" maxlength="200" autocomplete="off" placeholder="vd. thêm VLAN Marketing" size="28"></label>
+        <label><input type="checkbox" id="in-prune" autocomplete="off"> Gỡ cả phần thừa (--prune)</label>
         <button class="btn danger" id="btn-in-load" type="button">Xác nhận nạp và áp dụng</button>
         <button class="btn" id="btn-in-cancel" type="button">Hủy</button>
       </div>
@@ -3829,7 +3829,7 @@ function iiResult(r, sent) {
   var todo = r.items.filter(function (i) { return i.status !== "ok" && i.status !== "same"; }).length;
   var c = r.ok ? iiShow("AI đã soạn xong " + r.items.length + " ý, chưa nạp", "ok")
     : r.items.length && !r.error ? iiShow(todo + "/" + r.items.length + " ý chưa đạt, nên chưa sửa gì", "bad", ["Sửa lại câu ở trên rồi bấm Nhờ AI soạn."])
-    : iiShow(r.items.length ? "Không có gì để sửa" : "Trợ lý chưa soạn được", r.items.length ? "info" : "bad", [r.error, r.stage === "llm" && r.backend === "gemini" ? "Gợi ý: chọn Llama 3B trong máy rồi thử lại (không cần mạng)." : ""]);
+    : iiShow(r.items.length ? "Không có gì để sửa" : "Trợ lý chưa soạn được", r.items.length ? "info" : "bad", [r.error, ""]);
   if (r.items.length) {
     var ul = el("ul", "aiitems");
     r.items.forEach(function (i) {
@@ -3846,6 +3846,11 @@ function iiResult(r, sent) {
     c.appendChild(inMore("Xem đúng các dòng đã sửa trong tệp", d));
   }
   c.appendChild(el("div", "muted", meta));
+  if (r.stage === "llm" && r.backend.indexOf("gemini") === 0) {        // r.backend là "gemini:<tên model>"
+    var alt = el("button", "btn", "Thử lại bằng Llama trong máy"); alt.type = "button"; alt.style.marginTop = "8px";
+    alt.addEventListener("click", function () { $("ii-backend").value = "ollama"; $("btn-ii-draft").click(); });
+    c.appendChild(alt);
+  }
   if (!r.ok) return;
   $("in-text").value = r.text; iiBefore = sent; $("btn-ii-undo").hidden = false;
   $("in-note").value = $("ii-text").value.trim().replace(/\s+/g, " ").substr(0, 200);
@@ -3874,6 +3879,9 @@ function initIntentAi() {
   });
 }
 function initIntent() {
+  // Ngày 67e: Firefox tự điền lại chữ cũ và ô đã đánh dấu khi tải lại trang. Giữ bản nháp cũ ở đây thì AI sửa chồng
+  // lên nó (báo "Không có phòng Guest" dù chưa nạp gì). Mỗi lần mở trang luôn bắt đầu từ intent đang dùng.
+  $("in-text").value = ""; $("in-note").value = ""; $("in-prune").checked = false;
   initIntentAi();
   var buttons = ["btn-in-preview", "btn-in-load", "btn-in-current"];
   $("in-text").addEventListener("input", function () { inReset(); iiForget(); inEditState("đã sửa tay, bấm Kiểm tra và xem trước"); });
@@ -4041,7 +4049,7 @@ function aiResult(r) {
     return aiShow("AI đề xuất xóa VLAN " + d.vlan, "ok", ["Đã mở xem trước ở cột bên phải; kiểm tra rồi bấm Xác nhận xóa.", meta]);
   }
   var lines = [r.error, meta];
-  if (r.stage === "llm" && r.backend === "gemini") lines.push("Gợi ý: chọn Llama 3B trong máy rồi thử lại (không cần mạng).");
+  if (r.stage === "llm" && r.backend.indexOf("gemini") === 0) lines.push("Gợi ý: chọn Llama 3B trong máy rồi thử lại (không cần mạng).");
   return aiShow("Trợ lý chưa soạn được", "bad", lines);
 }
 function initAssistant() {

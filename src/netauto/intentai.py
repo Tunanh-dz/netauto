@@ -506,7 +506,10 @@ def edit(text: str, llm, base: str) -> dict:
 WEB_KEYS = ("ok", "stage", "backend", "elapsed_s", "items", "text", "lines", "error")
 
 
-def web_edit(text: str, backend: str, base: str, make=None) -> dict:
+RETRY_WAITS = (1.0, 2.0)          # giây; máy chủ Google quá tải (503) thường chỉ trong chốc lát
+
+
+def web_edit(text: str, backend: str, base: str, make=None, sleep=time.sleep) -> dict:
     empty = {"ok": False, "backend": backend, "elapsed_s": None, "items": [], "text": None, "lines": []}
     if backend not in assistant.BACKENDS:
         return {**empty, "stage": "input", "error": f"Không biết bộ não '{backend}'."}
@@ -514,7 +517,16 @@ def web_edit(text: str, backend: str, base: str, make=None) -> dict:
         llm = (make or assistant.make_llm)(backend, prompt="v2", schema=SCHEMA)
     except AssistantError as exc:
         return {**empty, "stage": "llm", "error": str(exc)}
+    t0 = time.monotonic()
     res = edit(text, llm, base)
+    for wait in RETRY_WAITS:               # chỉ ở web; bộ chấm điểm không tự thử lại lỗi 503 để số liệu không bị làm đẹp
+        if not (res["stage"] == "llm" and "HTTP 503" in res["error"]):
+            break
+        sleep(wait)
+        res = edit(text, llm, base)
+        res["elapsed_s"] = round(time.monotonic() - t0, 2)
+    if res["stage"] == "llm" and "HTTP 503" in res["error"]:
+        res["error"] += f". Đã thử {len(RETRY_WAITS) + 1} lần."
     return {k: res[k] for k in WEB_KEYS}
 
 

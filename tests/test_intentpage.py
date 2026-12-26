@@ -66,6 +66,18 @@ class TestIntentPane(unittest.TestCase):
         facts = self.html[self.html.index("function renderFacts"):self.html.index("function fillPlanNodes")]
         self.assertIn('indexOf("TRỢ LÝ AI") !== 0', facts)
 
+    def test_a_reload_starts_from_the_live_intent_not_an_old_draft(self):
+        for element_id in ("in-text", "in-note", "in-prune"):
+            tag = self.html[self.html.index(f'id="{element_id}"'):]
+            self.assertIn('autocomplete="off"', tag[:tag.index(">")], element_id)
+        start = self.html.index("function initIntent()")
+        self.assertIn('$("in-text").value = "";', self.html[start:self.html.index("initIntentAi();", start)])
+
+    def test_when_gemini_fails_llama_is_one_click_away(self):
+        # nhãn trả về là "gemini:gemini-3.5-flash-lite": so bằng === "gemini" thì gợi ý không bao giờ hiện
+        self.assertNotIn('r.backend === "gemini"', self.html)
+        self.assertIn("Thử lại bằng Llama trong máy", self.html)
+
     def test_asking_again_starts_over_instead_of_stacking(self):
         js = self.html[self.html.index("function initIntentAi"):self.html.index("function initIntent()")]
         self.assertLess(js.index("if (iiBefore !== null) iiUndo()"), js.index('sent = $("in-text").value'))
