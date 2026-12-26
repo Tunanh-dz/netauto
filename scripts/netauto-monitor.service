@@ -6,7 +6,8 @@ Type=simple
 WorkingDirectory=%h/netauto
 Environment=PYTHONPATH=%h/netauto/src
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 -m netauto.cli monitor --interval 5
+# Cho lab dung xong roi moi giam sat (Ngay 65). Script exec python nen PID va tin hieu dung van nhu cu.
+ExecStart=/bin/bash %h/netauto/scripts/monitor_start.sh
 KillSignal=SIGINT
 TimeoutStopSec=30
 Restart=on-failure

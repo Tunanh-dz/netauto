@@ -33,8 +33,9 @@ class TestAllUnits(unittest.TestCase):
             self.assertEqual(value(text, "WantedBy"), "default.target", name)
 
     def test_interpreter_path_is_absolute(self):
-        for name in UNITS:
-            self.assertTrue(value(read(name), "ExecStart").startswith("/usr/bin/python3 "), name)
+        for name in UNITS:                                  # Ngày 65: monitor đi qua script chờ lab
+            start = "/bin/bash %h/netauto/scripts/" if name == "netauto-monitor.service" else "/usr/bin/python3 "
+            self.assertTrue(value(read(name), "ExecStart").startswith(start), name)
 
 
 class TestWebUnit(unittest.TestCase):
