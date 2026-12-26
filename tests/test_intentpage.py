@@ -39,6 +39,37 @@ class TestIntentPane(unittest.TestCase):
         self.assertIn('id="in-versions"', self.html)
         self.assertIn("/api/intent/versions/", self.html)
 
+    # Ngày 67c: nguyên tệp intent dài 320px từng chen giữa kết quả AI và phần xem trước
+    def pane(self):
+        start = self.html.index('id="ii-box"')
+        return self.html[start:self.html.index("<!-- /mode -->", start)]
+
+    def test_the_whole_file_is_folded_away_by_default(self):
+        pane = self.pane()
+        folded = pane[pane.index('<details class="inedit" id="in-edit">'):pane.index("</details>")]
+        for element_id in ("in-file", "btn-in-current", "in-text", "btn-in-preview"):
+            self.assertIn(f'id="{element_id}"', folded)
+        for element_id in ("in-result", "in-confirm", "in-note", "in-prune"):
+            self.assertNotIn(f'id="{element_id}"', folded)
+
+    def test_both_ways_of_input_come_first_then_all_the_results(self):
+        order = [self.pane().index(f'id="{x}"') for x in ("ii-text", "in-edit", "ii-result", "in-result", "in-confirm")]
+        self.assertEqual(order, sorted(order))
+
+    def test_note_and_prune_sit_next_to_the_load_button(self):
+        bar = self.pane()[self.pane().index('id="in-confirm"'):]
+        for element_id in ("in-note", "in-prune", "btn-in-load"):
+            self.assertIn(f'id="{element_id}"', bar)
+        self.assertIn('$("in-prune").addEventListener("change", inConfirmText)', self.html)
+
+    def test_asking_the_ai_is_not_shown_as_the_latest_change(self):
+        facts = self.html[self.html.index("function renderFacts"):self.html.index("function fillPlanNodes")]
+        self.assertIn('indexOf("TRỢ LÝ AI") !== 0', facts)
+
+    def test_asking_again_starts_over_instead_of_stacking(self):
+        js = self.html[self.html.index("function initIntentAi"):self.html.index("function initIntent()")]
+        self.assertLess(js.index("if (iiBefore !== null) iiUndo()"), js.index('sent = $("in-text").value'))
+
 
 if __name__ == "__main__":
     unittest.main()

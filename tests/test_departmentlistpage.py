@@ -29,6 +29,14 @@ class TestDepartmentList(unittest.TestCase):
         self.assertIn("hidden", self.html[i:i + 120])
         self.assertIn("refreshDepartments()", self.html[self.html.index("function initDepartment"):])
 
+    def test_folded_until_needed_with_the_count_in_sight(self):
+        # Ngày 67d: bảng, phần xem trước và nút xóa nằm chung một khung, đóng sẵn
+        start = self.html.index('<details class="inedit" id="dp-box">')
+        box = self.html[start:self.html.index("</details>", start)]
+        for element_id in ("dp-count", "dp-list", "dr-result", "btn-dr-confirm"):
+            self.assertIn('id="%s"' % element_id, box)
+        self.assertIn('$("dp-count").textContent', self.js)
+
     def test_no_innerhtml(self):
         self.assertNotIn("innerHTML", self.js)
 
