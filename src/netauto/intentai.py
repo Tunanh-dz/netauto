@@ -252,7 +252,8 @@ def _reserve(w: _Work, c: dict) -> dict:
         if host:
             return _item("reserve", "bad", f"Giữ chỗ địa chỉ cho {host}",
                          f"{host} đang đặt địa chỉ tĩnh, không xin qua DHCP nên không cần giữ chỗ. {listing}")
-        return _item("reserve", "ask", "Giữ chỗ địa chỉ", (f"Không có máy “{raw}”. " if raw else "Cho máy nào? ") + listing)
+        return _item("reserve", "ask", "Giữ chỗ địa chỉ", (f"Không có máy “{raw}”. " if raw and name is None
+                                                             else "Câu chưa nói rõ máy nào. ") + listing)
     w.used_names.add(f"client:{name}")
     spec, title = clients[name], f"Giữ chỗ địa chỉ cho {name}"
     addr, err = w.address(_clean(c.get("address")), spec["vlan"])
@@ -363,6 +364,18 @@ def crossed(w: _Work) -> list[dict]:
     return []
 
 
+def name_eats_numbers(w: _Work, items: list[dict]) -> None:
+    """Ngày 67b, câu "guest: 70 -> 95": Llama vừa đổi dải thành 70-95 vừa đặt tên phòng là "Guest 70-95".
+    Một con số trong câu chỉ có một nghĩa: đã là địa chỉ hay thời gian thì không thể là một phần của tên."""
+    values = {int(n) for path, v in w.edits if path[-1] != "name" for n in re.findall(r"\d+", v.rsplit(".", 1)[-1])}
+    for i in items:
+        if i["action"] == "rename" and i["status"] == "ok":
+            new = str(w.data["vlans"][i["vlan"]]["name"])
+            if values & {int(n) for n in re.findall(r"\d+", fold(new))}:
+                i.update(status="ask", detail=f"Số trong tên “{new}” cũng đang được dùng làm địa chỉ hoặc thời gian. "
+                         "Nếu bạn không định đổi tên phòng, hãy viết rõ hơn, vd. phòng Guest cấp địa chỉ từ 70 đến 95.")
+
+
 def _plain(err: str) -> str:
     err = re.sub(r"^services\.dhcp\.pools VLAN \d+: |^client [^:]+: ip giữ chỗ ", "", err)
     return err[:1].upper() + err[1:] + ("" if err.endswith(".") else ".")
@@ -470,6 +483,7 @@ def edit(text: str, llm, base: str) -> dict:
         return dict(out, stage="parse", error=f"AI tách ra quá nhiều ý ({len(changes)}). Hãy chia thành vài lần.")
     w = _Work(data, ask)
     items = [HANDLERS.get(c.get("action"), _unsupported)(w, c) for c in changes]
+    name_eats_numbers(w, items)
     items += assign_errors(w, items, validate_intent(w.data))
     if all(i["status"] in ("ok", "same", "unsupported") for i in items):    # còn câu hỏi khác thì chưa cần nói thêm
         items += leftovers(w, items) + crossed(w)

@@ -213,6 +213,19 @@ class TestCarelessAi(unittest.TestCase):
         self.assertFalse(edit("thuê 8 giờ, tắt OSPF", lease)["ok"])
         self.assertTrue(edit("thuê 8 giờ cho tất cả", lease)["ok"])          # "tất cả" không phải "tắt"
 
+    def test_a_number_cannot_be_both_an_address_and_part_of_a_name(self):
+        # câu s08 của bộ riêng, câu trả lời thật của Llama 3B ngày 26/12: trước đó lọt
+        res = edit("guest: 70 -> 95 nha", rename("Guest", "Guest 70-95"), pool("Guest", 70, 95))
+        self.assertEqual((res["ok"], res["text"], states(res)), (False, None, ["ask", "ok"]))
+        self.assertIn("Guest 70-95", details(res))
+        self.assertTrue(edit("đổi Guest thành Khách 2, cấp từ 50 đến 90", rename("Guest", "Khách 2"), pool("Guest", 50, 90))["ok"])
+
+    def test_a_device_the_ai_invented_is_not_called_unknown(self):
+        res = edit("cho thuê địa chỉ 1 phút", reserve("laptop-eng", "1 phút"))      # s16, Llama 3B
+        self.assertEqual(states(res), ["ask"])
+        self.assertIn("chưa nói rõ máy nào", details(res))
+        self.assertNotIn("Không có máy", details(res))
+
     def test_negation_never_reaches_the_ai(self):
         called = []
         for text in ("đừng đổi tên Guest thành Khách", "không đổi dải Guest", "Đừng đổi tên Guest"):
