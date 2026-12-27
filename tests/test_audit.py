@@ -1,5 +1,7 @@
 import json
 import os
+import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -32,6 +34,24 @@ class TestAudit(unittest.TestCase):
         ok, bad_id, reason = audit.verify(self.conn)
         self.assertEqual((ok, bad_id), (False, 2))
         self.assertIn("sửa", reason)
+
+    def test_two_writers_at_once_do_not_fork_the_chain(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.db")
+            audit.connect(path).close()
+
+            def write():
+                c = audit.connect(path)
+                for _ in range(15):
+                    audit.record(c, entry())
+                c.close()
+            threads = [threading.Thread(target=write) for _ in range(4)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+            c = audit.connect(path)
+            self.assertEqual(c.execute("SELECT count(*) FROM audit").fetchone()[0], 60)
+            self.assertTrue(audit.verify(c)[0])
+            c.close()
 
     def test_deleted_middle_record_is_detected(self):
         for _ in range(3):

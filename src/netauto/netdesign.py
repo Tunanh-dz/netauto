@@ -30,7 +30,7 @@ from pathlib import Path
 
 import yaml
 
-from netauto import actions, assistant, db, intentload, maintenance
+from netauto import actions, assistant, audit, db, intentload, maintenance
 from netauto.assistant import AssistantError, fold, parse_reply
 from netauto.department import IMAGE, NAME_RE, VLAN_MAX, VLAN_MIN, slugify
 from netauto.intentai import LEASE_MAX_M, LEASE_MIN_M, UNITS, _clean, _scalar, _strip_room, mentions
@@ -480,7 +480,8 @@ def load(code: str, folder: str = FOLDER) -> tuple[str, str]:
 
 def _audit(db_path: str, result: str, detail: dict) -> None:
     try:
-        actions.record_audit(db_path, result, maintenance.ALL, detail)
+        with actions.acting_as(audit.actor()):              # lab.sh gọi từ terminal
+            actions.record_audit(db_path, result, maintenance.ALL, detail)
     except Exception:                                       # noqa: BLE001 - tệp đã đổi, không để nhật ký làm dở dang
         pass
 

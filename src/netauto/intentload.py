@@ -16,11 +16,12 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import time
 from datetime import datetime
 
 import yaml
 
-from netauto import actions, maintenance, svcchange
+from netauto import actions, flowcheck, maintenance, svcchange
 from netauto.intent import validate_intent
 
 MAX_BYTES = 64 * 1024
@@ -316,7 +317,7 @@ def _undo_service(old, current, changes, done, *, svc, step, close, audit, run_a
 
 
 def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bool = False, note: str = "",
-         run_apply=None, record=None, svc=svcchange, base_sha: str = "") -> dict:
+         run_apply=None, record=None, svc=svcchange, base_sha: str = "", verify=None) -> dict:
     """Nạp và áp dụng. Không ném lỗi ra ngoài: trả {"ok", "stage", "message", "steps", "advice", ...}."""
     run_apply = run_apply or actions.run_apply
     record = record or actions.record_audit
@@ -347,6 +348,7 @@ def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bo
         return refuse("hạ tầng", "Lab chưa có đủ máy hoặc cổng cho intent này: " + "; ".join(gaps)
                       + ". Cần thêm vào lab/topology.clab.yml và dựng lại lab trước.")
     changes = diff(old, data)
+    started = time.monotonic()
     actor = actions.current_actor.get()
 
     try:
@@ -389,7 +391,7 @@ def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bo
         code, out = run_apply(None, db_path, prune=prune)
     except subprocess.TimeoutExpired:
         code, out = None, "apply chạy quá lâu nên đã bị dừng."
-    meaning = actions.meaning("apply", code) if code is not None else out
+    meaning = actions.meaning("apply", code, out) if code is not None else out
     step(f"Áp dụng cấu hình (mã thoát {code}: {meaning})", code == 0, out)
 
     if code != 0:
@@ -405,7 +407,8 @@ def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bo
         advice = ("Intent cũ đã được ghi lại. " if back else "KHÔNG ghi lại được intent cũ: lấy bản trong danh sách "
                   "phiên bản. ")
         if code == 4:
-            advice += "Thiết bị đã được apply tự hoàn tác."
+            advice += ("Thiết bị đã được apply tự hoàn tác." if actions.PARTIAL_UNDO not in out else
+                       "Hoàn tác trên thiết bị CHƯA TRỌN: xem các dòng CHƯA VỀ NHƯ CŨ trong bước áp dụng.")
         else:
             advice += ("Thiết bị có thể đã nhận một phần cấu hình mới: chạy Xem trước ở mục Kế hoạch và áp dụng; "
                        "phần thừa so với intent cũ cần gỡ bằng apply --prune.")
@@ -420,10 +423,23 @@ def load(text, *, conn, db_path: str, intent_path: str, lab_path: str, prune: bo
             return _undo_service(old, current, changes, done, svc=svc, step=step, close=close, audit=audit,
                                  run_apply=run_apply, intent_path=intent_path, db_path=db_path, log=log)
 
+    try:
+        seen = (verify or flowcheck.verify)(intent_path)
+    except Exception as exc:                              # noqa: BLE001 - không đo được thì không nói là đạt
+        seen = {"ok": False, "up": 0, "total": 0, "down": [f"không đo được: {exc}"]}
+    flows_ok = seen["ok"] or not (seen["down"] or seen["total"])          # intent không khai luồng đo nào: không có gì để hỏng
+    step(f"Kiểm chứng luồng: {seen['up']}/{seen['total']} thông", flows_ok, ", ".join(seen["down"]))
+
     vid = save_version(conn, text, actor, note, "nạp từ web")
     step(f"Lưu phiên bản mới #{vid}", True)
-    audit("NẠP INTENT", {"version": vid})
+    audit("NẠP INTENT" if flows_ok else "NẠP INTENT CHƯA HOÀN TẤT",
+          {"version": vid, "total_s": round(time.monotonic() - started, 1), "flows_after": f"{seen['up']}/{seen['total']}"})
     close()
+    if not flows_ok:
+        return {"ok": False, "partial": True, "stage": "kiểm chứng", "steps": log, "version_id": vid, "changes": changes,
+                "message": f"Intent mới (phiên bản #{vid}) đã áp dụng nhưng CHƯA hoàn tất: chưa thông "
+                           + ", ".join(seen["down"]) + ".",
+                "advice": "Intent mới vẫn đang dùng. Xem tab Sự cố để tìm lỗi, hoặc nạp lại phiên bản trước."}
     return {"ok": True, "stage": "xong", "message": f"Đã nạp intent mới (phiên bản #{vid}) và áp dụng thành công.",
             "steps": log, "advice": "" if not _leftovers(changes) or prune else
             "Intent mới bỏ bớt một số mục nhưng chưa gỡ chúng khỏi thiết bị (không chọn --prune): "

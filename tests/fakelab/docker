@@ -102,6 +102,8 @@ def reach(n, ip):
 
 def ip_cmd(n, a):
     d = dev(n)
+    if os.environ.get("FAKELAB_FAIL") and os.environ["FAKELAB_FAIL"] in " ".join(a):
+        err("fakelab: lỗi cố ý", 1)
     if a == ["-j", "addr"]:
         res = []
         for name, i in d["ifaces"].items():

@@ -78,6 +78,8 @@ def new_entry(intent_path, nodes, prune, result, exit_code, duration_s, detail: 
 
 
 def record(conn: sqlite3.Connection, entry: dict) -> int:
+    if not conn.in_transaction:         # khóa ghi TRƯỚC khi đọc băm cuối: hai tiến trình ghi cùng lúc không rẽ nhánh chuỗi
+        conn.execute("BEGIN IMMEDIATE")
     row = conn.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
     prev = row["hash"] if row else GENESIS
     values = dict(entry, prev_hash=prev, hash=compute_hash(prev, entry))

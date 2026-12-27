@@ -7,15 +7,18 @@ Thứ tự (mỗi bước lỗi đều dừng và hoàn tác phần đã làm):
   4. chạy `netauto.apply --yes` (đường chính thức: kiểm chứng, hoàn tác, kiểm toán)
   5. Ngày 58: nếu mạng có DHCP/DNS, cài lại cấu hình máy chủ và relay (`netauto.services --push`); lỗi ở bước này
      không hoàn tác phòng ban (mạng vẫn đúng), chỉ báo cách chạy lại
+  5b. ping luồng của máy trạm mới. Bước 5 hoặc 5b không đạt thì kết quả là "CHƯA HOÀN TẤT": giữ nguyên phòng
+     để tìm lỗi, không nói đã thêm xong
   6. ghi nhật ký kiểm toán "THÊM PHÒNG BAN", đóng cửa sổ bảo trì
 Mọi lệnh ngoài đi qua `run_cmd` và `run_apply` được truyền vào, nên kiểm thử không cần Docker.
 """
 import os
 import shutil
 import subprocess
+import time
 from datetime import datetime
 
-from netauto import actions, department, maintenance
+from netauto import actions, department, flowcheck, maintenance
 
 LAB_PATH = "lab/topology.clab.yml"
 CMD_TIMEOUT_S = 60
@@ -65,11 +68,28 @@ def push_services(intent_path: str, db_path: str) -> tuple[int, str]:
     from netauto import services
     from netauto.intent import load_intent
     lines: list[str] = []
-    code = services.push(load_intent(intent_path), intent_path, True, audit_db=db_path, say=lines.append)
+    code = services.push(load_intent(intent_path), intent_path, True, audit_db=db_path, say=lines.append,
+                         actor=actions.current_actor.get())
     return code, "\n".join(lines)
 
 
-SERVICES_ADVICE = "Phòng ban đã xong nhưng DHCP/DNS chưa cập nhật; chạy: python3 -m netauto.services --push --yes"
+SERVICES_ADVICE = "DHCP/DNS chưa cập nhật; chạy: python3 -m netauto.services --push --yes"
+FLOW_ADVICE = ("Phòng được giữ nguyên để tìm lỗi: xem tab Sự cố và Cấu hình của máy trạm mới. "
+               "Không cần nữa thì xóa phòng ở danh sách phòng ban.")
+
+
+def _verify_step(note, spec, intent_path, verify) -> str:
+    """Ping luồng của máy trạm mới. Trả mô tả chỗ hỏng, chuỗi rỗng khi đã thông."""
+    try:
+        r = verify(intent_path, spec["host"])
+    except Exception as exc:                          # noqa: BLE001 - không đo được thì không được nói là thông
+        note("Kiểm chứng luồng của máy trạm mới", False, str(exc))
+        return f"không kiểm chứng được luồng của {spec['host']}"
+    label = f"Kiểm chứng luồng của {spec['host']}: {r['up']}/{r['total']} thông"
+    note(label, r["ok"], ", ".join(r["down"]))
+    if r["ok"]:
+        return ""
+    return ("chưa thông: " + ", ".join(r["down"])) if r["down"] else f"{spec['host']} không có luồng nào để đo"
 
 
 def _services_step(note, spec, intent_path, db_path, push) -> str:
@@ -86,7 +106,7 @@ def _services_step(note, spec, intent_path, db_path, push) -> str:
 
 def create_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_path: str,
                       run_cmd=run_cmd, run_apply=actions.run_apply, record=actions.record_audit,
-                      push=push_services) -> dict:
+                      push=push_services, verify=None) -> dict:
     """Thực thi một kế hoạch `ok`. Không bao giờ ném lỗi ra ngoài: trả về dict mô tả kết quả."""
     if not plan.get("ok"):
         return {"ok": False, "stage": "kế hoạch", "message": "; ".join(plan.get("errors") or ["Kế hoạch không hợp lệ."]),
@@ -94,6 +114,7 @@ def create_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
     spec = plan["spec"]
     log: list[dict] = []
     state = {"wid": None, "created": False, "backups": None}
+    started = time.monotonic()
 
     def note(label, ok, out=""):
         log.append({"label": label, "ok": ok, "output": _tail(out)})
@@ -178,23 +199,36 @@ def create_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
     except subprocess.TimeoutExpired:
         note("Áp dụng cấu hình", False, "quá thời gian")
         return fail("áp dụng", "apply chạy quá lâu nên đã bị dừng; đã hoàn tác tệp và container.")
-    note(f"Áp dụng cấu hình (apply, mã thoát {code}: {actions.meaning('apply', code)})", code == 0, out)
+    note(f"Áp dụng cấu hình (apply, mã thoát {code}: {actions.meaning('apply', code, out)})", code == 0, out)
     if code != 0:
-        return fail("áp dụng", f"apply không thành công (mã {code}): {actions.meaning('apply', code)}")
+        return fail("áp dụng", f"apply không thành công (mã {code}): {actions.meaning('apply', code, out)}")
 
     # 5. DHCP/DNS
     advice = _services_step(note, spec, intent_path, db_path, push)
 
+    problems = ["DHCP/DNS chưa cập nhật"] if advice else []
+
+    # 5b. phòng mới có thông thật không
+    bad = _verify_step(note, spec, intent_path, verify or flowcheck.verify)
+    if bad:
+        problems.append(bad)
+        advice = " ".join(x for x in (advice, FLOW_ADVICE) if x)
+
     # 6. kiểm toán, đóng cửa sổ
     try:
-        record(db_path, "THÊM PHÒNG BAN", maintenance.ALL,
-               {"name": spec["name"], "vlan": spec["vlan"], "router": spec["router"], "host": spec["host"],
+        record(db_path, "THÊM PHÒNG BAN CHƯA HOÀN TẤT" if problems else "THÊM PHÒNG BAN", maintenance.ALL,
+               {"total_s": round(time.monotonic() - started, 1), "verified": not problems, "problems": problems, "name": spec["name"], "vlan": spec["vlan"], "router": spec["router"], "host": spec["host"],
                 "switch": spec["switch"], "port": spec["port"]})
         note("Ghi nhật ký kiểm toán", True)
     except Exception as exc:
         note("Ghi nhật ký kiểm toán", False, str(exc))
     _close()
-    return {"ok": True, "stage": "xong", "message": f"Đã thêm phòng ban {spec['name']} (VLAN {spec['vlan']}).",
+    if problems:
+        return {"ok": False, "partial": True, "stage": "kiểm chứng", "steps": log, "advice": advice, "spec": spec,
+                "message": f"Phòng ban {spec['name']} (VLAN {spec['vlan']}) đã tạo nhưng CHƯA hoàn tất: "
+                           + "; ".join(problems) + "."}
+    return {"ok": True, "stage": "xong",
+            "message": f"Đã thêm phòng ban {spec['name']} (VLAN {spec['vlan']}), máy trạm mới đã thông.",
             "steps": log, "advice": advice, "spec": spec}
 
 
@@ -210,6 +244,7 @@ def remove_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
     spec = plan["spec"]
     log: list[dict] = []
     state = {"wid": None, "backups": None, "removed": 0}
+    started = time.monotonic()
 
     def note(label, ok, out=""):
         log.append({"label": label, "ok": ok, "output": _tail(out)})
@@ -287,16 +322,21 @@ def remove_department(plan: dict, *, conn, db_path: str, intent_path: str, lab_p
     except subprocess.TimeoutExpired:
         note("Áp dụng cấu hình (apply --prune)", False, "quá thời gian")
         return fail("áp dụng", "apply chạy quá lâu nên đã bị dừng; đã khôi phục tệp và container.")
-    note(f"Gỡ cấu hình khỏi thiết bị (apply --prune, mã thoát {code}: {actions.meaning('apply', code)})", code == 0, out)
+    note(f"Gỡ cấu hình khỏi thiết bị (apply --prune, mã thoát {code}: {actions.meaning('apply', code, out)})", code == 0, out)
     if code != 0:
-        return fail("áp dụng", f"apply không thành công (mã {code}): {actions.meaning('apply', code)}")
+        return fail("áp dụng", f"apply không thành công (mã {code}): {actions.meaning('apply', code, out)}")
 
     advice = _services_step(note, spec, intent_path, db_path, push)
     try:
-        record(db_path, "XÓA PHÒNG BAN", maintenance.ALL, {**spec})
+        record(db_path, "XÓA PHÒNG BAN CHƯA HOÀN TẤT" if advice else "XÓA PHÒNG BAN", maintenance.ALL,
+               {**spec, "total_s": round(time.monotonic() - started, 1)})
         note("Ghi nhật ký kiểm toán", True)
     except Exception as exc:
         note("Ghi nhật ký kiểm toán", False, str(exc))
     close()
+    if advice:
+        return {"ok": False, "partial": True, "stage": "DHCP/DNS", "steps": log, "advice": advice, "spec": spec,
+                "message": f"Phòng ban {spec['name']} (VLAN {spec['vlan']}) đã gỡ khỏi mạng nhưng CHƯA hoàn tất: "
+                           "DHCP/DNS chưa cập nhật."}
     return {"ok": True, "stage": "xong", "message": f"Đã xóa phòng ban {spec['name']} (VLAN {spec['vlan']}).",
             "steps": log, "advice": advice, "spec": spec}

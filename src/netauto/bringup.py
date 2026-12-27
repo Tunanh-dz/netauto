@@ -150,7 +150,13 @@ def deploy(intent: dict, before: dict, *, db_path: str, say=print, run_apply=Non
     return {"code": 0 if clean(after) else 1, "stage": "verify", "times": times, "after": after, "applied": done}
 
 
-def main(argv=None, *, say=print, look=None, probe=None, run_apply=None, services_up=None,
+def main(argv=None, **kw) -> int:
+    """Lệnh này do người gõ ở terminal: nhật ký phải ghi tên người đó, không phải "netauto-web"."""
+    with actions.acting_as(audit.actor()):
+        return _main(argv, **kw)
+
+
+def _main(argv=None, *, say=print, look=None, probe=None, run_apply=None, services_up=None,
          sleep=time.sleep) -> int:
     ap = argparse.ArgumentParser(prog="netauto.bringup", description="Triển khai cả mạng từ intent rồi kiểm chứng")
     ap.add_argument("--yes", action="store_true", help="làm thật (mặc định chỉ xem)")

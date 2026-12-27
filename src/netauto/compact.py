@@ -23,7 +23,7 @@ import sqlite3
 import sys
 import zlib
 
-from netauto import db, maintenance, service
+from netauto import audit, db, maintenance, service
 
 BATCH = 2000
 SAMPLE = 200
@@ -139,7 +139,8 @@ def _mb(n: int) -> str:
 
 def _record(db_path, result, detail):
     from netauto import actions                       # nhập muộn: actions kéo theo nhiều module
-    return actions.record_audit(db_path, result, maintenance.ALL, detail)
+    with actions.acting_as(audit.actor()):
+        return actions.record_audit(db_path, result, maintenance.ALL, detail)
 
 
 def main(argv=None, *, record=_record, disk_free=None, say=print) -> int:

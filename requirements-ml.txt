@@ -1,0 +1,3 @@
+# Chỉ cần khi chạy lại phần so sánh LSTM (netauto.rca_lstm). Hệ thống vận hành không dùng.
+-r requirements.txt
+torch

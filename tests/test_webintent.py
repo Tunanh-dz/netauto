@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -55,6 +56,9 @@ class TestIntentApi(unittest.TestCase):
                                                 intent_path=self.intent_path, lab_path=self.lab_path),
                                  base_url="http://127.0.0.1:8000")
         self.h = {"X-NetAuto-Token": TOKEN}
+        up = mock.patch("netauto.flowcheck.verify", return_value={"ok": True, "up": 4, "total": 4, "down": [], "waited_s": 0.0})
+        self.flows = up.start()
+        self.addCleanup(up.stop)
 
     def tearDown(self):
         self.tmp.cleanup()

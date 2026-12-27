@@ -227,7 +227,8 @@ AUDIT_COLS = ("id", "at", "actor", "result", "exit_code", "nodes", "prune", "dur
               "intent_sha", "hash")
 
 
-RESULT_TONE = {"THÀNH CÔNG": "ok", "CHƯA HỘI TỤ": "warn", "HOÀN TÁC": "warn", "TỪ CHỐI": "warn", "LỖI": "bad",
+RESULT_TONE = {"THÀNH CÔNG": "ok", "CHƯA HỘI TỤ": "warn", "HOÀN TÁC": "warn", "HOÀN TÁC CHƯA TRỌN": "bad", "TỪ CHỐI": "warn", "LỖI": "bad",
+               "THÊM PHÒNG BAN CHƯA HOÀN TẤT": "warn", "XÓA PHÒNG BAN CHƯA HOÀN TẤT": "warn", "NẠP INTENT CHƯA HOÀN TẤT": "warn",
                "ĐĂNG NHẬP": "ok", "ĐĂNG NHẬP SAI": "warn", "ĐĂNG NHẬP BỊ KHÓA": "bad",
                "NẠP INTENT": "ok", "NẠP INTENT LỖI": "bad"}
 ACTOR_KIND = {"netauto-remediation": "auto", "netauto-web": "web"}

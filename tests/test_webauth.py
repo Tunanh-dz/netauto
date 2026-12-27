@@ -40,6 +40,11 @@ class TestActor(Base):
     def test_actor_defaults_to_service_name(self):
         self.assertEqual(actions.current_actor.get(), "netauto-web")
 
+    def test_a_terminal_command_borrows_the_name_and_gives_it_back(self):
+        with actions.acting_as("tuananh"):
+            self.assertEqual(actions.current_actor.get(), "tuananh")
+        self.assertEqual(actions.current_actor.get(), "netauto-web")
+
     def test_record_audit_uses_current_actor(self):
         token = actions.current_actor.set("web:an")
         try:

@@ -12,6 +12,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import yaml
@@ -129,6 +130,9 @@ class Env(unittest.TestCase):
         intentload.ensure_schema(self.conn)
         self.applied, self.audits, self.planned = [], [], []
         self.apply_result = (0, "xong")
+        up = mock.patch("netauto.flowcheck.verify", return_value={"ok": True, "up": 4, "total": 4, "down": [], "waited_s": 0.0})
+        self.flows = up.start()
+        self.addCleanup(up.stop)
 
     def tearDown(self):
         self.conn.close()
@@ -204,6 +208,16 @@ class TestLoad(Env):
         self.assertFalse(self.applied[0]["prune"])
         self.assertTrue(self.all_windows_closed())                                   # đã đóng lại
         self.assertIn("NẠP INTENT", [a[0] for a in self.audits])
+
+    def test_a_flow_that_never_comes_up_is_not_a_success(self):
+        self.flows.return_value = {"ok": False, "up": 3, "total": 4, "down": ["h-a → h-b"], "waited_s": 30.0}
+        new = with_vlan40()
+        r = self.load(new)
+        self.assertEqual((r["ok"], r["partial"]), (False, True))
+        self.assertIn("h-a → h-b", r["message"])
+        self.assertEqual(self.current(), new)                       # intent mới vẫn đang dùng, nói rõ điều đó
+        self.assertEqual(self.audits[-1][0], "NẠP INTENT CHƯA HOÀN TẤT")
+        self.assertTrue(self.all_windows_closed())
 
     def test_versions_keep_the_old_and_the_new_intent(self):
         new = with_vlan40()

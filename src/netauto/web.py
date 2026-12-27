@@ -209,7 +209,7 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             raise HTTPException(400, str(exc)) from None
 
     def shown(kind: str, code: int, text: str) -> dict:
-        return {"exit_code": code, "meaning": actions.meaning(kind, code),
+        return {"exit_code": code, "meaning": actions.meaning(kind, code, text),
                 "output": text[-OUTPUT_TAIL:]}
 
     # ------------------------------------------------------------ trang và đọc dữ liệu

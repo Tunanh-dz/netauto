@@ -1,3 +1,5 @@
 fastapi
 uvicorn
 httpx
+PyYAML>=6
+scikit-learn==1.4.1.post1   # đúng bản đã lưu data/rca_rf.pkl; bản khác có thể không đọc được mô hình

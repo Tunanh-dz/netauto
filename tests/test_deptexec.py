@@ -11,6 +11,11 @@ INTENT = (Path(__file__).resolve().parent / "fixtures" / "network_base.yml").rea
 LAB = (Path(__file__).resolve().parent / "fixtures" / "topology_base.clab.yml").read_text(encoding="utf-8")
 
 
+def seen(up=1, total=1, down=()):
+    """Kết quả kiểm chứng luồng giả (flowcheck.verify)."""
+    return lambda path, host=None: {"ok": up == total and total > 0, "up": up, "total": total, "down": list(down), "waited_s": 0.0}
+
+
 class Fake:
     def __init__(self, fail_on=None, apply_code=0, pid="4242"):
         self.calls, self.fail_on, self.apply_code, self.pid = [], fail_on, apply_code, pid
@@ -49,9 +54,10 @@ class TestExec(unittest.TestCase):
         self.conn.close()
         self.tmp.cleanup()
 
-    def run_it(self, fake, plan=None):
+    def run_it(self, fake, plan=None, verify=None):
         return deptexec.create_department(plan or self.plan, conn=self.conn, db_path=self.db, intent_path=self.ip,
-                                          lab_path=self.lp, run_cmd=fake.cmd, run_apply=fake.apply, record=fake.record)
+                                          lab_path=self.lp, run_cmd=fake.cmd, run_apply=fake.apply, record=fake.record,
+                                          verify=verify or seen())
 
     def read(self, p):
         return Path(p).read_text(encoding="utf-8")
@@ -67,6 +73,49 @@ class TestExec(unittest.TestCase):
         self.assertEqual(self.read(self.lp), self.plan["lab_text"])
         self.assertEqual(f.audit[-1][0], "THÊM PHÒNG BAN")
         self.assertEqual(self.open_windows(), [])
+
+    def test_success_is_only_claimed_after_the_new_host_answers(self):
+        asked = []
+
+        def verify(path, host=None):
+            asked.append((self.read(path) == self.plan["intent_text"], host))
+            return {"ok": True, "up": 1, "total": 1, "down": [], "waited_s": 0.0}
+        r = self.run_it(Fake(), verify=verify)
+        self.assertEqual(asked, [(True, self.plan["spec"]["host"])])
+        self.assertTrue(r["ok"])
+        self.assertIn("đã thông", r["message"])
+
+    def test_a_silent_new_host_is_reported_as_incomplete_and_kept(self):
+        f = Fake()
+        r = self.run_it(f, verify=seen(0, 1, ["h-tai-chinh → h-sales"]))
+        self.assertEqual((r["ok"], r["partial"], r["stage"]), (False, True, "kiểm chứng"))
+        self.assertIn("h-tai-chinh → h-sales", r["message"])
+        self.assertNotIn("Đã thêm", r["message"])
+        self.assertEqual(self.read(self.ip), self.plan["intent_text"])        # giữ nguyên để tìm lỗi
+        result, detail = f.audit[-1]
+        self.assertEqual((result, detail["verified"]), ("THÊM PHÒNG BAN CHƯA HOÀN TẤT", False))
+        self.assertEqual(self.open_windows(), [])
+
+    def test_nothing_to_measure_or_a_crashing_probe_is_not_success(self):
+        def boom(path, host=None):
+            raise RuntimeError("docker chết")
+        for verify in (seen(0, 0), boom):
+            r = self.run_it(Fake(), verify=verify)
+            self.assertFalse(r["ok"], r)
+            Path(self.ip).write_text(INTENT, encoding="utf-8")
+            Path(self.lp).write_text(LAB, encoding="utf-8")
+
+    def test_the_audit_carries_the_real_duration(self):
+        f = Fake()
+        self.run_it(f)
+        self.assertIn("total_s", f.audit[-1][1])
+
+    def test_an_incomplete_undo_is_said_out_loud(self):
+        class Half(Fake):
+            def apply(self, node, db_path):
+                return 4, "HOÀN TÁC CHƯA TRỌN: cần can thiệp tay."
+        r = self.run_it(Half())
+        self.assertIn("CHƯA về trọn", r["message"])
 
     def test_backups_are_made(self):
         self.run_it(Fake())

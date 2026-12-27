@@ -5,6 +5,7 @@ Nguyên tắc: web không có đường tắt. Mọi thay đổi đi qua đúng 
 kiểm chứng, hoàn tác và nhật ký kiểm toán; người thực hiện được ghi là "netauto-web".
 Lệnh chạy bằng danh sách tham số (không qua shell), và tên thiết bị được kiểm tra trước.
 """
+import contextlib
 import contextvars
 import os
 import subprocess
@@ -16,6 +17,18 @@ from netauto.intent import INTENT_PATH
 ACTOR = "netauto-web"
 # Người thực hiện của yêu cầu đang xử lý ("web:<tên>" khi đã đăng nhập). Mỗi yêu cầu chạy trong ngữ cảnh riêng.
 current_actor = contextvars.ContextVar("netauto_actor", default=ACTOR)
+
+
+@contextlib.contextmanager
+def acting_as(name: str):
+    """Lệnh gõ ở terminal dùng chung hàm với web: đặt đúng tên người gõ, xong thì trả lại."""
+    token = current_actor.set(name)
+    try:
+        yield
+    finally:
+        current_actor.reset(token)
+
+
 PLAN_TIMEOUT_S = 90
 APPLY_TIMEOUT_S = 300
 REASON_MAX = 200
@@ -28,7 +41,7 @@ MEANING = {
               1: "Có bước lỗi hoặc còn lệch (không hoàn tác).",
               2: "Còn thay đổi chờ áp dụng.",
               3: "Bị từ chối: kế hoạch có mục CHẶN (lỗi hạ tầng).",
-              4: "Đã hoàn tác về trạng thái trước đó.",
+              4: "Đã hoàn tác, các luồng và cấu hình kiểm được đã về như trước.",
               5: "Bị từ chối: không ghi được nhật ký kiểm toán, chưa thay đổi gì."},
 }
 
@@ -37,7 +50,12 @@ class Busy(Exception):
     """Đang có một lần tự sửa chạy apply: không chạy chồng."""
 
 
-def meaning(kind: str, code: int) -> str:
+PARTIAL_UNDO = "HOÀN TÁC CHƯA TRỌN"       # apply in dòng này khi hoàn tác không đưa được mạng về đúng như trước
+
+
+def meaning(kind: str, code: int, output: str = "") -> str:
+    if kind == "apply" and code == 4 and PARTIAL_UNDO in (output or ""):
+        return "Đã chạy hoàn tác nhưng CHƯA về trọn trạng thái trước; cần người kiểm tra."
     return MEANING[kind].get(code, f"mã thoát lạ ({code}), xem phần đầu ra")
 
 
@@ -87,10 +105,11 @@ def check_apply_allowed(conn, now: str) -> None:
 
 
 def record_audit(db_path: str, result: str, nodes, detail: dict) -> int:
+    """detail["total_s"] (nếu có) là thời gian thật của thao tác, ghi vào cột thời gian."""
     c = audit.connect(db_path)
     try:
         entry = audit.new_entry(INTENT_PATH, None if nodes == maintenance.ALL else set(nodes),
-                                False, result, 0, 0.0, detail)
+                                False, result, 0, float(detail.get("total_s") or 0.0), detail)
         entry["actor"] = current_actor.get()
         return audit.record(c, entry)
     finally:

@@ -408,6 +408,7 @@ def run_loop(db_path: str, interval: float = LOOP_INTERVAL_S, count: int = 0, *,
                 if res:
                     _log(f"#{res['incident_id']} ({res['node']}): "
                          f"{OUTCOME_TEXT.get(res['outcome'], res['outcome'])}"
+                         + (" (HOÀN TÁC CHƯA TRỌN, cần người kiểm tra)" if "HOÀN TÁC CHƯA TRỌN" in res["detail"] else "")
                          + (f", kiểm toán #{res['audit_id']}" if res["audit_id"] else ""))
             except Exception as e:          # noqa: BLE001 - dịch vụ nền phải sống tiếp
                 _log(f"Lỗi ở vòng {n}: {type(e).__name__}: {e}")

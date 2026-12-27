@@ -282,7 +282,7 @@ def dead_nodes(intent: dict, run=transport.run) -> list[str]:
 
 
 def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=transport.run,
-         audit_db: str = audit.DB_PATH, say=print) -> int:
+         audit_db: str = audit.DB_PATH, say=print, actor: str | None = None) -> int:
     """0 = không có gì đổi hoặc áp dụng xong; 2 = chỉ xem trước; 4 = có máy cài / khởi động lại lỗi;
     5 = không mở được nhật ký kiểm toán (fail-closed, chưa đụng gì).
 
@@ -331,6 +331,8 @@ def push(intent: dict, intent_path: str, yes: bool, root: Path = ROOT, run=trans
     entry = audit.new_entry(intent_path, nodes, False, result, code, time.monotonic() - started,
                             {"tool": "netauto.services --push", "files": sorted(changes), "dead": dead,
                              "restarted": {n: ("ok" if v else "lỗi") for n, v in results.items()}})
+    if actor:                                    # web gọi thẳng hàm này: ghi đúng tài khoản đang thao tác
+        entry["actor"] = actor
     try:
         say(f"Nhật ký kiểm toán: #{audit.record(conn, entry)} ({result})")
     except Exception as exc:                    # noqa: BLE001

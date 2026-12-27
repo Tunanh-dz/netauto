@@ -245,7 +245,7 @@
   .panel[hidden] { display: none; }
   .dpbox { margin-top: 4px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); border-left-width: 5px; background: var(--card); }
   .aibox { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
-  .dpbox.dp-info { border-left-color: var(--accent); } .dpbox.dp-ok { border-left-color: var(--ok); } .dpbox.dp-bad { border-left-color: var(--bad); }
+  .dpbox.dp-info { border-left-color: var(--accent); } .dpbox.dp-ok { border-left-color: var(--ok); } .dpbox.dp-bad { border-left-color: var(--bad); } .dpbox.dp-warn { border-left-color: var(--warn); }
   .dptitle { font-weight: 600; margin-bottom: 4px; }
   .dplist { margin: 0; padding-left: 20px; } .dplist li { margin: 2px 0; overflow-wrap: anywhere; }
   .subnav { display: flex; flex-wrap: wrap; gap: 0; margin-bottom: 18px; padding: 0 4px; border-bottom: 1px solid var(--line); }
@@ -1381,7 +1381,7 @@ function recentEnd(e) {
 var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Tự phục hồi", unknown: "Chưa xác định"};
 var HOW_TIP = {auto_fix: "Bộ tự sửa đã sửa và kiểm chứng đạt.", manual: "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra.",
                self: "NetAuto không ghi nhận thao tác nào trên thiết bị khi sự cố còn mở.", unknown: "Chưa đủ dữ liệu để kết luận."};
-var MANUAL_RESULTS = ["THÀNH CÔNG", "THÊM PHÒNG BAN", "XÓA PHÒNG BAN"], HANDS_LIMIT = 500;
+var MANUAL_RESULTS = ["THÀNH CÔNG", "THÊM PHÒNG BAN", "XÓA PHÒNG BAN", "THÊM PHÒNG BAN CHƯA HOÀN TẤT", "XÓA PHÒNG BAN CHƯA HOÀN TẤT"], HANDS_LIMIT = 500;
 var hands = {at: 0, audit: null, since: null, tests: null, inj: null};
 function loadHands() {
   if (hands.audit && Date.now() - hands.at < 30000) return Promise.resolve();
@@ -2190,7 +2190,7 @@ function fixReason(r) {
   var d = r.detail || "", f = fixFacts(d);
   if (r.outcome === "fixed") return {text: f.cmds.length ? "Đã chạy " + f.cmds[0] + (f.cmds.length > 1 ? " và " + (f.cmds.length - 1) + " lệnh nữa" : "") : (f.done.length ? "Đã làm " + f.done[f.done.length - 1] + (f.done.length > 1 ? " và " + (f.done.length - 1) + " việc nữa" : "") : "Đã sửa và kiểm chứng đạt.")};
   if (r.outcome === "refused" && d.indexOf("mục CHẶN (lỗi hạ tầng)") >= 0) return {key: "infra", text: "Lab thiếu cổng mạng, sửa cấu hình không có tác dụng.", next: "Dựng lại lab bằng bash scripts/lab.sh reset, rồi áp dụng lại cấu hình."};
-  if (r.outcome === "rolled_back") return {text: "Lệnh sửa bị lỗi" + (f.error ? " (" + f.error + ")" : "") + ", đã trả về như cũ."};
+  if (r.outcome === "rolled_back") return {text: "Lệnh sửa bị lỗi" + (f.error ? " (" + f.error + ")" : "") + (d.indexOf("HOÀN TÁC CHƯA TRỌN") >= 0 ? ", hoàn tác CHƯA trọn: cần người kiểm tra thiết bị." : ", đã hoàn tác.")};
   var m = /TỪ CHỐI[^\n]*/.exec(d);
   return {text: m ? m[0] : (r.outcome ? OUTCOME_VN[r.outcome] || r.outcome : "Đang chạy.")};
 }
@@ -2765,6 +2765,10 @@ var RESULT_HELP = {
   "ĐĂNG NHẬP SAI": "Đăng nhập thất bại (sai tên hoặc sai mật khẩu). Sai quá 5 lần liên tiếp thì tài khoản bị khóa 5 phút.",
   "ĐĂNG NHẬP BỊ KHÓA": "Có người thử đăng nhập khi tài khoản đang bị khóa tạm thời vì sai nhiều lần.",
   "THÊM PHÒNG BAN": "Phòng ban mới được tạo từ giao diện web: thêm VLAN, tạo máy trạm trong lab, ghi intent, áp dụng cấu hình.",
+  "THÊM PHÒNG BAN CHƯA HOÀN TẤT": "Phòng ban đã tạo nhưng máy trạm mới chưa thông hoặc DHCP/DNS chưa cập nhật; hệ thống giữ nguyên để tìm lỗi.",
+  "XÓA PHÒNG BAN CHƯA HOÀN TẤT": "Phòng ban đã gỡ khỏi mạng nhưng DHCP/DNS chưa cập nhật.",
+  "NẠP INTENT CHƯA HOÀN TẤT": "Intent mới đã áp dụng nhưng còn luồng đo chưa thông.",
+  "HOÀN TÁC CHƯA TRỌN": "Đã chạy các lệnh hoàn tác nhưng thiết bị chưa về đúng như trước khi áp dụng; cần người kiểm tra.",
   "THÊM PHÒNG BAN LỖI": "Thêm phòng ban không thành công; hệ thống đã hoàn tác phần đã làm.",
   "XÓA PHÒNG BAN": "Phòng ban được xóa từ giao diện web: gỡ cấu hình khỏi thiết bị, xóa máy trạm, cập nhật intent.",
   "XÓA PHÒNG BAN LỖI": "Xóa phòng ban không thành công; hệ thống đã khôi phục tệp và tạo lại máy trạm.",
@@ -2782,7 +2786,8 @@ var RESULT_HELP = {
 var DETAIL_LABEL = {role: "Vai trò", user: "Tài khoản", new_name: "Tên mới", name: "Tên phòng ban", vlan: "VLAN",
   router: "Router", host: "Máy trạm", switch: "Switch", port: "Cổng", why: "Nguyên nhân", window: "Cửa sổ bảo trì #",
   windows: "Cửa sổ đã đóng", ttl: "Thời gian (giây)", spec: "Thông số",
-  job: "Đợt đo #", kind: "Chế độ", faults: "Lỗi", runs: "Số vòng", remediate: "Tự sửa"};
+  job: "Đợt đo #", kind: "Chế độ", faults: "Lỗi", runs: "Số vòng", remediate: "Tự sửa",
+  total_s: "Tổng thời gian (giây)", verified: "Đã kiểm chứng", problems: "Chưa đạt", unverified: "Không xác nhận được", recovered: "Đã về như cũ"};
 var DETAIL_SKIP = {reason: 1, flows_before: 1, flows_after: 1, regressions: 1, steps: 1, undo: 1};
 
 function detailValue(key, v) {
@@ -2791,6 +2796,7 @@ function detailValue(key, v) {
   if (v !== null && typeof v === "object") {
     return Object.keys(v).map(function (k) { return (DETAIL_LABEL[k] || k) + " " + detailValue(k, v[k]); }).join("; ");
   }
+  if (typeof v === "boolean") return v ? "có" : "không";
   return String(v);
 }
 
@@ -2849,7 +2855,7 @@ function stepBar(st) {
   });
   return bar;
 }
-var APPLY_RESULTS = {"THÀNH CÔNG": 1, "LỖI": 1, "HOÀN TÁC": 1, "CHƯA HỘI TỤ": 1, "TỪ CHỐI": 1};
+var APPLY_RESULTS = {"THÀNH CÔNG": 1, "LỖI": 1, "HOÀN TÁC": 1, "HOÀN TÁC CHƯA TRỌN": 1, "CHƯA HỘI TỤ": 1, "TỪ CHỐI": 1};
 // Câu nói thẳng việc đã làm. Kết quả áp dụng (thành công, lỗi...) không tự nói là áp dụng hay tự sửa nên suy ra từ người làm.
 function auditTitle(r) {
   if (APPLY_RESULTS[r.result]) {
@@ -2908,7 +2914,7 @@ function renderAudit() {
     line = cat.login + " lần ghi nhận: " + (br["ĐĂNG NHẬP"] || 0) + " đăng nhập thành công, " + (br["ĐĂNG NHẬP SAI"] || 0) +
       " đăng nhập sai, " + (br["ĐĂNG NHẬP BỊ KHÓA"] || 0) + " bị khóa.";
   } else {
-    var attention = 0; Object.keys(br).forEach(function (k) { if (["LỖI", "HOÀN TÁC", "CHƯA HỘI TỤ", "TỪ CHỐI"].indexOf(k) >= 0) attention += br[k]; });
+    var attention = 0; Object.keys(br).forEach(function (k) { if (["LỖI", "HOÀN TÁC", "HOÀN TÁC CHƯA TRỌN", "CHƯA HỘI TỤ", "TỪ CHỐI"].indexOf(k) >= 0) attention += br[k]; });
     line = cat.action + " thao tác: " + (br["THÀNH CÔNG"] || 0) + " thành công, " + attention + " cần chú ý (lỗi, hoàn tác, chưa hội tụ, từ chối). " +
       (sm.by_actor_kind.auto || 0) + " thao tác do máy tự sửa.";
   }
@@ -3797,10 +3803,10 @@ function renderIntentPreview(p) {
 }
 function renderIntentLoad(r) {
   clear($("in-result"));
-  var b = inBox(r.message, r.ok ? "ok" : "bad");
+  var b = inBox(r.message, r.ok ? "ok" : r.partial ? "warn" : "bad");
   inList(b, (r.steps || []).map(function (s) { return (s.ok ? "✓ " : "✗ ") + s.label; }));
   if (r.advice) b.appendChild(el("div", "muted", r.advice));
-  if (r.ok) { clear($("ii-result")); iiForget(); inEditState(""); refreshDepartments(); }   // hết "chưa nạp"; tên phòng ở bảng bên cạnh cũng mới
+  if (r.ok || r.partial) { clear($("ii-result")); iiForget(); inEditState(""); refreshDepartments(); }   // hết "chưa nạp"; tên phòng ở bảng bên cạnh cũng mới
 }
 function refreshIntentVersions() {
   return getJSON("/api/intent").then(function (d) {
@@ -4028,7 +4034,7 @@ function initDepartment() {
     postJSON("/api/department", body).then(function (d) {
       var lines = d.steps.map(function (s) { return (s.ok ? "✓ " : "✕ ") + s.label + (s.ok || !s.output ? "" : " — " + s.output); });
       if (d.advice) lines.push("Cần làm thêm: " + d.advice);
-      dpShow(d.ok ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : "bad", lines);
+      dpShow(d.ok || d.partial ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : d.partial ? "warn" : "bad", lines);
       refresh(); refreshDepartments();
     }).catch(function (e) { dpShow("Không tạo được", "bad", [e.message]); })
       .then(function () { $("btn-dp-preview").disabled = false; dpPlanned = null; });
@@ -4141,7 +4147,7 @@ function initDepartmentList() {
     postJSON("/api/department/remove", body).then(function (d) {
       var lines = d.steps.map(function (s) { return (s.ok ? "✓ " : "✕ ") + s.label + (s.ok || !s.output ? "" : " — " + s.output); });
       if (d.advice) lines.push("Cần làm thêm: " + d.advice);
-      drShow(d.ok ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : "bad", lines);
+      drShow(d.ok || d.partial ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : d.partial ? "warn" : "bad", lines);
       refresh();
     }).catch(function (e) { drShow("Không xóa được", "bad", [e.message]); })
       .then(function () { refreshDepartments(); });

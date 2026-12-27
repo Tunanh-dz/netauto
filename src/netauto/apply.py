@@ -8,6 +8,7 @@ Mã thoát: 0 = xong hoặc không có gì, 1 = có bước lỗi / còn lệch 
 """
 import argparse
 import atexit
+import json
 import shlex
 import sys
 import time
@@ -22,6 +23,7 @@ from netauto.rollback import flows_up, rollback, wait_for_flows
 
 PRUNE_KINDS = {"vlan-extra", "subif-extra", "addr-extra", "ospf-extra"}   # chỉ gỡ khi có --prune
 EXISTS_MARKERS = ("File exists", "already exists")          # "đã có rồi" coi như thành công
+ADDR_EXISTS = ("Address already assigned",)                 # iproute2 mới; riêng địa chỉ IP phải đọc lại cổng mới tin
 VTYSH_BENIGN = ("% Can't open configuration file",)         # cảnh báo vô hại khi thiếu vtysh.conf
 TAG = {"add": "THÊM", "remove": "GỠ", "unknown": "ÁP LẠI"}
 STATUS = {"done": "XONG", "exists": "ĐÃ CÓ", "failed": "LỖI"}
@@ -77,6 +79,22 @@ def label_of(channel, group):
     return f"{group[0].kind} {group[0].target}"
 
 
+def address_present(node, command, run) -> bool:
+    """`ip addr add A/P dev X` bị chê "đã có": đọc lại thiết bị. Chỉ True khi đúng địa chỉ A, đúng độ dài P,
+    đúng cổng X. Địa chỉ nằm ở cổng khác, khác độ dài mạng, hoặc không đọc được thì vẫn là lỗi."""
+    try:
+        parts = shlex.split(command)
+        ip, _, prefix = parts[3].partition("/")
+        dev = parts[parts.index("dev") + 1]
+        res = run(node, ["ip", "-j", "addr"], timeout=20)
+        if not res.ok:
+            return False
+        return any(a.get("local") == ip and str(a.get("prefixlen")) == prefix
+                   for i in json.loads(res.stdout) if i.get("ifname") == dev for a in i.get("addr_info", []))
+    except Exception:                            # noqa: BLE001 - không xác nhận được thì không coi là thành công
+        return False
+
+
 def run_unit(node, channel, group, run=transport.run):
     label = label_of(channel, group)
     if channel == "vtysh":
@@ -97,6 +115,10 @@ def run_unit(node, channel, group, run=transport.run):
     first = (errors[0] if errors else (text.splitlines()[0] if text else ""))[:120]
     if res.ok and not vtysh_error:
         return Outcome(node, label, "done")
+    if channel == "shell" and group[0].kind == "addr" and any(m in text for m in EXISTS_MARKERS + ADDR_EXISTS):
+        if address_present(node, group[0].command, run):
+            return Outcome(node, label, "exists", "đã đọc lại: đúng địa chỉ, đúng cổng")
+        return Outcome(node, label, "failed", first + " (đọc lại cổng: không thấy đúng địa chỉ này)")
     if channel == "shell" and any(m in text for m in EXISTS_MARKERS):
         return Outcome(node, label, "exists", first)
     return Outcome(node, label, "failed", first or f"mã thoát {res.returncode}")
@@ -136,7 +158,27 @@ def do_rollback(executed, snapshot):
     if cannot:
         kinds = ", ".join(sorted({i.kind for i in cannot}))
         print(f"  (chưa hoàn tác được {len(cannot)} dòng gửi lại: {kinds}; chưa lưu trạng thái trước)")
-        return [{"node": u.node, "command": u.command, "ok": u.ok} for u in undone]
+    return [{"node": u.node, "command": u.command, "ok": u.ok} for u in undone], cannot
+
+
+def plan_state(items) -> set:
+    """Dấu vân tay của thiết bị so với intent: hai lần lập kế hoạch giống nhau = cấu hình kiểm được giống nhau."""
+    return {(i.node, i.kind, i.target, i.action) for i in items if i.action != "unknown"}
+
+
+def undo_verdict(undo, cannot, before, after, still_bad) -> dict:
+    """Hàm thuần: hoàn tác có trọn không. `after` = None khi không thu thập lại được.
+    problems: chỗ chắc chắn chưa về như cũ; unverified: loại cấu hình không lưu trạng thái trước nên không biết."""
+    problems = [f"luồng còn hỏng: {p.src} → {p.dst}" for p in still_bad]
+    problems += [f"lệnh hoàn tác lỗi: {u['node']}: {u['command']}" for u in undo if not u["ok"]]
+    if after is None:
+        problems.append("không đọc lại được thiết bị để so với trước khi áp dụng")
+    else:
+        problems += [f"còn khác lúc đầu: {n} {k} {t}"
+                     for n, k, t in sorted({x[:3] for x in plan_state(before) ^ plan_state(after)})]
+    return {"recovered": not problems, "problems": problems, "unverified": sorted({i.kind for i in cannot})}
+
+
 def open_maintenance(db_path, nodes, ttl_s):
     """Báo cho monitor biết ta sắp thay đổi mạng. Lỗi ở đây chỉ cảnh báo: cửa sổ bảo trì
     chỉ làm bớt báo động giả, không được cản việc áp dụng. Tự đóng khi thoát (kể cả khi
@@ -272,18 +314,25 @@ def main():
         reason = "có bước bị lỗi" if failed else "có luồng xấu đi sau khi áp dụng"
         print(f"\nHOÀN TÁC vì {reason}.")
         log["reason"] = reason
-        log["undo"] = do_rollback(executed, snapshot)
+        log["undo"], cannot = do_rollback(executed, snapshot)
         print(f"\n--- KIỂM CHỨNG LẠI (chờ tối đa {args.verify_timeout} giây) ---")
         results, still_bad = wait_for_flows(intent, watch, args.verify_timeout)
         log["flows_after_rollback"] = f"{len(flows_up(results))}/{len(results)}"
-        log["recovered"] = not still_bad
-        if still_bad:
-            for p in still_bad:
-                print(f"  VẪN HỎNG: {p.src} → {p.dst}")
-            print("CẦN CAN THIỆP TAY: hoàn tác chưa đưa được các luồng về như trước.")
-        else:
-            print(f"  {log['flows_after_rollback']} luồng thông.")
-            print("ĐÃ KHÔI PHỤC: các luồng từng thông đã thông lại.")
+        try:
+            again = build_plan(intent, asdict(collect_all()), nodes)
+        except Exception as exc:                 # noqa: BLE001 - phải kịp ghi nhật ký là chưa kiểm được
+            print(f"  Không thu thập lại được: {exc}")
+            again = None
+        log.update(undo_verdict(log["undo"], cannot, items, again, still_bad))
+        print(f"  {log['flows_after_rollback']} luồng thông.")
+        if log["unverified"]:
+            print(f"  Không xác nhận được (không lưu trạng thái trước): {', '.join(log['unverified'])}")
+        if not log["recovered"]:
+            for p in log["problems"]:
+                print(f"  CHƯA VỀ NHƯ CŨ: {p}")
+            print("HOÀN TÁC CHƯA TRỌN: cần can thiệp tay.")
+            finish(4, "HOÀN TÁC CHƯA TRỌN")
+        print("ĐÃ KHÔI PHỤC: các luồng và phần cấu hình kiểm được đã về như trước.")
         finish(4, "HOÀN TÁC")
 
     after = build_plan(intent, asdict(collect_all()), nodes)

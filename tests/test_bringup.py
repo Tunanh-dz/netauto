@@ -8,6 +8,8 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -89,6 +91,26 @@ def view(up=4, findings=(), todo=None, blocked=()):
     return {"flows_up": up, "flows": 4, "bad_flows": [], "todo": todo or {}, "blocked": list(blocked), "findings": list(findings)}
 
 
+class TestRollbackHonesty(TestFromNothing):
+    """Chạy trọn `netauto.apply` thật, một bước bị hỏng giữa chừng, và lab giả không hiểu vài lệnh hoàn tác."""
+    test_blank_network_to_all_flows_up = None
+
+    def test_a_rollback_with_failed_commands_is_never_called_restored(self):
+        with mock.patch.dict(os.environ, {"FAKELAB_FAIL": "addr add 192.168.99.10/24"}):
+            cp = subprocess.run([sys.executable, "-m", "netauto.apply", "--yes", "--verify-timeout", "1", "--db", self.db,
+                                 "--audit-db", self.db], capture_output=True, text=True)
+        self.assertEqual(cp.returncode, 4, cp.stdout + cp.stderr)
+        self.assertIn("HOÀN TÁC CHƯA TRỌN", cp.stdout)
+        self.assertNotIn("ĐÃ KHÔI PHỤC", cp.stdout)
+        conn = sqlite3.connect(self.db)
+        result, detail = conn.execute("SELECT result, detail FROM audit ORDER BY id DESC LIMIT 1").fetchone()
+        conn.close()
+        detail = json.loads(detail)
+        self.assertEqual((result, detail["recovered"]), ("HOÀN TÁC CHƯA TRỌN", False))
+        self.assertTrue(any(not u["ok"] for u in detail["undo"]))
+        self.assertTrue(any("lệnh hoàn tác lỗi" in p for p in detail["problems"]))
+
+
 class TestHonesty(unittest.TestCase):
     """Không báo thành công khi chưa kiểm chứng xong."""
 
@@ -151,6 +173,17 @@ class TestHonesty(unittest.TestCase):
         conn.close()
         self.assertIn("'TRIỂN KHAI TỪ INTENT'", text)
         self.assertIn("'TRIỂN KHAI TỪ INTENT LỖI'", text)
+
+    def test_the_audit_names_the_person_at_the_terminal_and_the_real_duration(self):
+        env = {k: v for k, v in os.environ.items() if k != "NETAUTO_ACTOR"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("getpass.getuser", return_value="tuananh"), \
+                mock.patch("time.monotonic", side_effect=(x * 10.0 for x in range(1000))):
+            self.go([view(0), view(4)])
+        conn = sqlite3.connect(self.db)
+        actor, took = conn.execute("SELECT actor, duration_s FROM audit WHERE result = 'TRIỂN KHAI TỪ INTENT'").fetchone()
+        conn.close()
+        self.assertEqual(actor, "tuananh")
+        self.assertGreater(took, 0)
 
     def test_only_its_own_windows_are_closed(self):
         conn = db.connect(self.db)

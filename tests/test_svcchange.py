@@ -7,6 +7,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -132,6 +133,9 @@ class TestLoad(unittest.TestCase):
         maintenance.ensure_schema(self.conn)
         intentload.ensure_schema(self.conn)
         self.log, self.audits, self.good = [], [], [True, True]
+        up = mock.patch("netauto.flowcheck.verify", return_value={"ok": True, "up": 4, "total": 4, "down": [], "waited_s": 0.0})
+        self.flows = up.start()
+        self.addCleanup(up.stop)
 
     def tearDown(self):
         self.conn.close()

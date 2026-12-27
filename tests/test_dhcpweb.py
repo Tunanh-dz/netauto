@@ -17,6 +17,9 @@ INTENT = (ROOT / "intent" / "network.yml").read_text(encoding="utf-8")
 LAB = (ROOT / "lab" / "topology.clab.yml").read_text(encoding="utf-8")
 
 
+UP = lambda path, host=None: {"ok": True, "up": 1, "total": 1, "down": [], "waited_s": 0.0}
+
+
 class TestRelayLine(unittest.TestCase):
     LINE = "  relay: {r1: [10, 30], r2: [20]}   # ghi chú"
 
@@ -100,7 +103,7 @@ class TestExec(unittest.TestCase):
         fake = Fake()
         return deptexec.create_department(self.plan, conn=self.conn, db_path=self.db, intent_path=self.ip,
                                           lab_path=self.lp, run_cmd=fake.cmd, run_apply=fake.apply,
-                                          record=fake.record, push=self.push(code)), fake
+                                          record=fake.record, push=self.push(code), verify=UP), fake
 
     def test_dhcp_is_pushed_after_apply_with_the_new_intent(self):
         res, fake = self.create()
@@ -114,10 +117,23 @@ class TestExec(unittest.TestCase):
         self.assertEqual(res["advice"], "")
 
     def test_a_failed_dhcp_push_keeps_the_department_and_says_what_to_run(self):
-        res, _ = self.create(code=4)
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["advice"], deptexec.SERVICES_ADVICE)
+        res, fake = self.create(code=4)
+        self.assertEqual((res["ok"], res["partial"]), (False, True))       # đã tạo, nhưng không được nói là xong
+        self.assertIn("CHƯA hoàn tất", res["message"])
+        self.assertIn(deptexec.SERVICES_ADVICE, res["advice"])
+        self.assertEqual(fake.audit[-1][0], "THÊM PHÒNG BAN CHƯA HOÀN TẤT")
         self.assertIn("40: {name: Kế toán", Path(self.ip).read_text(encoding="utf-8"))   # không hoàn tác
+
+    def test_removal_with_a_failed_dhcp_push_is_not_reported_as_done(self):
+        self.create()
+        rm = department.plan_removal(Path(self.ip).read_text(encoding="utf-8"),
+                                     Path(self.lp).read_text(encoding="utf-8"), 40)
+        fake = Fake()
+        res = deptexec.remove_department(rm, conn=self.conn, db_path=self.db, intent_path=self.ip, lab_path=self.lp,
+                                         run_cmd=fake.cmd, run_apply=lambda node, db, prune=False: (0, ""),
+                                         record=fake.record, push=self.push(4))
+        self.assertEqual((res["ok"], res["partial"]), (False, True))
+        self.assertEqual(fake.audit[-1][0], "XÓA PHÒNG BAN CHƯA HOÀN TẤT")
 
     def test_removal_pushes_too(self):
         self.create()

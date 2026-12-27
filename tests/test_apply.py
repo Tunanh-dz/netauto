@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from netauto.apply import apply_node, group_by_node, select_items, to_units
+from netauto.apply import apply_node, group_by_node, select_items, to_units, undo_verdict
 from netauto.intent import load_intent
 from netauto.plan import PlanItem
 
@@ -26,6 +26,8 @@ def fake_run(results):
 
 
 OK = (True, "", "")
+ADDRS = ('[{"ifname": "lo", "addr_info": []}, {"ifname": "eth1", "addr_info": [{"family": "inet", '
+         '"local": "192.168.10.10", "prefixlen": 24}]}]')
 
 
 class TestSelect(unittest.TestCase):
@@ -60,6 +62,27 @@ class TestApplyNode(unittest.TestCase):
         run = fake_run([(False, "", "RTNETLINK answers: File exists"), OK])
         out = apply_node("r1", [item("add"), item("add", target="eth1.30")], run)
         self.assertEqual([o.status for o in out], ["exists", "done"])
+
+    def addr(self, seen, command="ip addr add 192.168.10.10/24 dev eth1", why="Error: ipv4: Address already assigned."):
+        run = fake_run([(False, "", why), seen])
+        return apply_node("h-sales", [item("add", "addr", "eth1", command)], run)[0], run
+
+    def test_address_already_assigned_is_only_believed_after_reading_the_port(self):
+        out, run = self.addr((True, ADDRS, ""))
+        self.assertEqual(out.status, "exists")
+        self.assertEqual(run.calls[1][1], ["ip", "-j", "addr"])
+
+    def test_address_on_another_port_or_with_another_prefix_is_still_a_failure(self):
+        for command in ("ip addr add 192.168.10.10/24 dev eth2", "ip addr add 192.168.10.10/25 dev eth1",
+                        "ip addr add 192.168.10.1/24 dev eth1"):
+            self.assertEqual(self.addr((True, ADDRS, ""), command)[0].status, "failed", command)
+
+    def test_an_unreadable_port_is_a_failure_not_a_guess(self):
+        for seen in ((False, "", "timeout"), (True, "không phải JSON", "")):
+            self.assertEqual(self.addr(seen)[0].status, "failed")
+
+    def test_file_exists_for_an_address_is_checked_too(self):
+        self.assertEqual(self.addr((True, "[]", ""), why="RTNETLINK answers: File exists")[0].status, "failed")
 
     def test_real_failure_stops_the_node(self):
         run = fake_run([OK, (False, "", "Cannot find device"), OK])
@@ -97,5 +120,38 @@ class TestApplyNode(unittest.TestCase):
         apply_node("r1", items, run)
         self.assertEqual(run.calls[0][1], ["vtysh", "-c", "configure terminal", "-c", "router ospf",
                                            "-c", "no network 1.1.1.0/24 area 0", "-c", "exit"])
+
+
+class TestUndoVerdict(unittest.TestCase):
+    """Chỉ được nói "đã khôi phục" khi mọi lệnh hoàn tác chạy được VÀ đọc lại thiết bị thấy giống lúc đầu."""
+    BEFORE = [item("add"), item("ok", target="eth1.30")]
+    GOOD = [{"node": "r1", "command": "ip link del eth1.10", "ok": True}]
+
+    def test_everything_back_is_recovered(self):
+        v = undo_verdict(self.GOOD, [], self.BEFORE, list(self.BEFORE), [])
+        self.assertEqual(v, {"recovered": True, "problems": [], "unverified": []})
+
+    def test_a_failed_undo_command_is_not_recovered_even_if_flows_are_up(self):
+        v = undo_verdict([dict(self.GOOD[0], ok=False)], [], self.BEFORE, self.BEFORE, [])
+        self.assertFalse(v["recovered"])
+        self.assertIn("ip link del eth1.10", v["problems"][0])
+
+    def test_a_device_that_still_differs_is_not_recovered(self):
+        v = undo_verdict(self.GOOD, [], self.BEFORE, [item("ok"), item("ok", target="eth1.30")], [])
+        self.assertFalse(v["recovered"])
+        self.assertEqual(v["problems"], ["còn khác lúc đầu: r1 subif eth1.10"])
+
+    def test_a_device_that_cannot_be_read_again_is_not_recovered(self):
+        self.assertFalse(undo_verdict(self.GOOD, [], self.BEFORE, None, [])["recovered"])
+
+    def test_a_broken_flow_is_not_recovered(self):
+        flow = SimpleNamespace(src="h-a", dst="h-b")
+        self.assertFalse(undo_verdict(self.GOOD, [], self.BEFORE, self.BEFORE, [flow])["recovered"])
+
+    def test_ospf_is_reported_as_unverified_not_as_fine(self):
+        v = undo_verdict(self.GOOD, [item("unknown", "ospf", channel="vtysh")], self.BEFORE, self.BEFORE, [])
+        self.assertEqual((v["recovered"], v["unverified"]), (True, ["ospf"]))
+
+
 if __name__ == "__main__":
     unittest.main()
