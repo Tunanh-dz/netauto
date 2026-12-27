@@ -1,0 +1,266 @@
+#!/usr/bin/python3 -SE
+"""`docker` giả cho test (Ngày 69): mô phỏng thiết bị của lab ở mức lệnh, bắt đầu TRẮNG cấu hình.
+
+Chỉ hiểu những lệnh mà netauto thật sự gửi; lệnh lạ thì báo lỗi (test đỏ, không lặng lẽ cho qua). Trạng thái nằm trong
+file JSON ở $FAKELAB_STATE, có khóa vì netauto đọc nhiều thiết bị song song. Ping chỉ thông khi cả đường đi đúng:
+địa chỉ, gateway, VLAN trên switch, cổng con của router, định tuyến và OSPF hai phía.
+"""
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import sys
+
+S = os.environ["FAKELAB_STATE"]
+
+
+def out(text="", code=0):
+    if text:
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
+    save()
+    sys.exit(code)
+
+
+def err(text, code=2):
+    sys.stderr.write(text + "\n")
+    save()
+    sys.exit(code)
+
+
+def save():
+    f.seek(0)
+    f.truncate()
+    json.dump(st, f)
+    f.flush()
+
+
+def dev(n):
+    return st["nodes"][n]
+
+
+def peer(n, port):
+    return next(((b, q) if (a, p) == (n, port) else (a, p) for a, p, b, q in st["links"] if (n, port) in ((a, p), (b, q))), None)
+
+
+def up(n, i):
+    d = dev(n)["ifaces"].get(i)
+    return bool(d) and d["up"]
+
+
+def access_vlan(n):
+    """VLAN mà máy cuối `n` thật sự nằm trong, và router phục vụ VLAN đó nếu trunk tới được."""
+    if not up(n, "eth1"):
+        return None, None
+    sw, port = peer(n, "eth1")
+    p = dev(sw)["vlans"].get(port, {})
+    vid = next((v for v, f_ in p.items() if "PVID" in f_ and "Egress Untagged" in f_), None)
+    if not vid or not up(sw, port) or not up(sw, "br0"):
+        return None, None
+    trunk = next((t for t in dev(sw)["ifaces"] if peer(sw, t) and peer(sw, t)[0] in ("r1", "r2")), None)
+    if vid not in dev(sw)["vlans"].get(trunk, {}) or not up(sw, trunk):
+        return vid, None
+    r, rp = peer(sw, trunk)
+    return vid, (r if up(r, f"{rp}.{vid}") and up(r, rp) else None)
+
+
+def ospf_ok():
+    if st.get("cut"):
+        return False
+    for r in ("r1", "r2"):
+        t = dev(r)["frr"]
+        if not (up(r, "eth2") and dev(r)["ifaces"]["eth2"]["addrs"] and "ospf router-id" in t and "network 10.0.12.0/30 area 0" in t
+                and "point-to-point" in t):
+            return False
+    return True
+
+
+def nets(r):
+    return [ipaddress.ip_interface(a).network for i in dev(r)["ifaces"].values() if i["up"] for a in i["addrs"]]
+
+
+def reach(n, ip):
+    vid, r = access_vlan(n)
+    me = dev(n)["ifaces"]["eth1"]["addrs"]
+    if not r or not me or dev(n).get("gw") not in [a.split("/")[0] for i in dev(r)["ifaces"].values() for a in i["addrs"]]:
+        return False
+    dst = next((m for m, d in st["nodes"].items() if any(a.split("/")[0] == ip for i in d["ifaces"].values() for a in i["addrs"])), None)
+    if dst is None:
+        return False
+    if dst in ("r1", "r2"):
+        r2 = dst
+    else:
+        r2 = access_vlan(dst)[1]
+    if not r2 or not dev(r)["fwd"] or not dev(r2)["fwd"]:
+        return False
+    if r == r2:
+        return True
+    back = ipaddress.ip_interface(me[0]).network
+    return ospf_ok() and all(f"network {n_} area 0" in dev(q)["frr"] for q, n_ in ((r, back), (r2, ipaddress.ip_network(ip + "/24", strict=False))))
+
+
+def ip_cmd(n, a):
+    d = dev(n)
+    if a == ["-j", "addr"]:
+        res = []
+        for name, i in d["ifaces"].items():
+            x = {"ifname": name, "operstate": "UP" if i["up"] else "DOWN", "address": i["mac"],
+                 "addr_info": [{"family": "inet", "local": v.split("/")[0], "prefixlen": int(v.split("/")[1])} for v in i["addrs"]]}
+            res.append(dict(x, link=i["parent"]) if i["parent"] else x)
+        out(json.dumps(res))
+    if a == ["-j", "route"]:
+        res = [{"dst": "default", "gateway": d["gw"], "dev": "eth1"}] if d.get("gw") else []
+        if n in ("r1", "r2") and ospf_ok():
+            o = "r2" if n == "r1" else "r1"
+            res += [{"dst": str(x), "gateway": "10.0.12.9", "dev": "eth2", "protocol": "ospf"} for x in nets(o)
+                    if f"network {x} area 0" in dev(o)["frr"] and str(x) != "10.0.12.0/30"]
+        out(json.dumps(res))
+    if a[:4] == ["-4", "-o", "addr", "show"]:
+        out("".join(f"2: eth1    inet {v} scope global eth1\n" for v in d["ifaces"]["eth1"]["addrs"]))
+    if a[:3] == ["link", "add", "name"] and a[4:6] == ["type", "bridge"]:
+        if a[3] in d["ifaces"]:
+            err("RTNETLINK answers: File exists")
+        d["ifaces"][a[3]] = {"up": False, "addrs": [], "mac": "", "parent": None}
+        out()
+    if a[:3] == ["link", "add", "link"]:
+        if a[5] in d["ifaces"]:
+            err("RTNETLINK answers: File exists")
+        if a[3] not in d["ifaces"]:
+            err("Cannot find device")
+        d["ifaces"][a[5]] = {"up": False, "addrs": [], "mac": "", "parent": a[3]}
+        out()
+    if a[:2] == ["link", "set"]:
+        i = d["ifaces"].get(a[2]) or err(f'Cannot find device "{a[2]}"', 1)
+        if a[3] in ("up", "down"):
+            i["up"] = a[3] == "up"
+        elif a[3] == "master":
+            if a[4] not in d["ifaces"]:
+                err("Device does not exist", 1)
+            d["vlans"].setdefault(a[2], {"1": ["PVID", "Egress Untagged"]})
+        elif a[3] == "address":
+            i["mac"] = a[4]
+        else:
+            err("fakelab: " + " ".join(a), 99)
+        out()
+    if a[0] == "addr" and a[1] in ("add", "replace"):
+        i = d["ifaces"].get(a[4]) or err("Cannot find device", 1)
+        if a[2] in i["addrs"] and a[1] == "add":
+            err("RTNETLINK answers: File exists")
+        i["addrs"] = [a[2]]
+        out()
+    if a[:3] == ["route", "replace", "default"]:
+        if not d["ifaces"]["eth1"]["addrs"]:
+            err("Error: Nexthop has invalid gateway.")
+        d["gw"] = a[4]
+        out()
+    err("fakelab: ip " + " ".join(a), 99)
+
+
+def bridge_cmd(n, a):
+    d = dev(n)
+    if a == ["-j", "vlan", "show"]:
+        out(json.dumps([{"ifname": p, "vlans": [{"vlan": int(v), "flags": fl} for v, fl in vs.items()]} for p, vs in d["vlans"].items()]))
+    port, vid = a[3], a[5]
+    if port not in d["vlans"]:
+        err("RTNETLINK answers: Operation not supported")
+    if a[1] == "add":
+        d["vlans"][port][vid] = (["PVID"] if "pvid" in a else []) + (["Egress Untagged"] if "untagged" in a else [])
+    elif a[1] == "del":
+        if d["vlans"][port].pop(vid, None) is None:
+            err("RTNETLINK answers: No such file or directory")
+    out()
+
+
+def vtysh_cmd(n, a):
+    d, cmds = dev(n), a[1::2]
+    if cmds == ["show running-config"]:
+        out(d["frr"] or "!\n")
+    if cmds == ["show ip ospf neighbor json"]:
+        rid = {"r1": "2.2.2.2", "r2": "1.1.1.1"}[n]
+        out(json.dumps({"neighbors": {rid: [{"nbrState": "Full/-", "ifaceAddress": "x", "ifaceName": "eth2"}]} if ospf_ok() else {}}))
+    if cmds[0] != "configure terminal":
+        err("fakelab: vtysh " + str(cmds), 99)
+    d["frr"] = "\n".join(c if c in ("router ospf",) or c.startswith("interface ") else "!" if c == "exit" else " " + c for c in cmds[1:]) + "\n"
+    out()
+
+
+def lease(n):
+    """Máy khách xin địa chỉ: cần tới được relay của VLAN mình, relay và máy chủ đang chạy, hai bên định tuyến được."""
+    d, srv = dev(n), dev("srv")
+    vid, r = access_vlan(n)
+    d["ifaces"]["eth1"]["addrs"] = []
+    if not r or not srv["dnsmasq"] or not dev(r)["dnsmasq"] or not srv["ifaces"]["eth1"]["addrs"] or access_vlan("srv")[1] is None:
+        return
+    if r != access_vlan("srv")[1] and not ospf_ok():
+        return
+    conf, mac = srv["files"].get("/etc/dnsmasq.conf", ""), d["ifaces"]["eth1"]["mac"]
+    fixed = re.search(rf"^dhcp-host={mac},[^,]+,([\d.]+)", conf, re.M)
+    pool = re.search(rf"^dhcp-range=set:v{vid},([\d.]+),", conf, re.M)
+    ip = fixed.group(1) if fixed else pool.group(1) if pool else None
+    if ip:
+        d["ifaces"]["eth1"]["addrs"], d["gw"], d["dns"] = [ip + "/24"], ip.rsplit(".", 1)[0] + ".1", True
+        srv["leases"][mac] = f"0 {mac} {ip} {n} *"
+
+
+def sh_cmd(n, script):
+    d = dev(n)
+    m = re.match(r"cat > (\S+) <<'NETAUTO_EOF'\n(.*)NETAUTO_EOF", script, re.S)
+    if m:
+        d["files"][m.group(1)] = m.group(2)
+        out()
+    if "udhcpc -i eth1" in script:
+        d["ifaces"]["eth1"]["mac"] = re.search(r"address (\S+?);", script).group(1)
+        d["ifaces"]["eth1"]["up"] = True
+        lease(n)
+        out()
+    if script.startswith("pkill dnsmasq"):
+        d["dnsmasq"] = "--conf-file" in script
+        out()
+    if "pgrep -x dnsmasq" in script:
+        out(code=0 if d["dnsmasq"] else 1)
+    err("fakelab: sh " + script[:80], 99)
+
+
+def main(n, c):
+    d = dev(n)
+    if c == ["true"] or c[0] == "mkdir":
+        out()
+    if c[0] == "ip":
+        ip_cmd(n, c[1:])
+    if c[0] == "bridge":
+        bridge_cmd(n, c[1:])
+    if c[0] == "vtysh":
+        vtysh_cmd(n, c[1:])
+    if c[0] == "sysctl":
+        if c[1] == "-w":
+            d["fwd"] = 1
+        out(str(d["fwd"]))
+    if c[0] == "ping":
+        k = int(c[c.index("-c") + 1])
+        ok = reach(n, c[-1])
+        out(f"{k} packets transmitted, {k if ok else 0} received\n" + ("rtt min/avg/max/mdev = 0.1/0.2/0.3/0.0 ms\n" if ok else ""), 0 if ok else 1)
+    if c[0] == "sh":
+        sh_cmd(n, c[2])
+    if c[0] in ("cat", "sha256sum"):
+        if c[1].endswith(".leases"):
+            out("\n".join(d["leases"].values()))
+        text = d["files"].get(c[1])
+        if text is None:
+            err("No such file or directory", 1)
+        sys.stdout.write(text if c[0] == "cat" else hashlib.sha256(text.encode()).hexdigest() + "  x\n")
+        out()
+    if c[0] == "dig":
+        srv = dev("srv")
+        ok = srv["dnsmasq"] and srv["ifaces"]["eth1"]["addrs"] and (n == "srv" or d.get("dns"))
+        out(srv["ifaces"]["eth1"]["addrs"][0].split("/")[0] if ok else "")
+    err("fakelab: " + " ".join(c), 99)
+
+
+f = open(S, "r+", encoding="utf-8")
+fcntl.flock(f, fcntl.LOCK_EX)
+st = json.load(f)
+if sys.argv[1] != "exec" or not sys.argv[2].startswith("clab-entlab-"):
+    err("fakelab: " + " ".join(sys.argv[1:]), 99)
+st["calls"] = st.get("calls", 0) + 1
+main(sys.argv[2][len("clab-entlab-"):], sys.argv[3:])

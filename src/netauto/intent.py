@@ -184,6 +184,8 @@ def validate_services(data: dict, nets: dict) -> list[str]:
             errors.append(f"services.dhcp.pools VLAN {vid}: dải {lo}–{hi} không nằm trong {nets[vid]}")
             continue
         ranges[vid] = (lo, hi)
+        if "lease" in pool and not LEASE_RE.match(str(pool["lease"])):       # Ngày 70: thời gian thuê riêng của phòng
+            errors.append(f"services.dhcp.pools VLAN {vid}: lease không hợp lệ ({pool['lease']!r}); viết dạng 24h, 30m")
         for what, addr in fixed_addresses(data, vid):
             if addr is not None and lo <= addr <= hi:
                 errors.append(f"services.dhcp.pools VLAN {vid}: {what} ({addr}) nằm trong dải cấp phát; "

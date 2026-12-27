@@ -7,8 +7,8 @@ Tài liệu API tự sinh: http://127.0.0.1:8000/docs
 - Đường POST (28B) có thể thay đổi mạng, nên có ba lớp bảo vệ:
   1. Mã xác thực ngẫu nhiên sinh mỗi lần khởi động, chỉ nằm trong trang do chính máy chủ này phục vụ
      (trang web ở nguồn khác không đọc được nên không giả mạo được yêu cầu).
-  2. Chỉ nhận khi tiêu đề Host là chính máy này (chống DNS rebinding); mở cho máy khác xem vẫn được,
-     nhưng các nút thao tác bị từ chối.
+  2. Chỉ nhận khi tiêu đề Host là chính máy này (chống DNS rebinding). Thiết bị khác chỉ vào được qua cổng
+     HTTPS của netauto.lan (Ngày 68, mặc định tắt), nơi Host đã được kiểm tra; quyền theo tài khoản.
   3. Áp dụng thật phải gửi confirm=true, không chạy chồng, không chạy khi bộ tự sửa đang chạy.
 """
 import argparse
@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, maintenance, risk, webauth, webdata
+from netauto import actions, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, lan, maintenance, netdesign, risk, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -71,6 +71,11 @@ class IntentAiBody(BaseModel):
     text: str = ""                    # yêu cầu bằng lời
     base: str = ""                    # nội dung đang có trong ô soạn intent
     backend: str = "ollama"
+
+
+class DesignBody(BaseModel):
+    text: str = ""
+    backend: str = "gemini"
 
 
 class RemoveBody(BaseModel):
@@ -136,7 +141,7 @@ def parse_plan_json(text: str):
 def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=actions,
                dept=deptexec, intent_path: str = INTENT_PATH, lab_path: str = deptexec.LAB_PATH,
                auth_enabled: bool = False, view=configview, lab_mode: bool | None = None, lab=labjobs,
-               assistant_llm=None) -> FastAPI:
+               assistant_llm=None, design_dir: str = netdesign.FOLDER) -> FastAPI:
     """auth_enabled=True: mọi yêu cầu (trừ trang đăng nhập) cần phiên đăng nhập và đủ vai trò (33B).
     lab_mode=True: có thêm các đường /api/lab để gây lỗi có chủ đích (Ngày 41). None = theo NETAUTO_LAB_MODE."""
     lab_mode = labjobs.enabled() if lab_mode is None else lab_mode
@@ -168,7 +173,11 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         finally:
             conn.close()
 
+    login_limiter = lan.LoginLimiter()
+
     def check_host(request: Request):
+        if request.scope.get("netauto_lan"):          # đã qua lan.Gate: Host đúng là IP đang kết nối tới
+            return
         hostname = urlsplit("//" + request.headers.get("host", "")).hostname
         if hostname not in LOCAL_HOSTNAMES:
             raise HTTPException(403, "Thao tác ghi chỉ được phép từ chính máy chạy hệ thống.")
@@ -487,6 +496,16 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             "elapsed_s": res["elapsed_s"]})
         return res
 
+    @app.post("/api/assistant/design", dependencies=[Depends(guard)])
+    def assistant_design(body: DesignBody, request: Request):
+        """Ngày 70: mô tả công ty -> bản thiết kế cả mạng, lưu vào data/designs. Dựng lab cần quyền trên máy chủ
+        (containerlab), nên không làm từ web; sơ đồ lab cũng không nhận từ trình duyệt."""
+        res = netdesign.web_design(body.text, body.backend, make=assistant_llm, folder=design_dir)
+        noted(request, "TRỢ LÝ AI THIẾT KẾ MẠNG", {
+            "text": " ".join(body.text.split())[:netdesign.MAX_TEXT], "backend": res["backend"], "ok": res["ok"],
+            "stage": res["stage"], "code": res["code"], "rooms": [r["name"] for r in res["rooms"]], "elapsed_s": res["elapsed_s"]})
+        return res
+
     @app.post("/api/department/remove/preview", dependencies=[Depends(guard)])
     def department_remove_preview(body: RemoveBody):
         plan = department.plan_removal(*read_texts(), body.vlan)
@@ -598,18 +617,25 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             conn.close()
 
     @app.post("/api/login", dependencies=[Depends(check_host)])
-    def login(body: LoginBody, response: Response):
+    def login(body: LoginBody, request: Request, response: Response):
         if not auth_enabled:
             raise HTTPException(400, "Đăng nhập đang tắt (máy chủ chạy với --no-auth).")
+        remote = request.client.host if request.scope.get("netauto_lan") and request.client else ""
+        if remote and login_limiter.blocked(remote):
+            raise HTTPException(429, f"Thiết bị này đã đăng nhập sai {lan.LOGIN_FAILS} lần. Thử lại sau "
+                                     f"{lan.LOGIN_WINDOW_S // 60} phút.")
         conn = auth.connect(db_path)
         try:
-            res = webauth.login_attempt(conn, db_path, body.username, body.password, maintenance.now())
+            res = webauth.login_attempt(conn, db_path, body.username, body.password, maintenance.now(), remote)
         finally:
             conn.close()
+        if remote:
+            (login_limiter.passed if res["status"] == 200 else login_limiter.failed)(remote)
         if res["status"] != 200:
             raise HTTPException(res["status"], res["detail"])
         response.set_cookie(webauth.COOKIE, res["token"], max_age=auth.SESSION_HOURS * 3600,
-                            httponly=True, samesite="strict", path="/")
+                            httponly=True, samesite="strict", path="/",
+                            secure=request.url.scheme == "https")
         return {"user": res["user"]}
 
     @app.post("/api/logout", dependencies=[Depends(guard)])
@@ -702,7 +728,16 @@ def main(argv=None) -> None:
                       "   python3 -m netauto.users add <tên> --role admin")
         finally:
             conn.close()
-    uvicorn.run(create_app(args.db, auth_enabled=not args.no_auth), host=args.host, port=args.port)
+    app, side = create_app(args.db, auth_enabled=not args.no_auth), None
+    if lan.enabled():
+        if args.no_auth:
+            print("!! Không mở cho thiết bị khác khi đăng nhập đang tắt (--no-auth).")
+        else:
+            side = lan.start(app)
+    try:
+        uvicorn.run(app, host=args.host, port=args.port)
+    finally:
+        lan.stop(side)
 
 
 if __name__ == "__main__":

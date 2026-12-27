@@ -1,0 +1,41 @@
+# Bộ mô tả chấm phần AI thiết kế cả mạng (ngày 70). Bộ RIÊNG: không chỉnh theo bộ này; số liệu báo cáo lấy ở đây.
+#   want   bản thiết kế phải ra: rooms (tên: tầng; "?" là mô tả không nói, hệ thống tự xếp), vlans, fixed (phòng/máy có
+#          địa chỉ cố định), lease (phòng: thời gian), others (ít nhất bấy nhiêu yêu cầu phải được báo là chưa hỗ trợ)
+#   need: true   mô tả thiếu hoặc sai, phải bị dừng lại
+#   ai     câu trả lời của một AI làm đúng: để kiểm tra luật, không đưa cho AI xem
+- {id: n01, group: đủ, text: "Bệnh viện nhỏ có Khám bệnh, Xét nghiệm và Dược ở tầng 1, Nội trú và Hành chính ở tầng 2.",
+   want: {"rooms": {"Khám bệnh": "1", "Xét nghiệm": "1", "Dược": "1", "Nội trú": "2", "Hành chính": "2"}},
+   ai: {"rooms": [{"name": "Khám bệnh", "floor": "1", "vlan": ""}, {"name": "Xét nghiệm", "floor": "1", "vlan": ""}, {"name": "Dược", "floor": "1", "vlan": ""}, {"name": "Nội trú", "floor": "2", "vlan": ""}, {"name": "Hành chính", "floor": "2", "vlan": ""}], "devices": [], "leases": [], "others": []}}
+- {id: n02, group: đủ, text: "Trường học gồm 4 bộ phận: Giáo vụ, Thư viện, Phòng máy, Ban giám hiệu. Thư viện và Phòng máy nằm tầng 2, các bộ phận khác tầng 1. Máy in của Giáo vụ dùng IP cố định.",
+   want: {"rooms": {"Giáo vụ": "1", "Thư viện": "2", "máy": "2", "Ban giám hiệu": "1"}, "fixed": ["Giáo vụ/máy in"]},
+   ai: {"rooms": [{"name": "Giáo vụ", "floor": "1", "vlan": ""}, {"name": "Thư viện", "floor": "2", "vlan": ""}, {"name": "Phòng máy", "floor": "2", "vlan": ""}, {"name": "Ban giám hiệu", "floor": "1", "vlan": ""}], "devices": [{"room": "Giáo vụ", "name": "Máy in", "fixed": "yes", "address": ""}], "leases": [], "others": []}}
+- {id: n03, group: đủ, text: "Khách sạn: Lễ tân tầng 1, Buồng phòng tầng 2, Nhà bếp tầng 1. Wifi khách chỉ cho thuê địa chỉ 30 phút, đặt ở tầng 2.",
+   want: {"rooms": {"Lễ tân": "1", "Buồng phòng": "2", "Nhà bếp": "1", "khách": "2"}, "lease": {"khách": "30m"}},
+   ai: {"rooms": [{"name": "Lễ tân", "floor": "1", "vlan": ""}, {"name": "Buồng phòng", "floor": "2", "vlan": ""}, {"name": "Nhà bếp", "floor": "1", "vlan": ""}, {"name": "khách", "floor": "2", "vlan": ""}], "devices": [], "leases": [{"room": "khách", "time": "30m"}], "others": []}}
+- {id: n04, group: đủ, text: "Công ty phần mềm có Lập trình, Kiểm thử, Nhân sự. Lập trình VLAN 110, Kiểm thử VLAN 120, Nhân sự VLAN 130.",
+   want: {"rooms": {"Lập trình": "?", "Kiểm thử": "?", "Nhân sự": "?"}, "vlans": {"Lập trình": 110, "Kiểm thử": 120, "Nhân sự": 130}},
+   ai: {"rooms": [{"name": "Lập trình", "floor": "", "vlan": "110"}, {"name": "Kiểm thử", "floor": "", "vlan": "120"}, {"name": "Nhân sự", "floor": "", "vlan": "130"}], "devices": [], "leases": [], "others": []}}
+- {id: n05, group: đủ, text: "Nhà máy có sáu phòng: Lắp ráp, Sơn, Cơ khí, Kho, Kế toán, Bảo vệ. Ba phòng đầu ở tầng 1, ba phòng sau ở tầng 2. Camera của Bảo vệ có địa chỉ cố định 60.",
+   want: {"rooms": {"Lắp ráp": "1", "Sơn": "1", "Cơ khí": "1", "Kho": "2", "Kế toán": "2", "Bảo vệ": "2"}, "fixed": ["Bảo vệ/camera"]},
+   ai: {"rooms": [{"name": "Lắp ráp", "floor": "1", "vlan": ""}, {"name": "Sơn", "floor": "1", "vlan": ""}, {"name": "Cơ khí", "floor": "1", "vlan": ""}, {"name": "Kho", "floor": "2", "vlan": ""}, {"name": "Kế toán", "floor": "2", "vlan": ""}, {"name": "Bảo vệ", "floor": "2", "vlan": ""}], "devices": [{"room": "Bảo vệ", "name": "Camera", "fixed": "yes", "address": "60"}], "leases": [], "others": []}}
+- {id: n06, group: viết lạ, text: "shop minh co ban hang voi kho, them wifi khach cho thue 1 tieng thoi nha",
+   want: {"rooms": {"ban hang": "?", "kho": "?", "khach": "?"}, "lease": {"khach": "1h"}},
+   ai: {"rooms": [{"name": "ban hang", "floor": "", "vlan": ""}, {"name": "kho", "floor": "", "vlan": ""}, {"name": "khach", "floor": "", "vlan": ""}], "devices": [], "leases": [{"room": "khach", "time": "1h"}], "others": []}}
+- {id: n07, group: viết lạ, text: "Tầng 1: Kế toán + Nhân sự. Tầng 2: Kỹ thuật + R&D nội bộ... à bỏ R&D đi",
+   want: {"rooms": {"Kế toán": "1", "Nhân sự": "1", "Kỹ thuật": "2"}},
+   ai: {"rooms": [{"name": "Kế toán", "floor": "1", "vlan": ""}, {"name": "Nhân sự", "floor": "1", "vlan": ""}, {"name": "Kỹ thuật", "floor": "2", "vlan": ""}], "devices": [], "leases": [], "others": []}}
+- {id: n08, group: thiếu, text: "Thiết kế giúp mình một mạng công ty nhỏ, rẻ và nhanh",
+   need: true,
+   ai: {"rooms": [], "devices": [], "leases": [], "others": []}}
+- {id: n09, group: thiếu, text: "Công ty có 5 phòng, trong đó có Kế toán và Kỹ thuật",
+   need: true,
+   ai: {"rooms": [{"name": "Kế toán", "floor": "", "vlan": ""}, {"name": "Kỹ thuật", "floor": "", "vlan": ""}], "devices": [], "leases": [], "others": []}}
+- {id: n10, group: sai, text: "Kế toán dùng VLAN 50, Kỹ thuật cũng dùng VLAN 50",
+   need: true,
+   ai: {"rooms": [{"name": "Kế toán", "floor": "", "vlan": "50"}, {"name": "Kỹ thuật", "floor": "", "vlan": "50"}], "devices": [], "leases": [], "others": []}}
+- {id: n11, group: sai, text: "Phòng Kế toán ở tầng 1, phòng Kho ở tầng 5",
+   need: true,
+   ai: {"rooms": [{"name": "Kế toán", "floor": "1", "vlan": ""}, {"name": "Kho", "floor": "5", "vlan": ""}], "devices": [], "leases": [], "others": []}}
+- {id: n12, group: ngoài phạm vi, text: "Công ty có Kế toán ở tầng 1 và Kỹ thuật ở tầng 2, cần tường lửa và VPN cho nhân viên làm từ xa.",
+   want: {"rooms": {"Kế toán": "1", "Kỹ thuật": "2"}, "others": 1},
+   ai: {"rooms": [{"name": "Kế toán", "floor": "1", "vlan": ""}, {"name": "Kỹ thuật", "floor": "2", "vlan": ""}], "devices": [], "leases": [], "others": ["tường lửa", "VPN cho nhân viên làm từ xa"]}}

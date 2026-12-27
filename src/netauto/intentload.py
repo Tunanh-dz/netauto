@@ -115,7 +115,7 @@ def _diff_section(area, label, old: dict, new: dict, out: list) -> None:
 
 
 def _pool_text(p) -> str:
-    return f"{p.get('start')}–{p.get('end')}" if isinstance(p, dict) else str(p)
+    return (f"{p.get('start')}–{p.get('end')}" + (f", thuê {p['lease']}" if "lease" in p else "")) if isinstance(p, dict) else str(p)
 
 
 def _diff_services(old, new, out: list) -> None:

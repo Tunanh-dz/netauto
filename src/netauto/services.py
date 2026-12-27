@@ -66,7 +66,7 @@ def server_conf(intent: dict) -> str:
            "# dnsmasq chọn dải cùng mạng với giaddr."]
     for vid in sorted(pools):
         p, net = pools[vid], ipaddress.ip_network(intent["vlans"][vid]["subnet"])
-        out.append(f"dhcp-range=set:v{vid},{p['start']},{p['end']},{net.netmask},{lease}")
+        out.append(f"dhcp-range=set:v{vid},{p['start']},{p['end']},{net.netmask},{p.get('lease', lease)}")
     for vid in sorted(pools):
         out.append(f"dhcp-option=tag:v{vid},option:router,{intent['vlans'][vid]['gateway']}")
     out += [f"dhcp-option=option:dns-server,{server_ip(intent)}",

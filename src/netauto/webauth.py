@@ -41,15 +41,17 @@ def _record(db_path: str, name, result: str, detail: dict) -> None:
         actions.current_actor.reset(ctx)
 
 
-def login_attempt(conn, db_path: str, username, password, now: str) -> dict:
-    """{"status": 200, "user", "token"} hoặc {"status": 401|429, "detail"}."""
+def login_attempt(conn, db_path: str, username, password, now: str, remote: str = "") -> dict:
+    """remote: địa chỉ thiết bị khác (Ngày 68), ghi vào nhật ký; rỗng nếu đăng nhập ngay trên máy chạy hệ thống.
+    {"status": 200, "user", "token"} hoặc {"status": 401|429, "detail"}."""
+    where = {"from": remote} if remote else {}
     user, why = auth.authenticate(conn, username, password, now)
     if user:
         token = auth.create_session(conn, user["id"], now)
-        _record(db_path, user["username"], "ĐĂNG NHẬP", {"role": user["role"]})
+        _record(db_path, user["username"], "ĐĂNG NHẬP", {"role": user["role"], **where})
         return {"status": 200, "user": user, "token": token}
     if why == "locked":
-        _record(db_path, username, "ĐĂNG NHẬP BỊ KHÓA", {})
+        _record(db_path, username, "ĐĂNG NHẬP BỊ KHÓA", where)
         return {"status": 429, "detail": LOCKED}
-    _record(db_path, username, "ĐĂNG NHẬP SAI", {})
+    _record(db_path, username, "ĐĂNG NHẬP SAI", where)
     return {"status": 401, "detail": BAD_LOGIN}

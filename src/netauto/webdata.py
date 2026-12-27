@@ -822,7 +822,7 @@ def dhcp_view(conn, intent_path: str | None = None, now: str | None = None) -> d
         lo, hi = ipaddress.ip_address(str(p["start"])), ipaddress.ip_address(str(p["end"]))
         used = sum(1 for l in leases if lo <= ipaddress.ip_address(l["ip"]) <= hi)
         pools.append({"vlan": vid, "name": str(intent["vlans"][vid]["name"]), "start": str(lo), "end": str(hi),
-                      "size": int(hi) - int(lo) + 1, "used": used,
+                      "size": int(hi) - int(lo) + 1, "used": used, "lease": p.get("lease"),
                       "relay": relay_of.get(vid) or ("cùng mạng với máy chủ" if vid == svc["server"]["vlan"] else "-")})
     relays = [{"router": r, "vlans": sorted(vids),
                "running": bool(((devs.get(r) or {}).get("service") or {}).get("dnsmasq"))}

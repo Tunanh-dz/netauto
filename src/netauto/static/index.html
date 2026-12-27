@@ -185,7 +185,8 @@
   .crumb { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .crumb b { color: var(--ink); font-weight: 600; }
   @media (max-width: 900px) {
-    .shell { grid-template-columns: 1fr; background: none; }
+    .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; background: none; }   /* Ngày 68: trang ngắn không bị hở dưới menu */
+    .toolbar input[type=text] { max-width: 100%; }
     .side { position: static; height: auto; padding: 10px 12px; }
     .side .brand { padding-bottom: 8px; }
     .side nav { display: flex; gap: 4px; overflow-x: auto; }
@@ -515,6 +516,7 @@
   .advice .adec { font-weight: 600; }
   /* Ngày 67c: tệp intent thu gọn, để kết quả AI và phần xem trước nằm liền nhau */
   .inedit { margin-bottom: 14px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; } .inedit > summary { cursor: pointer; font-weight: 600; } .inedit > summary .muted { margin-left: 6px; font-weight: 400; }
+  .ndcmd { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   .inmore { margin-top: 8px; } .inmore summary { cursor: pointer; font-size: 13px; color: var(--accent); } .inmore pre.out { max-height: 300px; overflow: auto; }
   textarea.intext { width: 100%; min-height: 320px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; resize: vertical;
                     border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
@@ -630,7 +632,7 @@
                  border-top: 1px solid var(--line-soft); background: var(--card); border-radius: 0 0 12px 12px; }
   details.rawout { margin-top: 14px; } details.rawout summary { cursor: pointer; font-size: 13px; color: var(--accent); }
   details.rawout pre.out { max-height: 360px; overflow: auto; }
-  @media (max-width: 1100px) { .fleet, .hubrow, .chgcols { grid-template-columns: 1fr; } .fleet-sum { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+  @media (max-width: 1100px) { .fleet, .hubrow { grid-template-columns: 1fr; } .chgcols { grid-template-columns: minmax(0, 1fr); } .fleet-sum { border-right: 0; border-bottom: 1px solid var(--line-soft); }
     .fleet-groups { grid-template-columns: 1fr; } .fgroup + .fgroup { border-left: 0; border-top: 1px solid var(--line-soft); } }
   .cmdline { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
   .cmdline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 6px; background: var(--idle-bg);
@@ -1025,6 +1027,7 @@
           <div class="modeswitch" id="chg-mode" role="tablist" aria-label="Cách thay đổi mạng">
             <button type="button" role="tab" data-mode="add" aria-selected="true">Thêm phòng ban</button>
             <button type="button" role="tab" data-mode="intent" aria-selected="false">Nạp tệp intent</button>
+            <button type="button" role="tab" data-mode="design" aria-selected="false">Thiết kế mạng mới</button>
           </div>
           <div class="modepane" data-mode="add">
       <div class="aibox" id="ai-box">
@@ -1050,6 +1053,22 @@
         <button class="btn danger" id="btn-dp-create" hidden>Xác nhận tạo</button>
       </div>
       <div id="dp-result"></div>
+          </div><!-- /mode -->
+          <div class="modepane" data-mode="design" hidden>
+      <div class="aibox" id="nd-box">
+        <div class="dptitle">Mô tả công ty, AI thiết kế cả mạng</div>
+        <div class="muted">Nói có những phòng nào, phòng nào ở tầng mấy, máy nào cần địa chỉ cố định, mạng nào thuê địa chỉ bao lâu. AI đọc hiểu thành bản thiết kế; chương trình tính VLAN, địa chỉ, trunk, OSPF, DHCP và dây nối rồi viết trọn tệp intent. Bước này không đụng tới mạng đang chạy.</div>
+        <textarea id="nd-text" class="aiask" style="min-height:110px" maxlength="1500" autocomplete="off" aria-label="Mô tả công ty"
+                  placeholder="vd. Công ty có 5 phòng: Kế toán, Nhân sự, Kỹ thuật, Kho, Ban giám đốc. Kỹ thuật và Kho ở tầng 2, còn lại tầng 1. Máy in của Kế toán địa chỉ cố định. Mạng khách chỉ cho thuê địa chỉ 2 giờ."></textarea>
+        <div class="toolbar" style="margin-top:8px">
+          <label>Bộ não <select id="nd-backend" autocomplete="off">
+            <option value="gemini">Gemini trên mây</option>
+            <option value="ollama">Llama 3B trong máy</option>
+          </select></label>
+          <button class="btn" id="btn-nd-draft" type="button">Nhờ AI thiết kế</button>
+        </div>
+      </div>
+      <div id="nd-result" aria-live="polite"></div>
           </div><!-- /mode -->
           <div class="modepane" data-mode="intent" hidden>
       <div class="aibox" id="ii-box">
@@ -2287,7 +2306,7 @@ function renderDhcpTables() {
     var pct = p.size ? 100 * p.used / p.size : 0, bar = el("span", "pbar"), fill = el("i"), keep = d.leases.filter(function (l) { return l.vlan === p.vlan && l.kind === "giữ chỗ"; }).length, used = el("span", "", String(p.used));
     fill.style.width = Math.min(100, pct) * 0.7 + "px"; bar.appendChild(fill); bar.appendChild(el("b", "", num(pct, pct % 1 ? 1 : 0) + "%"));
     if (keep) used.appendChild(el("span", "sub2", "+" + keep + " giữ chỗ"));
-    return [{text: String(p.vlan)}, {text: p.name}, {text: p.start + " – " + p.end}, {node: used}, {text: String(p.size - p.used)}, {node: bar}, {text: p.relay}];
+    return [{text: String(p.vlan)}, {text: p.name}, {text: p.start + " – " + p.end + (p.lease ? " (thuê " + p.lease + ")" : "")}, {node: used}, {text: String(p.size - p.used)}, {node: bar}, {text: p.relay}];
   }), "Chưa có dải cấp phát nào.");
   var recs = d.records.filter(function (x) { return hit([x.name, x.ip]); });
   table($("dh-records"), ["Tên", "Địa chỉ", "Nguồn"], recs.map(function (x) { return [{text: x.name, cls: "mono"}, {text: x.ip}, {text: x.source}]; }), q ? "Không có tên nào khớp." : "Danh bạ trống.");
@@ -3882,7 +3901,7 @@ function initIntent() {
   // Ngày 67e: Firefox tự điền lại chữ cũ và ô đã đánh dấu khi tải lại trang. Giữ bản nháp cũ ở đây thì AI sửa chồng
   // lên nó (báo "Không có phòng Guest" dù chưa nạp gì). Mỗi lần mở trang luôn bắt đầu từ intent đang dùng.
   $("in-text").value = ""; $("in-note").value = ""; $("in-prune").checked = false;
-  initIntentAi();
+  initIntentAi(); initDesign();
   var buttons = ["btn-in-preview", "btn-in-load", "btn-in-current"];
   $("in-text").addEventListener("input", function () { inReset(); iiForget(); inEditState("đã sửa tay, bấm Kiểm tra và xem trước"); });
   $("in-prune").addEventListener("change", inConfirmText);
@@ -3915,6 +3934,52 @@ function initIntent() {
       .then(function () { inReset(); busy(buttons, false); refreshIntentVersions(); });
   });
   refreshIntentVersions().catch(function () { /* chưa có quyền hoặc lỗi mạng: bảng để trống */ });
+}
+// Ngày 70: AI thiết kế cả mạng. Chỉ gọi một API, API đó chỉ lưu bản thiết kế.
+function ndTable(heads, rows) {
+  var w = el("div", "tablewrap"), t = el("table"), h = el("tr"); w.style.marginTop = "10px";
+  heads.forEach(function (x) { h.appendChild(el("th", "", x)); }); t.appendChild(h);
+  rows.forEach(function (r) { var tr = el("tr"); r.forEach(function (x) { tr.appendChild(el("td", "", x)); }); t.appendChild(tr); });
+  w.appendChild(t); return w;
+}
+function ndBox(title, tone) { var c = el("div", "dpbox dp-" + tone); c.appendChild(el("div", "dptitle", title)); $("nd-result").appendChild(c); return c; }
+function renderDesign(r) {
+  clear($("nd-result"));
+  if (r.errors.length) {
+    var e = ndBox(r.rooms.length ? "Bản thiết kế chưa dùng được" : "Chưa thiết kế được", "bad"); inList(e, r.errors);
+    if (r.stage === "llm" && r.backend.indexOf("gemini") === 0) e.appendChild(el("div", "muted", "Gợi ý: đợi một lát rồi thử lại, hoặc chọn Llama 3B trong máy (kém hơn với đoạn dài)."));
+  }
+  if (r.rooms.length) {
+    var a = ndBox(r.ok ? r.stats.vlans + " VLAN, " + r.stats.nodes + " thiết bị, " + r.stats.links + " dây nối" : "AI đã đọc ra", r.ok ? "ok" : "info");
+    a.appendChild(ndTable(["Phòng", "VLAN", "Khu", "Mạng", "Thuê"], r.rooms.map(function (x) {
+      return [x.name, x.vlan + (x.vlan_auto ? " (tự chọn)" : ""), "Tầng " + x.floor + ", r" + x.floor + (x.floor_auto ? " (tự chọn)" : ""), "192.168." + x.vlan + ".0/24", x.lease || r.lease];
+    })));
+    a.appendChild(ndTable(["Máy khách", "Phòng", "Địa chỉ"], r.devices.map(function (d) {
+      return [d.kind + (d.auto ? " (tự thêm để kiểm chứng)" : ""), d.room, d.fixed ? "Cố định 192.168." + d.vlan + "." + d.address : "Tự động"];
+    })));
+    a.appendChild(el("div", "muted", "Luôn có thêm mạng quản trị VLAN 99 và máy chủ DHCP/DNS trên r2. Bộ não: " + r.backend + (r.elapsed_s === null ? "" : ", " + r.elapsed_s + " giây") + "."));
+  }
+  if (r.notes.length) inList(ndBox("Cần bạn xem lại", "info"), r.notes);
+  if (!r.ok) return;
+  var f = ndBox("Tệp intent " + r.stats.intent_lines + " dòng, sẽ sinh ra " + r.stats.config_lines + " dòng cấu hình", "info");
+  f.appendChild(inMore("Xem trọn tệp intent", el("pre", "out", r.intent_text)));
+  var g = ndBox("Dựng mạng này trên lab", "info");
+  g.appendChild(el("div", "muted", "Đã lưu bản thiết kế " + r.code + ". Lab hiện tại sẽ bị gỡ, nên bước này chạy trong terminal, ở thư mục netauto:"));
+  g.appendChild(el("pre", "ndcmd", "bash scripts/lab.sh design " + r.code + "\nPYTHONPATH=src python3 -m netauto.bringup --yes"));
+  g.appendChild(el("div", "muted", "Trả lại mạng gốc khi xong:"));
+  g.appendChild(el("pre", "ndcmd", "bash scripts/lab.sh restore"));
+}
+function initDesign() {
+  $("nd-text").value = "";                                 // Firefox giữ chữ cũ khi tải lại trang (Ngày 67e)
+  $("btn-nd-draft").addEventListener("click", function () {
+    var btn = $("btn-nd-draft"), text = $("nd-text").value.trim();
+    clear($("nd-result"));
+    if (!text) { ndBox("Chưa có mô tả công ty", "bad"); return; }
+    btn.disabled = true; ndBox("Đang nhờ AI thiết kế...", "info");
+    postJSON("/api/assistant/design", {text: text, backend: $("nd-backend").value}).then(renderDesign)
+      .catch(function (e) { clear($("nd-result")); inList(ndBox("Không gọi được trợ lý", "bad"), [e.message]); })
+      .then(function () { btn.disabled = false; });
+  });
 }
 
 // ---- 32C: thêm phòng ban
@@ -4660,12 +4725,12 @@ var TAB_TITLE = {overview: ["Giám sát", "Tổng quan"], charts: ["Giám sát",
                  config: ["Vận hành", "Cấu hình"], measure: ["Đánh giá", "Đo lường"], audit: ["Đánh giá", "Kiểm toán"],
                  users: ["Quản trị", "Tài khoản"], dhcp: ["Giám sát", "DHCP/DNS"]};
 function showTab() {
-  var name = currentTab();
+  var name = currentTab(), nav = $("nav");       // màn hình hẹp: menu là một hàng cuộn ngang, đưa mục đang mở vào tầm nhìn
   Object.keys(TABS).forEach(function (t) { $("tab-" + t).hidden = (t !== name); });
   Array.prototype.forEach.call(document.querySelectorAll("#nav a"), function (a) {
     var on = a.getAttribute("data-tab") === name;
     a.className = on ? "active" : "";
-    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (on) { a.setAttribute("aria-current", "page"); nav.scrollLeft += a.getBoundingClientRect().left - nav.getBoundingClientRect().left - 60; } else a.removeAttribute("aria-current");
   });
   $("page-head").hidden = !PAGE_SUB[name];
   $("page-title").textContent = TAB_TITLE[name][1]; $("page-sub").textContent = PAGE_SUB[name] || "";
