@@ -132,7 +132,7 @@ class _Work:
     """Bản nháp đang sửa: dữ liệu, các chỗ cần thay trong tệp, và những gì của câu gốc đã được dùng tới."""
 
     def __init__(self, data: dict, text: str):
-        self.data, self.said = copy.deepcopy(data), mentions(text)
+        self.data, self.said, self.raw = copy.deepcopy(data), mentions(text), text
         self.was = {v: str(s["name"]) for v, s in data["vlans"].items()}
         self.edits: list = []                     # (đường dẫn trong YAML, giá trị)
         self.used_numbers, self.used_names, self.order = set(), set(), []
@@ -275,6 +275,28 @@ def _reserve(w: _Work, c: dict) -> dict:
 UNITS = {"h": 60, "gio": 60, "tieng": 60, "m": 1, "p": 1, "phut": 1, "d": 1440, "ngay": 1440, "": 60}
 
 
+ALL_ROOMS_RE = re.compile(r"\b(moi|tat ca|cac|toan bo|toan|ca \d+|ca) (phong|mang|may|vlan)\b|\btat ca\b")
+ONE_ROOM_RE = re.compile(r"\b(phong|khach|vlan) ?\w*|\bmang (?!thue\b|cap\b|la\b|con\b|xuong\b)\w+")
+
+
+def lease_scope(w: _Work, n: int) -> str:
+    """Câu xin đổi thời gian thuê cho RIÊNG ai (phòng, máy), chuỗi rỗng nếu không nêu riêng. Thời gian thuê trong intent
+    là một giá trị chung, nên "mạng khách thuê 2 giờ" không làm được: phải hỏi lại, không lặng lẽ áp cho mọi phòng.
+    Chỉ xét vế câu có con số thời gian: "Sales cấp từ 50 đến 90, thuê 8 giờ" vẫn là đổi chung."""
+    names = [str(s["name"]) for s in w.data["vlans"].values()] + list(w.was.values()) + list(w.data.get("clients") or {})
+    for part in re.split(r"[,;\n]|\.\s|\brồi\b|\bvà\b", w.raw):
+        plain = f" {fold(part)} "
+        if not re.search(rf"\b{n} ?(h|gio|tieng|m|p|phut|d|ngay)\b", plain) or ALL_ROOMS_RE.search(plain):
+            continue
+        named = next((x for x in names if fold(x) and f" {fold(x)} " in plain), None)
+        if named:
+            return named
+        m = ONE_ROOM_RE.search(plain.replace(" may khach ", " "))
+        if m:
+            return m.group().strip()
+    return ""
+
+
 def _lease(w: _Work, c: dict) -> dict:
     title, dhcp = "Đổi thời gian thuê địa chỉ", (w.data.get("services") or {}).get("dhcp")
     if not dhcp:
@@ -298,6 +320,13 @@ def _lease(w: _Work, c: dict) -> dict:
                      "dài quá thì địa chỉ của máy đã đi bị giữ lâu.")
     if str(dhcp["lease"]) == value:
         return _item("set_lease", "same", title, "Đang đúng như vậy.")
+    only = lease_scope(w, n)
+    if only:
+        return _item("set_lease", "ask", title, f"Thời gian thuê chỉ đổi được cho MỌI phòng, không đổi riêng cho “{only}”. "
+                     f"Nếu bạn muốn đổi cho cả {len(w.data['vlans'])} phòng, hãy viết: “thời gian thuê {n} "
+                     f"{said.group(1).replace('gio', 'giờ').replace('phut', 'phút').replace('tieng', 'tiếng').replace('ngay', 'ngày')} "
+                     f"cho mọi phòng”. {now}")
+    title += " cho MỌI phòng"
     dhcp["lease"] = value
     w.edits.append((("services", "dhcp", "lease"), value))
     return _item("set_lease", "ok", title, f"{now} Máy đang có địa chỉ dùng thời hạn mới từ lần gia hạn sau.")

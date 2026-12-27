@@ -34,6 +34,13 @@ class TestDepartmentForm(unittest.TestCase):
         self.assertIn("advice", self.js)
         self.assertIn("steps", self.js)
 
+    def test_a_refusal_clears_what_the_ai_filled_before(self):
+        js = self.html[self.html.index("function aiResult"):]
+        js = js[:js.index("function initAssistant")]
+        self.assertLess(js.index("aiUnfill()"), js.index('r.stage === "ask"'))
+        fill = self.html[self.html.index("function aiUnfill"):self.html.index("function aiResult")]
+        self.assertIn('$("dp-name").value === aiFilled.name', fill)      # chữ người dùng tự gõ thì không xóa
+
     def test_no_innerhtml_with_server_text(self):
         self.assertNotIn("innerHTML", self.js)
 

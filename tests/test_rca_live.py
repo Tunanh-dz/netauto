@@ -206,6 +206,21 @@ class TestOpinion(unittest.TestCase):
         self.assertEqual(op["verdict"], rca_live.DISAGREE)
         self.assertIsNotNone(rca_live.veto_reason(op))
 
+    def test_a_round_still_being_collected_is_not_read(self):
+        """Monitor lưu snapshot trước, ping sau: vòng chưa có ping từng làm độ tin rơi từ 98,5% xuống 61%."""
+        first = self.fault_snaps(2)
+        before = rca_live.opinion(self.lab.conn, INTENT, incident_row(first), self.bundle)
+        half = self.lab.snap(iso(30), fault=True)
+        self.lab.conn.execute("DELETE FROM probes WHERE snapshot_id = ?", (half,))
+        after = rca_live.opinion(self.lab.conn, INTENT, incident_row(first), self.bundle)
+        self.assertEqual((after["steps"], after["confidence"]), (2, before["confidence"]))
+        self.assertIsNone(rca_live.opinion(self.lab.conn, INTENT, incident_row(half), self.bundle))
+
+    def test_a_round_with_only_some_flows_is_incomplete(self):
+        first = self.fault_snaps(1)
+        self.lab.conn.execute("DELETE FROM probes WHERE rowid = (SELECT max(rowid) FROM probes)")
+        self.assertIsNone(rca_live.opinion(self.lab.conn, INTENT, incident_row(first), self.bundle))
+
     def test_no_rounds_yet_means_no_opinion(self):
         self.assertIsNone(rca_live.opinion(self.lab.conn, INTENT, incident_row(999), self.bundle))
 
@@ -273,6 +288,33 @@ class TestCli(unittest.TestCase):
         self.assertTrue(os.path.exists(rca_live.model_path(self.db_path)))
         self.assertIn("18 mẫu", out)
         self.assertIn("3 nhãn", out)
+
+    def test_train_never_rebuilds_samples_from_the_current_intent(self):
+        rc, out = self.run_cli("--train")
+        self.assertEqual(rc, 1)
+        self.assertIn("--freeze", out)
+        self.assertFalse(os.path.exists(rca_live.model_path(self.db_path)))
+
+    def test_freeze_checks_the_running_model_then_train_uses_the_frozen_file(self):
+        self.run_cli("--train", "--data", self.data)
+        def freeze(path):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                return dataset.main(["--db", self.db_path, "--freeze", path]), buf.getvalue()
+        other = os.path.join(self.dir.name, "khac.json")
+        with open(other, "w", encoding="utf-8") as fh:
+            json.dump(tiny_dataset(n=5), fh)
+        self.assertEqual(freeze(other)[0], 1)                    # không phải bộ đã huấn luyện mô hình đang chạy
+        rc, out = freeze(self.data)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("khớp mô hình", out)
+        self.assertEqual(freeze(self.data)[0], 1)                # không ghi đè
+        self.assertEqual(self.run_cli("--train")[0], 0)
+        path = dataset.frozen_path(self.db_path)
+        path.write_text(path.read_text(encoding="utf-8").replace('"normal"', '"r1-subif-down"', 1), encoding="utf-8")
+        rc, out = self.run_cli("--evaluate")
+        self.assertEqual(rc, 1)
+        self.assertIn("mã băm", out)
 
     def test_view_without_a_model_explains_what_to_do(self):
         rc, out = self.run_cli()

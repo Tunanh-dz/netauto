@@ -31,6 +31,7 @@ Chạy:  python3 -m netauto.dataset                          (xem trước: đ�
 """
 import argparse
 import bisect
+import hashlib
 import json
 import statistics
 from collections import Counter
@@ -100,6 +101,77 @@ def _probes_of(conn, snapshot_id: int) -> list:
                         "WHERE snapshot_id = ?", (snapshot_id,)).fetchall()
     return [probe.ProbeResult(src, dst, "", sent, recv, rmin, ravg, rmax)
             for src, dst, sent, recv, rmin, ravg, rmax in rows]
+
+
+def round_complete(snapshot: dict, probes: list, intent: dict) -> bool:
+    """Vòng giám sát đã thu ĐỦ chưa: có trạng thái mọi thiết bị trong intent và kết quả ping mọi luồng.
+    Monitor lưu snapshot trước, ping sau vài giây; đọc giữa hai lúc đó thì luồng thiếu bị hiểu là mất 100%.
+    Thiết bị chết hay ping hỏng vẫn có dòng của nó, nên vẫn là vòng đủ."""
+    seen = {d.get("node") for d in snapshot.get("devices", [])}
+    if not {*intent["routers"], *intent["switches"], *intent["hosts"]} <= seen:
+        return False
+    return {(s, d) for s, d, _ in probe.flows_from_intent(intent)} <= {(p.src, p.dst) for p in probes}
+
+
+# ---------------------------------------------------------------- bộ mẫu đóng băng
+# build() tính đặc trưng bằng intent ĐANG DÙNG. Intent đổi sau đợt thu (thêm cổng máy in, máy chủ...) thì mẫu cũ bị chấm
+# theo mạng mới và ra số khác. Vì vậy huấn luyện và đánh giá chỉ đọc MỘT tệp đã đóng băng, không tự dựng lại.
+FROZEN_NAME = "rca_dataset.json"
+
+
+class FrozenError(Exception):
+    """Chưa có bộ mẫu đóng băng, hoặc tệp đã bị sửa."""
+
+
+def frozen_path(db_path: str) -> Path:
+    return Path(db_path).resolve().parent / FROZEN_NAME
+
+
+def digest(ds: dict) -> str:
+    text = json.dumps([ds["feature_names"], ds["samples"]], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def freeze(source: str, db_path: str, model: dict | None = None) -> dict:
+    """Chép bộ mẫu `source` thành bản đóng băng. Từ chối ghi đè, và từ chối khi không khớp mô hình đang chạy."""
+    path = frozen_path(db_path)
+    if path.exists():
+        raise FrozenError(f"đã có {path}; không ghi đè bộ mẫu đã đóng băng")
+    ds = json.loads(Path(source).read_text(encoding="utf-8"))
+    if not ds.get("samples"):
+        raise FrozenError("tệp không có mẫu nào")
+    if model is not None:
+        per = dict(Counter(s["label"] for s in ds["samples"]))
+        for what, have, want in (("danh sách đặc trưng", ds["feature_names"], model["feature_names"]),
+                                 ("số mẫu từng nhãn", per, model["per_label"])):
+            if have != want:
+                raise FrozenError(f"{what} khác với mô hình đang chạy: không phải bộ đã huấn luyện mô hình này")
+    ds["frozen"] = {"at": runs.now(), "sha256": digest(ds), "source": Path(source).name}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(ds, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return ds
+
+
+def load_frozen(db_path: str) -> dict:
+    path = frozen_path(db_path)
+    try:
+        ds = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise FrozenError(f"chưa có bộ mẫu đóng băng ({path}). Tạo một lần: "
+                          "python3 -m netauto.dataset --freeze TỆP.json") from None
+    except ValueError:
+        raise FrozenError(f"{path} hỏng, không đọc được") from None
+    if ds.get("frozen", {}).get("sha256") != digest(ds):
+        raise FrozenError(f"{path} đã bị sửa sau khi đóng băng (sai mã băm)")
+    return ds
+
+
+def for_model(db_path: str, data: str | None = None) -> dict:
+    """Bộ mẫu cho huấn luyện và đánh giá: tệp người gọi chỉ rõ, không thì bản đóng băng. Không bao giờ dựng lại từ CSDL."""
+    if data:
+        return json.loads(Path(data).read_text(encoding="utf-8"))
+    return load_frozen(db_path)
 
 
 def window(conn, inj: dict) -> list[tuple]:
@@ -311,7 +383,23 @@ def main(argv=None) -> int:
     ap.add_argument("--show", type=int, metavar="ID", help="in từng vòng của một lần thu")
     ap.add_argument("--normal", type=int, default=None, metavar="N",
                     help="số mẫu 'normal' cắt từ lịch sử (mặc định: bằng trung vị các nhãn lỗi; 0 = không lấy)")
+    ap.add_argument("--freeze", metavar="TỆP", help="đóng băng một bộ mẫu JSON để huấn luyện và đánh giá (một lần)")
     args = ap.parse_args(argv)
+    if args.freeze:
+        from netauto import rca_live
+        try:
+            model = rca_live.load(rca_live.model_path(args.db))
+        except rca_live.ModelError as exc:
+            print(f"(không đối chiếu được với mô hình: {exc})")
+            model = None
+        try:
+            ds = freeze(args.freeze, args.db, model)
+        except (FrozenError, OSError, ValueError, KeyError) as exc:
+            print(f"KHÔNG đóng băng: {exc}")
+            return 1
+        print(f"Đã đóng băng {len(ds['samples'])} mẫu, mã {ds['frozen']['sha256'][:12]} → {frozen_path(args.db)}"
+              + (" (khớp mô hình đang chạy)" if model else ""))
+        return 0
     intent = load_intent(args.intent)
     conn = db.connect(args.db)
     try:
@@ -327,6 +415,7 @@ def main(argv=None) -> int:
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(ds, ensure_ascii=False), encoding="utf-8")
+    print("\nLƯU Ý: đặc trưng tính theo intent ĐANG DÙNG. Intent đã đổi từ lúc thu thì bộ này không giống bộ đã huấn luyện.")
     print(f"\nĐã ghi {path} ({path.stat().st_size / 1024:.0f} KB).")
     return 0
 

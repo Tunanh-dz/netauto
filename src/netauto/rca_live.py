@@ -189,11 +189,18 @@ def load(path: str) -> dict:
 # ---------------------------------------------------------------- ý kiến
 def steps_from(conn, intent: dict, first_snapshot: int, n: int = STEPS, before=None) -> list[tuple]:
     """(id snapshot, vector) của tối đa n vòng, bắt đầu từ snapshot sự cố mở. before: snapshot sự cố
-    đóng (không tính nó và các vòng sau: mạng đã lành, đọc vào sẽ pha loãng ý kiến)."""
+    đóng (không tính nó và các vòng sau: mạng đã lành, đọc vào sẽ pha loãng ý kiến).
+    Chỉ lấy vòng đã thu ĐỦ (dataset.round_complete); vòng thiếu thì bỏ qua, chờ vòng sau."""
     rows = conn.execute("SELECT id, data FROM snapshots WHERE id >= ? AND id < ? ORDER BY id LIMIT ?",
-                        (first_snapshot, before if before is not None else 2 ** 62, n)).fetchall()
-    return [(sid, dataset.step_vector(db.decode_data(data), dataset._probes_of(conn, sid), intent))
-            for sid, data in rows]
+                        (first_snapshot, before if before is not None else 2 ** 62, n * 4))
+    out = []
+    for sid, data in rows.fetchall():
+        snap, probes = db.decode_data(data), dataset._probes_of(conn, sid)
+        if dataset.round_complete(snap, probes, intent):
+            out.append((sid, dataset.step_vector(snap, probes, intent)))
+            if len(out) == n:
+                break
+    return out
 
 
 def predict(bundle: dict, xs: list) -> dict:
@@ -418,15 +425,11 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     path = args.model or model_path(args.db)
     if args.train or args.evaluate:
-        if args.data:
-            with open(args.data, encoding="utf-8") as fh:
-                ds = json.load(fh)
-        else:
-            conn = db.connect(args.db)
-            try:
-                ds = dataset.build(conn, load_intent())
-            finally:
-                conn.close()
+        try:
+            ds = dataset.for_model(args.db, args.data)
+        except dataset.FrozenError as exc:
+            print(f"Không làm: {exc}")
+            return 1
     if args.evaluate:
         try:
             res = brake_eval(ds, args.seed, args.k)

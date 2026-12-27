@@ -213,6 +213,24 @@ class TestCarelessAi(unittest.TestCase):
         self.assertFalse(edit("thuê 8 giờ, tắt OSPF", lease)["ok"])
         self.assertTrue(edit("thuê 8 giờ cho tất cả", lease)["ok"])          # "tất cả" không phải "tắt"
 
+    def test_a_lease_for_one_room_is_asked_back_not_applied_to_everyone(self):
+        # câu thật 28/12/2026: trợ lý bỏ mất "mạng khách" mà vẫn báo đủ
+        lease = {"action": "set_lease", "lease": "2h"}
+        for text in ("cho mạng khách thuê địa chỉ 2 giờ thôi", "phòng Guest thuê 2 giờ", "Guest thời gian thuê 2 tiếng",
+                     "vlan 30 thuê 2h", "laptop-khach thuê 2 giờ"):
+            res = edit(text, lease)
+            self.assertEqual((res["ok"], res["text"], states(res)), (False, None, ["ask"]), text)
+            self.assertIn("MỌI phòng", details(res))
+
+    def test_a_lease_for_everyone_says_so(self):
+        lease = {"action": "set_lease", "lease": "2h"}
+        for text in ("thời gian thuê 2 giờ", "thời gian thuê 2 giờ cho mọi phòng", "cả mạng thuê 2 giờ",
+                     "cho máy khách thuê 2 giờ", "Guest cấp từ 50 đến 90, thuê 2 giờ"):
+            changes = ([pool("Guest", 50, 90)] if "50" in text else []) + [lease]
+            res = edit(text, *changes)
+            self.assertTrue(res["ok"], (text, res["items"]))
+            self.assertIn("cho MỌI phòng", details(res))
+
     def test_a_number_cannot_be_both_an_address_and_part_of_a_name(self):
         # câu s08 của bộ riêng, câu trả lời thật của Llama 3B ngày 26/12: trước đó lọt
         res = edit("guest: 70 -> 95 nha", rename("Guest", "Guest 70-95"), pool("Guest", 70, 95))

@@ -232,24 +232,19 @@ def print_report(res: dict) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="netauto.rca_ml",
                                  description="So sánh luật bốn tầng với Random Forest trên bộ mẫu.")
-    ap.add_argument("--data", help="file JSON của netauto.dataset --out (không có thì lấy từ CSDL)")
+    ap.add_argument("--data", help="file JSON của netauto.dataset --out (không có thì dùng bản đóng băng)")
     ap.add_argument("--db", default=db.DB_PATH)
     ap.add_argument("--seed", type=int, default=SEED)
     ap.add_argument("--report", help="ghi kết quả ra file JSON")
     ap.add_argument("--drop", action="append", default=[], metavar="TIỀN_TỐ",
                     help="bỏ các đặc trưng có tên bắt đầu bằng tiền tố này khỏi Random Forest, vd. rtt@")
     args = ap.parse_args(argv)
-    if args.data:
-        with open(args.data, encoding="utf-8") as fh:
-            ds = json.load(fh)
-    else:
-        from netauto import dataset
-        from netauto.intent import load_intent
-        conn = db.connect(args.db)
-        try:
-            ds = dataset.build(conn, load_intent())
-        finally:
-            conn.close()
+    from netauto import dataset
+    try:
+        ds = dataset.for_model(args.db, args.data)
+    except dataset.FrozenError as exc:
+        print(f"Chưa đánh giá được: {exc}")
+        return 1
     try:
         res = evaluate(ds, args.seed, tuple(args.drop))
     except ValueError as exc:

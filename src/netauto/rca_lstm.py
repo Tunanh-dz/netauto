@@ -233,7 +233,7 @@ def print_summary(sm: dict) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="netauto.rca_lstm",
                                  description="So sánh luật bốn tầng, Random Forest và LSTM.")
-    ap.add_argument("--data", help="file JSON của netauto.dataset --out (không có thì lấy từ CSDL)")
+    ap.add_argument("--data", help="file JSON của netauto.dataset --out (không có thì dùng bản đóng băng)")
     ap.add_argument("--db", default=db.DB_PATH)
     ap.add_argument("--seed", type=int, default=rca_ml.SEED, help="hạt giống đầu tiên")
     ap.add_argument("--seeds", type=int, default=1, help="số hạt giống (mặc định 1)")
@@ -247,17 +247,12 @@ def main(argv=None) -> int:
         print("Cần PyTorch. Chạy bằng môi trường riêng:\n"
               "  /data/netauto/venv-ml/bin/python -m netauto.rca_lstm")
         return 1
-    if args.data:
-        with open(args.data, encoding="utf-8") as fh:
-            ds = json.load(fh)
-    else:
-        from netauto import dataset
-        from netauto.intent import load_intent
-        conn = db.connect(args.db)
-        try:
-            ds = dataset.build(conn, load_intent())
-        finally:
-            conn.close()
+    from netauto import dataset
+    try:
+        ds = dataset.for_model(args.db, args.data)
+    except dataset.FrozenError as exc:
+        print(f"Chưa đánh giá được: {exc}")
+        return 1
     runs = []
     for seed in range(args.seed, args.seed + max(1, args.seeds)):
         try:

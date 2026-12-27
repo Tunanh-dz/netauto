@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 from pathlib import Path
 
@@ -74,7 +75,8 @@ class TestStorage(Base):
         b = db.save_snapshot(self.conn, snap(2))
         win = dataset.window(self.conn, {"before_snapshot": 0, "restored_at": "2026-12-21T00:00:00+07:00"})
         self.assertEqual([(sid, data) for sid, _, data in win], [(a, snap(1)), (b, snap(2))])
-        steps = rca_live.steps_from(self.conn, INTENT, a)
+        with mock.patch("netauto.dataset.round_complete", return_value=True):      # snapshot rút gọn của test: không có đủ thiết bị
+            steps = rca_live.steps_from(self.conn, INTENT, a)
         self.assertEqual([sid for sid, _ in steps], [a, b])
         self.assertEqual(steps[0][1], steps[1][1])
 

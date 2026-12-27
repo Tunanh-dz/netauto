@@ -4094,7 +4094,15 @@ function aiShow(title, tone, lines) {
   c.appendChild(ul);
   box.appendChild(c);
 }
+var aiFilled = null;                     // giá trị AI điền lần gần nhất; ô nào người dùng đã sửa tay thì giữ
+function aiUnfill() {                    // AI từ chối hoặc hỏi lại: không để kết quả của câu trước nằm lại trong form
+  if (!aiFilled) return;
+  if ($("dp-name").value === aiFilled.name) $("dp-name").value = "";
+  if ($("dp-vlan").value === aiFilled.vlan) $("dp-vlan").value = "";
+  aiFilled = null; dpReset(); clear($("dp-result"));
+}
 function aiFill(d) {
+  aiFilled = {name: String(d.name), vlan: String(d.vlan)};
   $("dp-name").value = d.name; $("dp-vlan").value = d.vlan;
   var sel = $("dp-router");
   for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === d.router) sel.selectedIndex = i;
@@ -4105,6 +4113,7 @@ function aiResult(r) {
   var meta = "Bộ não: " + r.backend + (r.elapsed_s === null ? "" : ", " + r.elapsed_s + " giây") +
              (r.by === "system" ? ". Câu trả lời do hệ thống soạn theo luật cố định." : ". Do AI tạo, cần kiểm tra.");
   var d = r.draft || {};
+  if (!(d.action === "create_department" && (r.stage === "ready" || r.stage === "plan"))) aiUnfill();
   if (r.stage === "ask") return aiShow(who + " cần hỏi thêm", "info", [d.question, meta]);
   if (r.stage === "unsupported") return aiShow(who + " không soạn việc này", "info", [d.reason, meta]);
   if (d.action === "create_department" && (r.stage === "ready" || r.stage === "plan")) {

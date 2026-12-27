@@ -9,7 +9,7 @@ class TestDepartmentList(unittest.TestCase):
     def setUp(self):
         self.html = PAGE.read_text(encoding="utf-8")
         start = self.html.index("function refreshDepartments")
-        self.js = self.html[start:start + 5000]
+        self.js = self.html[start:start + 6000]
 
     def test_elements(self):
         for element_id in ("dp-list", "dr-result", "btn-dr-confirm"):
