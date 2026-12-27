@@ -221,6 +221,15 @@ class TestCarelessAi(unittest.TestCase):
             res = edit(text, lease)
             self.assertEqual((res["ok"], res["text"], states(res)), (False, None, ["ask"]), text)
             self.assertIn("MỌI phòng", details(res))
+            self.assertIn("Tự sửa tệp intent", details(res))          # tệp intent VẪN đặt riêng được: không nói là không thể
+
+    def test_rooms_with_their_own_lease_are_not_called_everyone(self):
+        own = BASE.replace("30: {start: 192.168.30.100, end: 192.168.30.199}",
+                           "30: {start: 192.168.30.100, end: 192.168.30.199, lease: 2h}")
+        self.assertNotEqual(own, BASE)
+        res = edit("thời gian thuê 8 giờ cho mọi phòng", {"action": "set_lease", "lease": "8h"}, base=own)
+        self.assertTrue(res["ok"], res["items"])
+        self.assertIn("trừ phòng có thời gian riêng trong tệp (Guest)", details(res))
 
     def test_a_lease_for_everyone_says_so(self):
         lease = {"action": "set_lease", "lease": "2h"}

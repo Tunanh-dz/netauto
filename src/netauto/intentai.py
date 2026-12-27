@@ -281,7 +281,7 @@ ONE_ROOM_RE = re.compile(r"\b(phong|khach|vlan) ?\w*|\bmang (?!thue\b|cap\b|la\b
 
 def lease_scope(w: _Work, n: int) -> str:
     """Câu xin đổi thời gian thuê cho RIÊNG ai (phòng, máy), chuỗi rỗng nếu không nêu riêng. Thời gian thuê trong intent
-    là một giá trị chung, nên "mạng khách thuê 2 giờ" không làm được: phải hỏi lại, không lặng lẽ áp cho mọi phòng.
+    có thể đặt riêng từng dải (pools.<vlan>.lease), nhưng trợ lý chỉ sửa giá trị chung: phải hỏi lại, không lặng lẽ áp cho mọi phòng.
     Chỉ xét vế câu có con số thời gian: "Sales cấp từ 50 đến 90, thuê 8 giờ" vẫn là đổi chung."""
     names = [str(s["name"]) for s in w.data["vlans"].values()] + list(w.was.values()) + list(w.data.get("clients") or {})
     for part in re.split(r"[,;\n]|\.\s|\brồi\b|\bvà\b", w.raw):
@@ -301,7 +301,9 @@ def _lease(w: _Work, c: dict) -> dict:
     title, dhcp = "Đổi thời gian thuê địa chỉ", (w.data.get("services") or {}).get("dhcp")
     if not dhcp:
         return _item("set_lease", "bad", title, "Mạng này chưa có DHCP.")
-    now = f"Hiện tại: {dhcp['lease']}, áp dụng cho mọi phòng."
+    own = [w.was.get(v, str(v)) for v, p in (dhcp.get("pools") or {}).items() if isinstance(p, dict) and "lease" in p]
+    but = f", trừ phòng có thời gian riêng trong tệp ({', '.join(own)})" if own else ""
+    now = f"Hiện tại: {dhcp['lease']}, áp dụng cho mọi phòng{but}."
     m = re.fullmatch(r"(\d+) ?([a-z]*)", fold(_clean(c.get("lease"))))
     if not m or m.group(2) not in UNITS or int(m.group(1)) not in w.said["numbers"]:
         return _item("set_lease", "ask", title, f"Thuê trong bao lâu (vd 8 giờ, 30 phút)? {now}")
@@ -322,11 +324,12 @@ def _lease(w: _Work, c: dict) -> dict:
         return _item("set_lease", "same", title, "Đang đúng như vậy.")
     only = lease_scope(w, n)
     if only:
-        return _item("set_lease", "ask", title, f"Thời gian thuê chỉ đổi được cho MỌI phòng, không đổi riêng cho “{only}”. "
+        return _item("set_lease", "ask", title, f"Trợ lý chỉ đổi được thời gian thuê chung cho MỌI phòng, không đổi riêng cho “{only}”. "
                      f"Nếu bạn muốn đổi cho cả {len(w.data['vlans'])} phòng, hãy viết: “thời gian thuê {n} "
                      f"{said.group(1).replace('gio', 'giờ').replace('phut', 'phút').replace('tieng', 'tiếng').replace('ngay', 'ngày')} "
-                     f"cho mọi phòng”. {now}")
-    title += " cho MỌI phòng"
+                     f"cho mọi phòng”. Muốn đổi riêng một phòng: mở “Tự sửa tệp intent”, thêm lease vào dải "
+                     f"địa chỉ của phòng đó. {now}")
+    title += " cho MỌI phòng" + but
     dhcp["lease"] = value
     w.edits.append((("services", "dhcp", "lease"), value))
     return _item("set_lease", "ok", title, f"{now} Máy đang có địa chỉ dùng thời hạn mới từ lần gia hạn sau.")
