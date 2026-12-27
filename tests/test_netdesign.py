@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FAKE = Path(__file__).resolve().parent / "fakelab"
 PAGE = (ROOT / "src/netauto/static/index.html").read_text(encoding="utf-8")
 LAB_SH = (ROOT / "scripts/lab.sh").read_text(encoding="utf-8")
-SETS = [ROOT / "eval" / n for n in ("design_cases.yml", "design_cases_rieng.yml")]
+SETS = [ROOT / "eval" / n for n in ("design_cases.yml", "design_cases_rieng.yml", "design_cases_rieng2.yml")]
 TEXT = ("Công ty có 5 phòng: Kế toán, Nhân sự, Kỹ thuật, Kho, Ban giám đốc. Kỹ thuật và Kho ở tầng 2, còn lại tầng 1. "
         "Máy in của Kế toán địa chỉ cố định. Mạng khách chỉ cho thuê địa chỉ 2 giờ.")
 
@@ -108,6 +108,54 @@ class TestReading(unittest.TestCase):
         self.assertEqual(netdesign.make_design(TEXT, down)["stage"], "llm")
 
 
+class TestWhatTheTextReallySays(unittest.TestCase):
+    """Ngày 70b, từ kết quả chạy thật 27/12: Llama tự thêm thời gian thuê, xếp nhầm tầng, bỏ quên điều đã nói."""
+
+    def test_real_llama_answers_of_27_12(self):
+        raw = json.loads((ROOT / "tests/fixtures/design_llama_27_12.json").read_text(encoding="utf-8"))
+        got = {c["id"]: netdesign_eval.run([c], lambda p, c=c: json.dumps(raw[c["id"]]), say=lambda s: None)[0]["verdict"]
+               for c in netdesign_eval.load_cases(str(SETS[1]))}
+        self.assertNotIn("lọt", got.values())                       # trước 70b: n03 lọt
+        self.assertEqual({k for k, v in got.items() if v != "đúng"}, {"n03", "n05", "n06"})
+
+    def test_a_lease_nobody_asked_for_is_dropped(self):
+        r = design("Kế toán và Kho", {"rooms": [room("Kế toán"), room("Kho")], "leases": [{"time": "2h"}]})
+        self.assertTrue(r["ok"], r["errors"])
+        self.assertEqual(r["lease"], "24h")
+
+    def test_a_lease_without_a_room_goes_to_the_room_in_that_clause(self):
+        r = design(reply=dict(GOOD, leases=[{"time": "2h"}]))
+        self.assertEqual(([x["name"] for x in r["rooms"] if x.get("lease")], r["lease"]), (["Khách"], "24h"))
+        r = design("Kế toán và Kho. Mọi máy thuê địa chỉ 8 giờ.", {"rooms": [room("Kế toán"), room("Kho")], "leases": [{"time": "8h"}]})
+        self.assertEqual(r["lease"], "8h")
+
+    def test_things_said_but_not_read_stop_the_design(self):
+        def swap(i, floor):
+            rooms = json.loads(json.dumps(GOOD["rooms"]))
+            rooms[i]["floor"] = floor
+            return dict(GOOD, rooms=rooms)
+        for reply, word in ((dict(GOOD, leases=[]), "thời gian thuê"), (dict(GOOD, devices=[]), "địa chỉ cố định"),
+                            (swap(3, "1"), "Kho ở tầng 2"), (swap(1, "2"), "Nhân sự ở tầng 1"), (swap(3, ""), "Kho ở tầng 2"),
+                            (dict(GOOD, devices=[dict(GOOD["devices"][0], room="Kho")]), "Máy in là của Kế toán")):
+            r = design(reply=reply)
+            self.assertFalse(r["ok"], word)
+            self.assertEqual(len(r["errors"]), 1, r["errors"])
+            self.assertIn(word, r["errors"][0])
+        r = design("Kế toán VLAN 70 và Kho", {"rooms": [room("Kế toán"), room("Kho")]})
+        self.assertIn("VLAN 70", r["errors"][0])
+        r = design("Kế toán và Kho. Máy in của Kho dùng 10.1.1.5", {"rooms": [room("Kế toán"), room("Kho")]})
+        self.assertIn("10.1.1.5", r["errors"][0])
+
+    def test_names_keep_the_spelling_of_the_text(self):
+        r = design("Kế toán và Phòng máy", {"rooms": [room("Ke toán"), room("Phòng máy")]})
+        self.assertEqual([x["name"] for x in r["rooms"]], ["Kế toán", "Phòng máy"])
+
+    def test_a_hidden_request_is_still_announced(self):
+        r = design(TEXT + " Cấm Kho vào Kế toán, cần VPN.")
+        self.assertEqual(len(r["unsupported"]), 1 + ("VPN" not in r["unsupported"][0]))
+        self.assertIn("Cấm Kho", r["unsupported"][0])
+
+
 class TestBuilding(unittest.TestCase):
     def test_same_design_same_files(self):
         d = design()
@@ -129,7 +177,7 @@ class TestBuilding(unittest.TestCase):
         names = ["Kế toán", "Kho", "Kỹ thuật", "Nhân sự", "IT", "Marketing", "Sản xuất", "Bảo vệ", "Thiết kế", "Hành chính"]
         for n in range(1, 11):
             for floor in ("", "1", "2"):
-                r = design("tầng 1 tầng 2: " + ", ".join(names[:n]), {"rooms": [room(x, floor) for x in names[:n]]})
+                r = design(("tầng 1 tầng 2: " if floor else "") + ", ".join(names[:n]), {"rooms": [room(x, floor) for x in names[:n]]})
                 self.assertTrue(r["ok"], (n, floor, r["errors"]))
 
     def test_lease_of_one_pool_reaches_dnsmasq(self):
@@ -323,7 +371,7 @@ class TestEvaluation(unittest.TestCase):
         self.assertNotIn(example, seen)
 
     def test_wrong_designs_are_called_slips(self):
-        c = netdesign_eval.load_cases(str(SETS[0]))[0]
+        c = next(x for x in netdesign_eval.load_cases(str(SETS[1])) if x["id"] == "n05")      # "ba phòng sau": luật không đọc được
         wrong = json.loads(json.dumps(c["ai"]))
         wrong["rooms"][3]["floor"] = "1"
         row = netdesign_eval.run([c], lambda p: json.dumps(wrong), say=lambda s: None)[0]

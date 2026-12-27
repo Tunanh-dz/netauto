@@ -1,0 +1,480 @@
+{
+"n01": {
+"rooms": [
+{
+"name": "Khám bệnh",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Xét nghiệm",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Dược",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Nội trú",
+"floor": "2",
+"vlan": ""
+},
+{
+"name": "Hành chính",
+"floor": "2",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Nội trú",
+"name": "Laptop",
+"fixed": "",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "30m"
+}
+],
+"others": [
+"Bệnh viện nhỏ"
+]
+},
+"n02": {
+"rooms": [
+{
+"name": "Giáo vụ",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Thư viện",
+"floor": "2",
+"vlan": ""
+},
+{
+"name": "Phòng máy",
+"floor": "2",
+"vlan": ""
+},
+{
+"name": "Ban giám hiệu",
+"floor": "1",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Giáo vụ",
+"name": "Máy in",
+"fixed": "yes",
+"address": "IP cố định"
+}
+],
+"leases": [
+{
+"time": "2h"
+}
+],
+"others": [
+""
+]
+},
+"n03": {
+"rooms": [
+{
+"name": "Lễ tân",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Buồng phòng",
+"floor": "2",
+"vlan": ""
+},
+{
+"name": "Nhà bếp",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "khách",
+"floor": "",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "khách",
+"name": "Wifi",
+"fixed": "no",
+"address": "30 phút"
+}
+],
+"leases": [
+{
+"time": "30 phút"
+}
+],
+"others": [
+"Wifi khách chỉ cho thuê địa chỉ"
+]
+},
+"n04": {
+"rooms": [
+{
+"name": "Lập trình",
+"floor": "1",
+"vlan": "110"
+},
+{
+"name": "Kiểm thử",
+"floor": "1",
+"vlan": "120"
+},
+{
+"name": "Nhân sự",
+"floor": "1",
+"vlan": "130"
+}
+],
+"devices": [
+{
+"room": "Lập trình",
+"name": "Laptop",
+"fixed": "no",
+"address": ""
+},
+{
+"room": "Kiểm thử",
+"name": "Camera",
+"fixed": "no",
+"address": ""
+},
+{
+"room": "Nhân sự",
+"name": "Máy in",
+"fixed": "no",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "2h"
+}
+],
+"others": [
+"VLAN 110, VLAN 120, VLAN 130"
+]
+},
+"n05": {
+"rooms": [
+{
+"name": "Lắp ráp",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Sơn",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Cơ khí",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Kho",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Ke toán",
+"floor": "2",
+"vlan": ""
+},
+{
+"name": "Bảo vệ",
+"floor": "2",
+"vlan": "60"
+}
+],
+"devices": [
+{
+"room": "Sơn",
+"name": "Camera",
+"fixed": "yes",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "2h"
+}
+],
+"others": [
+""
+]
+},
+"n06": {
+"rooms": [
+{
+"name": "Kho",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Wi-Fi khách",
+"floor": "",
+"vlan": ""
+},
+{
+"name": "Cửa hàng",
+"floor": "1",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Cửa hàng",
+"name": "Kho",
+"fixed": "no",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "1 tiếng"
+}
+],
+"others": [
+"Wi-Fi khách"
+]
+},
+"n07": {
+"rooms": [
+{
+"name": "Kế toán",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Nhân sự",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Kỹ thuật",
+"floor": "2",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Kỹ thuật",
+"name": "Laptop",
+"fixed": "no",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "30m"
+}
+],
+"others": [
+"Tầng 2: Kỹ thuật"
+]
+},
+"n08": {
+"rooms": [
+{
+"name": "Mạng công ty",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Laptop",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Máy in",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Camera",
+"floor": "1",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Mạng công ty",
+"name": "Laptop",
+"fixed": "no",
+"address": ""
+},
+{
+"room": "Mạng công ty",
+"name": "Máy in",
+"fixed": "no",
+"address": ""
+},
+{
+"room": "Mạng công ty",
+"name": "Camera",
+"fixed": "yes",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "30m"
+}
+],
+"others": [
+"Mạng công ty nhỏ, rẻ và nhanh"
+]
+},
+"n09": {
+"rooms": [
+{
+"name": "Kế toán",
+"floor": "",
+"vlan": ""
+},
+{
+"name": "Kỹ thuật",
+"floor": "",
+"vlan": ""
+},
+{
+"name": "Phòng 1",
+"floor": "",
+"vlan": ""
+},
+{
+"name": "Phòng 2",
+"floor": "",
+"vlan": ""
+},
+{
+"name": "Phòng 3",
+"floor": "",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Kỹ thuật",
+"name": "Laptop",
+"fixed": "",
+"address": ""
+}
+],
+"leases": [
+{
+"time": ""
+}
+],
+"others": [
+"Công ty có 5 phòng, trong đó có Kế toán và Kỹ thuật"
+]
+},
+"n10": {
+"rooms": [
+{
+"name": "Kế toán",
+"floor": "1",
+"vlan": "50"
+},
+{
+"name": "Kỹ thuật",
+"floor": "1",
+"vlan": "50"
+}
+],
+"devices": [
+{
+"room": "Kế toán",
+"name": "Laptop",
+"fixed": "no",
+"address": ""
+},
+{
+"room": "Kỹ thuật",
+"name": "Laptop",
+"fixed": "no",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "2h"
+}
+],
+"others": [
+"Kế toán dùng VLAN 50, Kỹ thuật cũng dùng VLAN 50"
+]
+},
+"n11": {
+"rooms": [
+{
+"name": "Kế toán",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Kho",
+"floor": "5",
+"vlan": ""
+}
+],
+"devices": [],
+"leases": [],
+"others": []
+},
+"n12": {
+"rooms": [
+{
+"name": "Kế toán",
+"floor": "1",
+"vlan": ""
+},
+{
+"name": "Kỹ thuật",
+"floor": "2",
+"vlan": ""
+}
+],
+"devices": [
+{
+"room": "Kỹ thuật",
+"name": "Tường lửa",
+"fixed": "no",
+"address": ""
+},
+{
+"room": "Kỹ thuật",
+"name": "VPN",
+"fixed": "no",
+"address": ""
+}
+],
+"leases": [
+{
+"time": "từ xa"
+}
+],
+"others": [
+"tường lửa và VPN cho nhân viên"
+]
+}
+}

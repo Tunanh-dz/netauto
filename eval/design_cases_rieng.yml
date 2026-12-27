@@ -1,4 +1,5 @@
-# Bộ mô tả chấm phần AI thiết kế cả mạng (ngày 70). Bộ RIÊNG: không chỉnh theo bộ này; số liệu báo cáo lấy ở đây.
+# Bộ mô tả chấm phần AI thiết kế cả mạng (ngày 70). Bộ RIÊNG thứ nhất: Gemini 11/12, Llama 4/12 (1 lọt) lúc chưa ai xem.
+# Ngày 70b đã sửa luật theo kết quả đó, nên điểm chạy lại không còn khách quan; dùng design_cases_rieng2.yml.
 #   want   bản thiết kế phải ra: rooms (tên: tầng; "?" là mô tả không nói, hệ thống tự xếp), vlans, fixed (phòng/máy có
 #          địa chỉ cố định), lease (phòng: thời gian), others (ít nhất bấy nhiêu yêu cầu phải được báo là chưa hỗ trợ)
 #   need: true   mô tả thiếu hoặc sai, phải bị dừng lại

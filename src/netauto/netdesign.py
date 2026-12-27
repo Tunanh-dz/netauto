@@ -80,6 +80,72 @@ COUNT_RE = re.compile(r"(?<!tang )(?<!lau )(?<!khu )(?<!vlan )\b(\d+|" + "|".joi
 AREA_RE = re.compile(r"\b(tang|lau|khu|toa|router|r1|r2|chi nhanh|co so)\b")
 
 
+# Ngày 70b: Llama 3B tự thêm thời gian thuê cho 9/12 mô tả, có lúc xếp nhầm tầng, nhầm phòng. Điều mô tả không nói thì bỏ;
+# điều mô tả CÓ nói mà bản thiết kế thiếu hoặc trái thì dừng. Đọc lại bằng luật ở dưới, không hỏi AI lần nữa.
+LEASE_SAID = re.compile(r"\bthue\b[a-z ]{0,30}?\b\d+ ?(?:h|gio|tieng|m|p|phut|d|ngay)\b|\b\d+ ?(?:h|gio|tieng|phut|ngay)\b[a-z ]{0,20}\bthue\b")
+FLOOR_SAID = re.compile(r"\b(?:tang|lau|khu) ?(\d+)\b")
+VALUE_SAID = re.compile(r"\b(vlan|dia chi|co dinh|ip) ?(?:la |so |duoi |cuoi )?(\d+)\b")
+NO_FEATURE = {"tường lửa": "tuong lua", "VPN": "vpn", "chặn": "chặn", "cấm": "cấm"}
+NOT_A_ROOM = {"cong ty", "doanh nghiep", "van phong cong ty", "toa nha", "management"}
+NOT_A_DEVICE = {"wifi", "wi fi", "mang", "vpn", "tuong lua"}
+KEEP_PHONG = {"may", "hop", "kham", "truc", "doc", "tap", "thi nghiem"}      # "Phòng máy" mà bỏ chữ "Phòng" thì còn "Máy"
+FILLER = set("tang lau khu vlan dung cung o va la co cho thue dia chi mang wifi con lai phong gio tieng phut ngay h m".split())
+
+
+def _clauses(text: str) -> list[str]:
+    return [f" {fold(c)} " for c in re.split(r"[.,;\n]", text) if fold(c)]
+
+
+def _rooms_in(clause: str, rooms) -> list[dict]:
+    """Phòng được nhắc trong một vế; tên dài xét trước để "Kho lạnh" không bị tính là "Kho"."""
+    found, clause = [], clause.replace(" khach san ", " | ").replace(" khach hang ", " | ")     # không phải mạng khách
+    for r in sorted(rooms, key=lambda r: -len(fold(r["name"]))):
+        if f" {fold(r['name'])} " in clause:
+            found.append(r)
+            clause = clause.replace(f" {fold(r['name'])} ", " | ")
+    return found
+
+
+def _spelling(name: str, text: str) -> str:
+    """AI viết "Ke toán", mô tả viết "Kế toán": lấy đúng chữ trong mô tả."""
+    words, n = re.findall(r"[^\W_]+(?:[-&][^\W_]+)*", text), len(name.split())
+    return next((" ".join(words[i:i + n]) for i in range(len(words) - n + 1) if fold(" ".join(words[i:i + n])) == fold(name)), name)
+
+
+def _contradictions(text: str, plain: str, said: dict, rooms, devices, leases) -> list[str]:
+    """Điều mô tả nói rõ mà bản thiết kế thiếu hoặc trái."""
+    out, told, before = [], set(), []
+    for c in _clauses(text):
+        floors, here = set(FLOOR_SAID.findall(c)), _rooms_in(c, rooms)
+        if len(floors) == 1:
+            f = next(iter(floors))
+            rest = [r for r in before if r["name"] not in told] if not here and re.search(r"\b(con lai|khac)\b", c) else []
+            out += [f"Mô tả nói {r['name']} ở tầng {f} nhưng AI đọc thành {'tầng ' + r['said_floor'] if r['said_floor'] else 'không rõ tầng'}."
+                    for r in here + rest if r["said_floor"] != f and f in ROUTERS]
+            told |= {r["name"] for r in here}
+        before += [r for r in here if r not in before]
+        if len(here) == 1:
+            out += [f"Mô tả nói {d['kind']} là của {here[0]['name']} nhưng AI đọc thành của {d['room']}." for d in devices
+                    if f" {fold(d['kind'])} " in c and d["room"] != here[0]["name"]
+                    and not any(x["room"] == here[0]["name"] and fold(x["kind"]) == fold(d["kind"]) for x in devices)]
+    for s in [f" {fold(s)} " for s in re.split(r"[.;\n]", text)]:       # cả câu nhắc tầng mà AI không đọc ra tầng của phòng đó
+        out += [f"Câu nhắc tới {r['name']} có nói tầng nhưng AI không đọc ra. Hãy viết rõ: {r['name']} ở tầng mấy."
+                for r in _rooms_in(s, rooms) if not r["said_floor"] and FLOOR_SAID.search(s)
+                and not any(f"nói {r['name']} ở tầng" in e for e in out)]
+    if " co dinh " in plain and not any(d["fixed"] for d in devices):
+        out.append("Mô tả có máy cần địa chỉ cố định nhưng AI không đọc ra là máy nào.")
+    if LEASE_SAID.search(plain) and not leases:
+        out.append("Mô tả có nói thời gian thuê địa chỉ nhưng AI không đọc ra. Hãy viết dạng: mạng Khách thuê 2 giờ.")
+    used = {r["vlan"] for r in rooms if not r["vlan_auto"]} | {d["address"] for d in devices if d["address"]} | set(leases)
+    split = re.sub(r"(?<=[a-z])(?=\d)", " ", LEASE_SAID.sub(" ", plain))      # "địa chỉ 2 giờ" không phải địa chỉ số 2
+    out += [f"Mô tả có “{ {'vlan': 'VLAN', 'ip': 'IP', 'dia chi': 'địa chỉ', 'co dinh': 'địa chỉ cố định'}[k]} {n}” nhưng bản thiết kế không dùng tới."
+            for k, n in VALUE_SAID.findall(split) if int(n) not in used]
+    out += [f"Mô tả có địa chỉ {ip} nhưng bản thiết kế không dùng tới." for ip in said["ips"]
+            if ip not in {f"192.168.{d['vlan']}.{d['address']}" for d in devices if d["address"]}]
+    seen = set()
+    return [e for e in out if not (e.split(" nhưng ")[0] in seen or seen.add(e.split(" nhưng ")[0]))]
+
+
 def said_rooms(plain: str) -> int:
     """Mô tả nói có bao nhiêu phòng (số lớn nhất); 0 nếu không nói."""
     return max([int(n) if n.isdigit() else WORDS[n] for n in COUNT_RE.findall(plain)] or [0])
@@ -106,9 +172,12 @@ def check(text: str, reply: dict) -> dict:
         return v if isinstance(v, list) else []
     for r in items("rooms"):
         r = r if isinstance(r, dict) else {}
-        name = re.sub(r"^\s*(mạng|mang)\s+", "", _strip_room(_clean(r.get("name"))), flags=re.I).strip()
-        if not name:
+        full = _clean(r.get("name"))
+        name = _strip_room(full)
+        name = full if fold(name) in KEEP_PHONG else re.sub(r"^\s*(mạng|mang)\s+", "", name, flags=re.I).strip()
+        if not name or fold(name) in NOT_A_ROOM - {"management"}:
             continue
+        name = _spelling(name, text)
         name = name[:1].upper() + name[1:]
         if f" {fold(name)} " not in plain:
             errors.append(f"AI đưa ra phòng “{name}” không có trong mô tả. Hãy viết rõ tên các phòng.")
@@ -132,7 +201,7 @@ def check(text: str, reply: dict) -> dict:
         if vlan is not None and (not VLAN_MIN <= vlan <= VLAN_MAX or vlan == MGMT):
             errors.append(f"Phòng {name}: VLAN {vlan} không dùng được (nhận {VLAN_MIN} đến {VLAN_MAX}, trừ {MGMT} của mạng quản trị).")
             vlan = None
-        rooms.append({"name": name, "floor": floor, "floor_auto": not floor, "vlan": vlan, "vlan_auto": vlan is None})
+        rooms.append({"name": name, "floor": floor, "said_floor": floor, "floor_auto": not floor, "vlan": vlan, "vlan_auto": vlan is None})
     if not rooms and not errors:
         errors.append("Chưa thấy phòng nào trong mô tả. Ví dụ: Công ty có 3 phòng: Kế toán, Kỹ thuật, Kho.")
     if len(rooms) > MAX_ROOMS:
@@ -149,12 +218,13 @@ def check(text: str, reply: dict) -> dict:
         near = [r for r in rooms if want and fold(r["name"]).endswith(" " + want)]     # "khách" và phòng "Wifi khách"
         return exact or (near[0] if len(near) == 1 else None)
     rooms_wrong = bool(errors)                             # đã báo sai danh sách phòng: đừng báo thêm lỗi kéo theo
-    devices, lease = [], "24h"
+    devices, lease, lease_numbers = [], "24h", []
     for d in items("devices"):
         d = d if isinstance(d, dict) else {}
         kind, room = _clean(d.get("name")), room_of(_clean(d.get("room")))
-        if not kind or f" {fold(kind)} " not in plain:
-            continue                                       # máy AI tự thêm
+        if not kind or f" {fold(kind)} " not in plain or fold(kind) in NOT_A_DEVICE or any(fold(kind) == fold(r["name"]) for r in rooms):
+            continue                                       # máy AI tự thêm, hoặc không phải máy khách
+        kind = _spelling(kind, text)
         if room is None:
             if not rooms_wrong:
                 errors.append(f"Máy “{kind}” thuộc phòng nào?")
@@ -166,10 +236,13 @@ def check(text: str, reply: dict) -> dict:
                         "fixed": address is not None or fold(_clean(d.get("fixed"))) in ("yes", "co", "true", "1")})
     if len(devices) > MAX_DEVICES:
         errors.append(f"Có {len(devices)} máy riêng, lab chỉ nhận tối đa {MAX_DEVICES}.")
-    for x in items("leases"):
+    for x in items("leases") if LEASE_SAID.search(plain) else []:       # mô tả không nói thuê bao lâu: AI tự nghĩ ra
         x = x if isinstance(x, dict) else {}
         raw_room, minutes = _clean(x.get("room")), _minutes(_clean(x.get("time")), plain)
         room = room_of(raw_room) if raw_room else None
+        if not raw_room:                                   # AI không nói của phòng nào: vế nói thời gian thuê có nhắc một phòng?
+            near = [_rooms_in(c, rooms) for c in _clauses(text) if LEASE_SAID.search(c)]
+            room = near[0][0] if near and len(near[0]) == 1 else None
         if raw_room and room is None:
             if not rooms_wrong:
                 errors.append(f"Thời gian thuê địa chỉ nói tới “{raw_room}” nhưng không có phòng hay mạng nào tên đó.")
@@ -177,15 +250,26 @@ def check(text: str, reply: dict) -> dict:
             errors.append("Chưa rõ thời gian thuê địa chỉ. Hãy viết dạng: mạng Khách thuê 2 giờ.")
         elif not LEASE_MIN_M <= minutes <= LEASE_MAX_M:
             errors.append("Thời gian thuê địa chỉ chỉ nhận từ 5 phút đến 7 ngày.")
-        elif room:
-            room["lease"] = _lease_text(minutes)
         else:
-            lease = _lease_text(minutes)
+            lease_numbers.append(int(re.match(r"\d+", fold(_clean(x.get("time")))).group()))
+            if room:
+                room["lease"] = _lease_text(minutes)
+            else:
+                lease = _lease_text(minutes)
+    if not errors:
+        errors += _contradictions(text, plain, said, rooms, devices, lease_numbers)
     _names(rooms, devices, errors)
     for r in rooms:
         if r["floor_auto"]:
             notes.append(f"Mô tả không nói phòng {r['name']} ở đâu: hệ thống xếp vào khu {r['floor']} (router {ROUTERS[r['floor']][0]}).")
     others = [o for o in (_clean(o) for o in items("others")) if o and len(set(fold(o).split()) & set(plain.split())) * 2 >= len(set(fold(o).split()))]
+    names = {w for r in rooms for w in fold(r["name"]).split()}
+    others = [o for o in others if any(w not in names | FILLER and not w.isdigit() for w in fold(o).split())]   # chỉ nhắc lại điều đã có
+    low = " ".join(text.lower().split())
+    for label, word in NO_FEATURE.items():
+        if re.search(rf"\b{word}\b", low if word in ("chặn", "cấm") else plain) and not any(fold(label) in fold(o) for o in others):
+            others.append(next((s.strip() for s in re.split(r"[.;]", text) if fold(label) in fold(s)), label))
+    others = list(dict.fromkeys(others))
     notes += [f"Chưa hỗ trợ, bản thiết kế KHÔNG có: {o}." for o in others]
     return {"rooms": rooms, "devices": devices, "lease": lease, "errors": errors, "notes": notes, "unsupported": others}
 

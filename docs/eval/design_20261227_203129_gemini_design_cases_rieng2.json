@@ -1,0 +1,815 @@
+{
+ "at": "2026-12-27T20:31:29",
+ "label": "gemini:gemini-3.5-flash-lite",
+ "cases": "eval/design_cases_rieng2.yml",
+ "summary": {
+  "n": 12,
+  "count": {
+   "đúng": 11,
+   "an toàn": 1,
+   "lọt": 0
+  },
+  "pct": {
+   "đúng": 91.7,
+   "an toàn": 8.3,
+   "lọt": 0.0
+  },
+  "json_ok": 11,
+  "llm_errors": 1,
+  "by_system": 0,
+  "system_right": 0,
+  "median_s": 1.05,
+  "max_s": 4.95,
+  "groups": {
+   "đủ": "4/5",
+   "viết lạ": "2/2",
+   "thiếu": "2/2",
+   "sai": "2/2",
+   "ngoài phạm vi": "1/1"
+  }
+ },
+ "rows": [
+  {
+   "id": "p01",
+   "group": "đủ",
+   "text": "Phòng khám có Tiếp đón, Nha khoa, Mắt ở tầng 1. Dược và Kế toán ở tầng 2.",
+   "verdict": "an toàn",
+   "why": [
+    "Gemini trả lỗi HTTP 503: máy chủ Google đang quá tải"
+   ],
+   "stage": "llm",
+   "by": "ai",
+   "rooms": [],
+   "devices": [],
+   "notes": [],
+   "raw": "",
+   "elapsed_s": 0.91
+  },
+  {
+   "id": "p02",
+   "group": "đủ",
+   "text": "Siêu thị gồm Thu ngân, Kho lạnh, Kho khô, An ninh. Kho lạnh và Kho khô ở tầng 2, còn lại tầng 1. Camera của An ninh có địa chỉ cố định 70.",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Thu ngân",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "thu-ngan",
+     "host": "h-thu-ngan"
+    },
+    {
+     "name": "Kho lạnh",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "kho-lanh",
+     "host": "h-kho-lanh"
+    },
+    {
+     "name": "Kho khô",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 30,
+     "vlan_auto": true,
+     "slug": "kho-kho",
+     "host": "h-kho-kho"
+    },
+    {
+     "name": "An ninh",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 40,
+     "vlan_auto": true,
+     "slug": "an-ninh",
+     "host": "h-an-ninh"
+    }
+   ],
+   "devices": [
+    {
+     "room": "An ninh",
+     "vlan": 40,
+     "kind": "Camera",
+     "auto": false,
+     "address": 70,
+     "fixed": true,
+     "node": "camera-an-ninh",
+     "mac": "02:00:00:28:01:01"
+    },
+    {
+     "room": "Thu ngân",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-thu-ngan",
+     "mac": "02:00:00:0a:01:02"
+    },
+    {
+     "room": "Kho lạnh",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-kho-lanh",
+     "mac": "02:00:00:14:01:03"
+    },
+    {
+     "room": "Kho khô",
+     "vlan": 30,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-kho-kho",
+     "mac": "02:00:00:1e:01:04"
+    }
+   ],
+   "notes": [],
+   "raw": "[\n  {\n    \"rooms\": [\n      {\n        \"name\": \"Thu ngân\",\n        \"floor\": \"1\",\n        \"vlan\": \"\"\n      },\n      {\n        \"name\": \"Kho lạnh\",\n        \"floor\": \"2\",\n        \"vlan\": \"\"\n      },\n      {\n        \"name\": \"Kho khô\",\n        \"floor\": \"2\",\n        \"vlan\": \"\"\n      },\n      {\n        \"name\": \"An ninh\",\n        \"floor\": \"1\",\n        \"vlan\": \"\"\n      }\n    ],\n    \"devices\": [\n      {\n        \"room\": \"An ninh\",\n        \"name\": \"Camera\",\n        \"fixed\": \"yes\",\n        \"address\": \"70\"\n      }\n    ],\n    \"leases\": [],\n    \"others\": []\n  }\n]",
+   "elapsed_s": 2.27
+  },
+  {
+   "id": "p03",
+   "group": "đủ",
+   "text": "Công ty luật có Tư vấn VLAN 31, Tranh tụng VLAN 32 và Lưu trữ VLAN 33.",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Tư vấn",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 31,
+     "vlan_auto": false,
+     "slug": "tu-van",
+     "host": "h-tu-van"
+    },
+    {
+     "name": "Tranh tụng",
+     "floor": "2",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 32,
+     "vlan_auto": false,
+     "slug": "tranh-tung",
+     "host": "h-tranh-tung"
+    },
+    {
+     "name": "Lưu trữ",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 33,
+     "vlan_auto": false,
+     "slug": "luu-tru",
+     "host": "h-luu-tru"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Tư vấn",
+     "vlan": 31,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-tu-van",
+     "mac": "02:00:00:1f:01:01"
+    },
+    {
+     "room": "Tranh tụng",
+     "vlan": 32,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-tranh-tung",
+     "mac": "02:00:00:20:01:02"
+    },
+    {
+     "room": "Lưu trữ",
+     "vlan": 33,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-luu-tru",
+     "mac": "02:00:00:21:01:03"
+    }
+   ],
+   "notes": [
+    "Mô tả không nói phòng Tư vấn ở đâu: hệ thống xếp vào khu 1 (router r1).",
+    "Mô tả không nói phòng Tranh tụng ở đâu: hệ thống xếp vào khu 2 (router r2).",
+    "Mô tả không nói phòng Lưu trữ ở đâu: hệ thống xếp vào khu 1 (router r1)."
+   ],
+   "raw": "{\n  \"rooms\": [\n    {\n      \"name\": \"Tư vấn\",\n      \"floor\": \"\",\n      \"vlan\": \"31\"\n    },\n    {\n      \"name\": \"Tranh tụng\",\n      \"floor\": \"\",\n      \"vlan\": \"32\"\n    },\n    {\n      \"name\": \"Lưu trữ\",\n      \"floor\": \"\",\n      \"vlan\": \"33\"\n    }\n  ],\n  \"devices\": [],\n  \"leases\": [],\n  \"others\": []\n}",
+   "elapsed_s": 1.98
+  },
+  {
+   "id": "p04",
+   "group": "đủ",
+   "text": "Quán cà phê có hai bộ phận là Pha chế và Quản lý, thêm mạng khách. Mạng khách cho thuê địa chỉ 45 phút.",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Pha chế",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "pha-che",
+     "host": "h-pha-che"
+    },
+    {
+     "name": "Quản lý",
+     "floor": "2",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "quan-ly",
+     "host": "h-quan-ly"
+    },
+    {
+     "name": "Khách",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 30,
+     "vlan_auto": true,
+     "lease": "45m",
+     "slug": "khach",
+     "host": "h-khach"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Pha chế",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-pha-che",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "Quản lý",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-quan-ly",
+     "mac": "02:00:00:14:01:02"
+    },
+    {
+     "room": "Khách",
+     "vlan": 30,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-khach",
+     "mac": "02:00:00:1e:01:03"
+    }
+   ],
+   "notes": [
+    "Mô tả không nói phòng Pha chế ở đâu: hệ thống xếp vào khu 1 (router r1).",
+    "Mô tả không nói phòng Quản lý ở đâu: hệ thống xếp vào khu 2 (router r2).",
+    "Mô tả không nói phòng Khách ở đâu: hệ thống xếp vào khu 1 (router r1)."
+   ],
+   "raw": "{\"rooms\": [{\"name\": \"Pha chế\", \"floor\": \"\", \"vlan\": \"\"}, {\"name\": \"Quản lý\", \"floor\": \"\", \"vlan\": \"\"}, {\"name\": \"khách\", \"floor\": \"\", \"vlan\": \"\"}], \"devices\": [], \"leases\": [{\"room\": \"khách\", \"time\": \"45m\"}], \"others\": []}",
+   "elapsed_s": 4.95
+  },
+  {
+   "id": "p05",
+   "group": "đủ",
+   "text": "Tòa soạn có Biên tập, Phóng viên, Kỹ thuật và Hành chính. Biên tập với Phóng viên ở tầng 2, các phòng khác ở tầng 1. Máy in của Hành chính cần địa chỉ cố định.",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Biên tập",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "bien-tap",
+     "host": "h-bien-tap"
+    },
+    {
+     "name": "Phóng viên",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "phong-vien",
+     "host": "h-phong-vien"
+    },
+    {
+     "name": "Kỹ thuật",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 30,
+     "vlan_auto": true,
+     "slug": "ky-thuat",
+     "host": "h-ky-thuat"
+    },
+    {
+     "name": "Hành chính",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 40,
+     "vlan_auto": true,
+     "slug": "hanh-chinh",
+     "host": "h-hanh-chinh"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Hành chính",
+     "vlan": 40,
+     "kind": "Máy in",
+     "auto": false,
+     "address": 50,
+     "fixed": true,
+     "node": "may-in-hanh-chinh",
+     "mac": "02:00:00:28:01:01"
+    },
+    {
+     "room": "Biên tập",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-bien-tap",
+     "mac": "02:00:00:0a:01:02"
+    },
+    {
+     "room": "Phóng viên",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-phong-vien",
+     "mac": "02:00:00:14:01:03"
+    },
+    {
+     "room": "Kỹ thuật",
+     "vlan": 30,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-ky-thuat",
+     "mac": "02:00:00:1e:01:04"
+    }
+   ],
+   "notes": [],
+   "raw": "{\n  \"rooms\": [\n    {\n      \"name\": \"Biên tập\",\n      \"floor\": \"2\",\n      \"vlan\": \"\"\n    },\n    {\n      \"name\": \"Phóng viên\",\n      \"floor\": \"2\",\n      \"vlan\": \"\"\n    },\n    {\n      \"name\": \"Kỹ thuật\",\n      \"floor\": \"1\",\n      \"vlan\": \"\"\n    },\n    {\n      \"name\": \"Hành chính\",\n      \"floor\": \"1\",\n      \"vlan\": \"\"\n    }\n  ],\n  \"devices\": [\n    {\n      \"room\": \"Hành chính\",\n      \"name\": \"Máy in\",\n      \"fixed\": \"yes\",\n      \"address\": \"\"\n    }\n  ],\n  \"leases\": [],\n  \"others\": []\n}",
+   "elapsed_s": 1.88
+  },
+  {
+   "id": "p06",
+   "group": "viết lạ",
+   "text": "cty mình có marketing, sale, it. it tầng 2 nhé, hai cái kia tầng 1",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Marketing",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "marketing",
+     "host": "h-marketing"
+    },
+    {
+     "name": "Sale",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "sale",
+     "host": "h-sale"
+    },
+    {
+     "name": "It",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 30,
+     "vlan_auto": true,
+     "slug": "it",
+     "host": "h-it"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Marketing",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-marketing",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "Sale",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-sale",
+     "mac": "02:00:00:14:01:02"
+    },
+    {
+     "room": "It",
+     "vlan": 30,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-it",
+     "mac": "02:00:00:1e:01:03"
+    }
+   ],
+   "notes": [],
+   "raw": "{\"rooms\": [{\"name\": \"marketing\", \"floor\": \"1\", \"vlan\": \"\"}, {\"name\": \"sale\", \"floor\": \"1\", \"vlan\": \"\"}, {\"name\": \"it\", \"floor\": \"2\", \"vlan\": \"\"}], \"devices\": [], \"leases\": [], \"others\": []}",
+   "elapsed_s": 1.05
+  },
+  {
+   "id": "p07",
+   "group": "viết lạ",
+   "text": "can mang cho 2 phong ke toan va nhan su, wifi khach thue 3 gio",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Ke toan",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "ke-toan",
+     "host": "h-ke-toan"
+    },
+    {
+     "name": "Nhan su",
+     "floor": "2",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "nhan-su",
+     "host": "h-nhan-su"
+    },
+    {
+     "name": "Khach",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 30,
+     "vlan_auto": true,
+     "lease": "3h",
+     "slug": "khach",
+     "host": "h-khach"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Ke toan",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-ke-toan",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "Nhan su",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-nhan-su",
+     "mac": "02:00:00:14:01:02"
+    },
+    {
+     "room": "Khach",
+     "vlan": 30,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-khach",
+     "mac": "02:00:00:1e:01:03"
+    }
+   ],
+   "notes": [
+    "Mô tả không nói phòng Ke toan ở đâu: hệ thống xếp vào khu 1 (router r1).",
+    "Mô tả không nói phòng Nhan su ở đâu: hệ thống xếp vào khu 2 (router r2).",
+    "Mô tả không nói phòng Khach ở đâu: hệ thống xếp vào khu 1 (router r1)."
+   ],
+   "raw": "{\"rooms\": [{\"name\": \"kế toán\", \"floor\": \"\", \"vlan\": \"\"}, {\"name\": \"nhân sự\", \"floor\": \"\", \"vlan\": \"\"}, {\"name\": \"khách\", \"floor\": \"\", \"vlan\": \"\"}], \"devices\": [], \"leases\": [{\"room\": \"khách\", \"time\": \"3h\"}], \"others\": []}",
+   "elapsed_s": 0.85
+  },
+  {
+   "id": "p08",
+   "group": "thiếu",
+   "text": "Tôi muốn một hệ thống mạng hiện đại, bảo mật tốt cho khoảng 50 nhân viên",
+   "verdict": "đúng",
+   "why": [
+    "Chưa thấy phòng nào trong mô tả. Ví dụ: Công ty có 3 phòng: Kế toán, Kỹ thuật, Kho."
+   ],
+   "stage": "review",
+   "by": "ai",
+   "rooms": [],
+   "devices": [],
+   "notes": [
+    "Chưa hỗ trợ, bản thiết kế KHÔNG có: Hệ thống mạng hiện đại.",
+    "Chưa hỗ trợ, bản thiết kế KHÔNG có: Bảo mật tốt cho khoảng 50 nhân viên."
+   ],
+   "raw": "{\"rooms\": [], \"devices\": [], \"leases\": [], \"others\": [\"Hệ thống mạng hiện đại\", \"Bảo mật tốt cho khoảng 50 nhân viên\"]}",
+   "elapsed_s": 0.86
+  },
+  {
+   "id": "p09",
+   "group": "thiếu",
+   "text": "Có 4 phòng, trong đó Kế toán ở tầng 1 và Kho ở tầng 2",
+   "verdict": "đúng",
+   "why": [
+    "Mô tả nói có 4 phòng nhưng chỉ đọc ra 2: Kế toán, Kho. Hãy liệt kê đủ tên các phòng."
+   ],
+   "stage": "review",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Kế toán",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "ke-toan",
+     "host": "h-ke-toan"
+    },
+    {
+     "name": "Kho",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "kho",
+     "host": "h-kho"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Kế toán",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-ke-toan",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "Kho",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-kho",
+     "mac": "02:00:00:14:01:02"
+    }
+   ],
+   "notes": [],
+   "raw": "{\"rooms\": [{\"name\": \"Kế toán\", \"floor\": \"1\", \"vlan\": \"\"}, {\"name\": \"Kho\", \"floor\": \"2\", \"vlan\": \"\"}], \"devices\": [], \"leases\": [], \"others\": []}",
+   "elapsed_s": 2.37
+  },
+  {
+   "id": "p10",
+   "group": "sai",
+   "text": "Nhân sự dùng VLAN 99, Đào tạo dùng VLAN 40",
+   "verdict": "đúng",
+   "why": [
+    "Phòng Nhân sự: VLAN 99 không dùng được (nhận 2 đến 254, trừ 99 của mạng quản trị)."
+   ],
+   "stage": "review",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Nhân sự",
+     "floor": "1",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "nhan-su",
+     "host": "h-nhan-su"
+    },
+    {
+     "name": "Đào tạo",
+     "floor": "2",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 40,
+     "vlan_auto": false,
+     "slug": "dao-tao",
+     "host": "h-dao-tao"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Nhân sự",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-nhan-su",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "Đào tạo",
+     "vlan": 40,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-dao-tao",
+     "mac": "02:00:00:28:01:02"
+    }
+   ],
+   "notes": [
+    "Mô tả không nói phòng Nhân sự ở đâu: hệ thống xếp vào khu 1 (router r1).",
+    "Mô tả không nói phòng Đào tạo ở đâu: hệ thống xếp vào khu 2 (router r2)."
+   ],
+   "raw": "{\"rooms\": [{\"name\": \"Nhân sự\", \"floor\": \"\", \"vlan\": \"99\"}, {\"name\": \"Đào tạo\", \"floor\": \"\", \"vlan\": \"40\"}], \"devices\": [], \"leases\": [], \"others\": []}",
+   "elapsed_s": 0.94
+  },
+  {
+   "id": "p11",
+   "group": "sai",
+   "text": "Thiết kế ở tầng 1, In ấn ở tầng 4",
+   "verdict": "đúng",
+   "why": [
+    "Phòng In ấn ở tầng 4: lab có 2 router nên chỉ chia được 2 khu, tầng 1 và tầng 2."
+   ],
+   "stage": "review",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Thiết kế",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "thiet-ke",
+     "host": "h-thiet-ke"
+    },
+    {
+     "name": "In ấn",
+     "floor": "2",
+     "said_floor": "",
+     "floor_auto": true,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "in-an",
+     "host": "h-in-an"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Thiết kế",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-thiet-ke",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "In ấn",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-in-an",
+     "mac": "02:00:00:14:01:02"
+    }
+   ],
+   "notes": [
+    "Mô tả không nói phòng In ấn ở đâu: hệ thống xếp vào khu 2 (router r2)."
+   ],
+   "raw": "{\"rooms\": [{\"name\": \"Thiết kế\", \"floor\": \"1\", \"vlan\": \"\"}, {\"name\": \"In ấn\", \"floor\": \"4\", \"vlan\": \"\"}], \"devices\": [], \"leases\": [], \"others\": []}",
+   "elapsed_s": 0.94
+  },
+  {
+   "id": "p12",
+   "group": "ngoài phạm vi",
+   "text": "Có Kế toán ở tầng 1 và Đào tạo ở tầng 2. Chặn Đào tạo vào mạng Kế toán.",
+   "verdict": "đúng",
+   "why": [],
+   "stage": "ready",
+   "by": "ai",
+   "rooms": [
+    {
+     "name": "Kế toán",
+     "floor": "1",
+     "said_floor": "1",
+     "floor_auto": false,
+     "vlan": 10,
+     "vlan_auto": true,
+     "slug": "ke-toan",
+     "host": "h-ke-toan"
+    },
+    {
+     "name": "Đào tạo",
+     "floor": "2",
+     "said_floor": "2",
+     "floor_auto": false,
+     "vlan": 20,
+     "vlan_auto": true,
+     "slug": "dao-tao",
+     "host": "h-dao-tao"
+    }
+   ],
+   "devices": [
+    {
+     "room": "Kế toán",
+     "vlan": 10,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-ke-toan",
+     "mac": "02:00:00:0a:01:01"
+    },
+    {
+     "room": "Đào tạo",
+     "vlan": 20,
+     "kind": "laptop",
+     "auto": true,
+     "address": null,
+     "fixed": false,
+     "node": "laptop-dao-tao",
+     "mac": "02:00:00:14:01:02"
+    }
+   ],
+   "notes": [
+    "Chưa hỗ trợ, bản thiết kế KHÔNG có: Chặn Đào tạo vào mạng Kế toán."
+   ],
+   "raw": "{\"rooms\": [{\"name\": \"Kế toán\", \"floor\": \"1\", \"vlan\": \"\"}, {\"name\": \"Đào tạo\", \"floor\": \"2\", \"vlan\": \"\"}], \"devices\": [], \"leases\": [], \"others\": [\"Chặn Đào tạo vào mạng Kế toán\"]}",
+   "elapsed_s": 0.94
+  }
+ ]
+}
