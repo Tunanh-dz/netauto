@@ -207,8 +207,8 @@ def status(db_path: str, intent: dict | None = None) -> dict:
         return {"on": False, "state": "mismatch", "note": f"không đọc được intent: {exc}", "model": model}
     if not same:
         return {"on": False, "state": "mismatch", "model": model,
-                "note": "mạng hiện tại khác mạng lúc huấn luyện (thêm hoặc bớt thiết bị, luồng đo) nên AI tạm nghỉ; "
-                        "luật và tự sửa vẫn chạy"}
+                "note": "mạng hiện tại khác mạng lúc huấn luyện (thêm hoặc bớt thiết bị, luồng đo) nên Random Forest tạm ngừng; "
+                        "luật và tự sửa vẫn chạy, trợ lý LLM không liên quan"}
     return {"on": True, "state": "ok", "note": None, "model": model}
 
 
@@ -244,7 +244,7 @@ def opinion(conn, intent: dict, incident: dict, bundle: dict) -> dict | None:
     """Ý kiến của AI về MỘT sự cố. None khi chưa có vòng giám sát nào từ lúc sự cố mở."""
     if bundle["feature_names"] != dataset.feature_names(intent):
         raise ModelError("intent đã đổi so với lúc huấn luyện (danh sách đặc trưng khác); "
-                         "cần huấn luyện lại: python3 -m netauto.rca_live --train")
+                         "Random Forest không tham gia cho tới khi mạng trở lại như cũ hoặc có mô hình huấn luyện lại")
     steps = steps_from(conn, intent, incident["opened_snapshot"], before=incident.get("closed_snapshot"))
     if not steps:
         return None

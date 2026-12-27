@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from netauto import dataset, incidents, rca_live, rca_ml
 from test_dataset import INTENT, SALES_DOWN, Lab, iso, probe_rows, snapshot
@@ -229,7 +230,14 @@ class TestOpinion(unittest.TestCase):
         first = self.fault_snaps(2)
         with self.assertRaises(rca_live.ModelError) as cm:
             rca_live.opinion(self.lab.conn, INTENT, incident_row(first), other)
-        self.assertIn("huấn luyện lại", str(cm.exception))
+        self.assertIn("không tham gia", str(cm.exception))
+
+    def test_a_mismatched_model_is_never_even_asked(self):
+        other = dict(self.bundle, feature_names=NAMES[:-1])
+        first = self.fault_snaps(2)
+        with mock.patch.object(rca_live, "predict", side_effect=AssertionError("mô hình vẫn bị gọi")):
+            with self.assertRaises(rca_live.ModelError):
+                rca_live.opinion(self.lab.conn, INTENT, incident_row(first), other)
 
 
 class TestOpinionsFor(unittest.TestCase):

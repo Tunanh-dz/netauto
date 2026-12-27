@@ -12,7 +12,7 @@ class TestAuditTab(unittest.TestCase):
     def test_chain_banner_in_words_not_only_colour(self):
         for element_id in ("au-banner", "au-summary", "au-list", "au-detail"):
             self.assertIn(element_id, self.html)
-        self.assertIn("Chuỗi băm toàn vẹn", self.html)
+        self.assertIn("Chuỗi băm hợp lệ", self.html)
         self.assertIn("BỊ SỬA", self.html)
 
     def test_result_and_actor_are_badges(self):

@@ -1374,15 +1374,16 @@ function renderFixState(s, d) {
 function recentEnd(e) {
   if (e.open) return "đang mở";
   var t = e.duration_s === null ? "" : " sau " + fmtAge(e.duration_s);
-  return HOW_NAME[closedBy(e)] + t;
+  var how = closedBy(e);
+  return how === "self" ? "Đã hết lỗi" + t + ", không ghi nhận thao tác khắc phục" : HOW_NAME[how] + t;
 }
 
 // Ngày 63b: sự cố đóng nhờ đâu. auto_fix do máy chủ kết luận. Phần còn lại đối chiếu với nhật ký kiểm toán và các lần đo:
-// có thao tác tay thành công trên thiết bị đó khi sự cố còn mở thì là thủ công; không thấy gì thì là tự phục hồi.
+// có thao tác tay thành công trên thiết bị đó khi sự cố còn mở thì là thủ công; không thấy gì thì chỉ nói lỗi đã hết, KHÔNG kết luận mạng tự phục hồi.
 var LAST_STATUS = null;                 // /api/status gần nhất (có trạng thái mô hình AI)
-var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Tự phục hồi", unknown: "Chưa rõ nhờ đâu"};
+var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Đã hết lỗi, không ghi nhận thao tác khắc phục", unknown: "Chưa rõ nhờ đâu"};
 var HOW_TIP = {auto_fix: "Bộ tự sửa đã sửa và kiểm chứng đạt.", manual: "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra.",
-               self: "NetAuto không ghi nhận thao tác hay lần sửa nào khi sự cố còn mở.", unknown: "Lỗi đã hết nhưng chưa đủ bằng chứng để nói nhờ đâu."};
+               self: "NetAuto không ghi nhận thao tác hay lần sửa nào khi sự cố còn mở. Chưa xác định được vì sao lỗi hết.", unknown: "Lỗi đã hết nhưng chưa đủ bằng chứng để nói nhờ đâu."};
 var MANUAL_RESULTS = ["THÀNH CÔNG", "THÊM PHÒNG BAN", "XÓA PHÒNG BAN", "THÊM PHÒNG BAN CHƯA HOÀN TẤT", "XÓA PHÒNG BAN CHƯA HOÀN TẤT"], HANDS_LIMIT = 500;
 var hands = {at: 0, audit: null, since: null, tests: null, inj: null};
 function loadHands() {
@@ -1544,7 +1545,7 @@ function refreshOverview() {
     $("maint").hidden = !status.maintenance_active;
     $("breaker").hidden = !status.breaker_open;
     LAST_STATUS = status; $("aistate").hidden = !status.ai || status.ai.on;
-    if (status.ai && !status.ai.on) { $("aistate").textContent = status.ai.state === "mismatch" ? "AI tạm nghỉ: mạng đã khác lúc học" : "AI chưa có mô hình"; $("aistate").title = status.ai.note || ""; }
+    if (status.ai && !status.ai.on) { $("aistate").textContent = status.ai.state === "mismatch" ? "Random Forest tạm ngừng: mạng khác lúc huấn luyện" : "Random Forest chưa có mô hình"; $("aistate").title = status.ai.note || ""; }
     renderAlert(status);
     $("updated").textContent = "Cập nhật lúc " + clock(status.generated_at);
   });
@@ -1568,7 +1569,7 @@ function impactText(imp) {
   return "Ảnh hưởng: " + imp.vlans.length + " VLAN (" + imp.vlans.join(", ") + ")";
 }
 function evClass(e) {
-  // đỏ/vàng chỉ dành cho sự kiện ĐANG MỞ (mạng đang lỗi); đã đóng thì xanh (tự sửa) hoặc xám (tự phục hồi/thủ công)
+  // đỏ/vàng chỉ dành cho sự kiện ĐANG MỞ (mạng đang lỗi); đã đóng thì xanh (tự sửa) hoặc xám (không ghi nhận thao tác/thủ công)
   if (!e.open) return e.resolved_by === "auto_fix" ? "ev-fixed" : "ev-closed";
   return e.severity === "critical" ? "ev-crit" : "ev-warn";
 }
@@ -1633,12 +1634,12 @@ function renderHistoryKpis(sm) {
   var mb = covered ? meanClose(b) : null;
   card("Thời gian khắc phục TB", sm.mttr_s === null ? "-" : fmtAge(sm.mttr_s), trendBadge(mb === null || sm.mttr_s === null ? null : sm.mttr_s - mb, "s", true, mb === null ? "24 giờ liền trước không có số đo" : "24 giờ liền trước: " + fmtAge(mb)),
        "24 giờ qua, mọi cách xử lý", buckets.map(meanClose),
-       "Trung bình cộng thời gian từ lúc thấy lỗi tới lúc hết lỗi, trên các sự cố đã đóng. Gồm cả sự cố tự hết và sửa tay, nên khác số trung vị ở tab Đo lường.");
+       "Trung bình cộng thời gian từ lúc thấy lỗi tới lúc hết lỗi, trên các sự cố đã đóng. Gồm cả sự cố không ghi nhận thao tác và sửa tay, nên khác số trung vị ở tab Đo lường.");
   var n = {auto_fix: 0, manual: 0, self: 0, unknown: 0}, rb = covered ? fixRate(b) : null; a.forEach(function (e) { n[closedBy(e)] += 1; });
   card("Tự sửa thành công", sm.fix_success_pct === null ? "-" : num(sm.fix_success_pct, sm.fix_success_pct % 1 ? 1 : 0) + "%", trendBadge(rb === null || sm.fix_success_pct === null ? null : sm.fix_success_pct - rb, " điểm %", false, rb === null ? "24 giờ liền trước không có lần tự sửa nào" : "24 giờ liền trước: " + num(rb, 0) + "%"),
-       n.auto_fix + " Tự sửa · " + n.self + " Tự phục hồi · " + n.manual + " Can thiệp tay" + (n.unknown ? " · " + n.unknown + " Chưa rõ" : ""),
+       n.auto_fix + " Tự sửa · " + n.self + " Không ghi nhận thao tác · " + n.manual + " Can thiệp tay" + (n.unknown ? " · " + n.unknown + " Chưa rõ" : ""),
        buckets.map(function (x) { return x.filter(function (e) { return e.resolved_by === "auto_fix"; }).length; }),
-       "Chỉ tính trên các lần hệ thống có thử sửa trong 24 giờ qua: " + (sm.fix_attempted ? sm.fix_ok + "/" + sm.fix_attempted : "chưa có lần nào") + ". Sự cố tự hết, sửa tay hoặc bị từ chối không tính vào tỉ lệ.");
+       "Chỉ tính trên các lần hệ thống có thử sửa trong 24 giờ qua: " + (sm.fix_attempted ? sm.fix_ok + "/" + sm.fix_attempted : "chưa có lần nào") + ". Sự cố không ghi nhận thao tác, sửa tay hoặc bị từ chối không tính vào tỉ lệ.");
 }
 function selectFilter(box, label, key, values, names) {
   var wrap = el("label", "evsel", label + " "), sel = el("select");
@@ -1819,8 +1820,8 @@ function renderEvents() {
   $("ev-count-open").textContent = d.summary.open_events + " đang mở";
   $("ev-count-history").textContent = d.summary.closed_events + " sự cố đã đóng";
   renderDiagnosis(open ? d.diagnosis : null);          // chẩn đoán chỉ có nghĩa với những gì đang diễn ra
-  if (d.ai && d.ai.on && open && LAST_STATUS && LAST_STATUS.ai && LAST_STATUS.ai.model) $("ev-diag").appendChild(el("div", "muted evnote", "AI đang chạy: Random Forest, " + LAST_STATUS.ai.model.samples + " mẫu, huấn luyện " + stamp(LAST_STATUS.ai.model.trained_at) + ", khớp mạng hiện tại."));
-  if (d.ai && !d.ai.on) $("ev-diag").appendChild(el("div", "muted evnote", "Ý kiến AI chưa bật: " + d.ai.note));
+  if (d.ai && d.ai.on && open && LAST_STATUS && LAST_STATUS.ai && LAST_STATUS.ai.model) $("ev-diag").appendChild(el("div", "muted evnote", "Random Forest đang tham gia: " + LAST_STATUS.ai.model.samples + " mẫu, huấn luyện " + stamp(LAST_STATUS.ai.model.trained_at) + ", khớp mạng hiện tại."));
+  if (d.ai && !d.ai.on) $("ev-diag").appendChild(el("div", "muted evnote", "Random Forest không tham gia: " + d.ai.note));
   var wide = !open || !d.events.length;                // lịch sử (bảng) và trạng thái "ổn" dùng hết bề ngang
   document.querySelector("#tab-incidents .evcols").classList.toggle("wide", wide);
   $("ev-stats").hidden = open;                         // thống kê 24 giờ thuộc về lịch sử
@@ -1896,7 +1897,7 @@ function buildHistoryFilters(d) {
   selectFilter(box, "Nhóm lỗi", "cat", Object.keys(CATEGORY_NAME), CATEGORY_NAME);
   selectFilter(box, "Thiết bị", "node", d.nodes, null);
   selectFilter(box, "Cách xử lý", "how", ["auto_fix", "manual", "self", "unknown"], HOW_NAME);
-  box.appendChild(infoTip("Giải thích cách xử lý", "Tự phục hồi: NetAuto không ghi nhận thao tác nào khi sự cố còn mở. Lỗi cố ý gây ra để thu dữ liệu cho AI và lệnh gõ tay ngoài NetAuto cũng nằm ở đây."));
+  box.appendChild(infoTip("Giải thích cách xử lý", "Đã hết lỗi, không ghi nhận thao tác khắc phục: NetAuto không thấy thao tác nào khi sự cố còn mở nên không kết luận vì sao lỗi hết. Lỗi cố ý gây ra để thu dữ liệu cho AI và lệnh gõ tay ngoài NetAuto cũng nằm ở đây."));
 }
 function renderEventHistory(d) {
   renderHistoryKpis(d.summary);
@@ -1948,7 +1949,7 @@ function renderHistoryRows() {
   bar.appendChild(csv); box.appendChild(bar);
   var holder = el("div", "tablewrap"); box.appendChild(holder);
   table(holder, ["Mở lúc", "Thiết bị", "Sự cố", "Mức", "Kéo dài", "Trạng thái", "Kiểm toán", ""], shown.map(function (e) {
-    var how = closedBy(e), tag = el("span"), by = el("span", "sub2", HOW_NAME[how]), msg = el("span", "", e.message), tags = el("span", "rowtags"), aud = el("span", "", "-");
+    var how = closedBy(e), tag = el("span"), by = el("span", "sub2", how === "self" ? "Không ghi nhận thao tác khắc phục" : HOW_NAME[how]), msg = el("span", "", e.message), tags = el("span", "rowtags"), aud = el("span", "", "-");
     by.title = HOW_TIP[how]; tag.appendChild(statusPill(e)); tag.appendChild(by);
     if (e.fix && e.fix.audit_id) { aud = el("a", "audlink", "#" + e.fix.audit_id); aud.href = "#audit/" + e.fix.audit_id; aud.title = "Mở bản ghi kiểm toán"; }
     if (e.impact.vlans.length) tags.appendChild(el("span", "rtag", vlanText(e)));
@@ -2917,8 +2918,8 @@ function renderAudit() {
   var good = d.chain.ok;
   ban.className = "aubanner " + (good ? "good" : "broken");
   ban.appendChild(el("span", "icon", good ? "✔" : "✖"));
-  var txt = el("div", "", good ? "Chuỗi băm toàn vẹn" : "Chuỗi băm BỊ SỬA tại bản ghi #" + d.chain.bad_id);
-  txt.appendChild(el("span", "sub", good ? "Đã kiểm tra " + d.summary.total + " bản ghi: không có bản ghi nào bị sửa hay xóa."
+  var txt = el("div", "", good ? "Chuỗi băm hợp lệ" : "Chuỗi băm BỊ SỬA tại bản ghi #" + d.chain.bad_id);
+  txt.appendChild(el("span", "sub", good ? "Đã kiểm tra " + d.summary.total + " bản ghi: không phát hiện bản ghi nào bị sửa, hay bị xóa ở giữa. Cách này không thấy được việc xóa các bản ghi cuối cùng hoặc tính lại cả chuỗi."
                                          : "Lý do: " + d.chain.reason + ". Nhật ký không còn đáng tin từ bản ghi này."));
   ban.appendChild(txt);
   var sm = d.summary, br = sm.by_result, cat = sm.by_category || {login: 0, action: 0};

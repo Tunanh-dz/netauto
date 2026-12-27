@@ -37,7 +37,7 @@ class TestIncidentsTab(unittest.TestCase):
 
     def test_red_and_yellow_only_for_open_events(self):
         self.assertIn("ev-closed", self.html)
-        for text in ("Tự động khắc phục", "Xử lý thủ công", "Tự phục hồi"):         # Ngày 63b: tách ba cách đóng
+        for text in ("Tự động khắc phục", "Xử lý thủ công", "không ghi nhận thao tác khắc phục"):         # Ngày 63b: tách ba cách đóng
             self.assertIn(text, self.html)
         self.assertIn("e.open", self.html)
 

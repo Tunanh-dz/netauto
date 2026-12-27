@@ -171,7 +171,7 @@ class TestPage(unittest.TestCase):
 
     def test_words_and_colours_not_colour_alone(self):
         for text in ("AI: đồng thuận", "AI: cần xem", "AI: chưa chắc", "AI: chưa học loại này",
-                     "Ý kiến AI chưa bật"):
+                     "Random Forest không tham gia"):
             self.assertIn(text, self.html)
         self.assertIn(".tag.ai-ok", self.html)
         self.assertIn(".tag.ai-look", self.html)

@@ -191,7 +191,7 @@ class TestPage(unittest.TestCase):
         body = self.fn("renderHistoryRows")                         # Ngày 64: giờ đóng xem ở bước Kiểm chứng
         for col in ("Mở lúc", "Thiết bị", "Sự cố", "Mức", "Kéo dài", "Trạng thái", "Kiểm toán"):
             self.assertIn(col, body)
-        for text in ("Tự động khắc phục", "Xử lý thủ công", "Tự phục hồi"):         # Ngày 63b: tách ba cách đóng
+        for text in ("Tự động khắc phục", "Xử lý thủ công", "không ghi nhận thao tác khắc phục"):         # Ngày 63b: tách ba cách đóng
             self.assertIn(text, self.html)
 
     def test_open_view_has_a_calm_empty_state(self):

@@ -91,7 +91,7 @@ class TestCards(Base):
         self.assertIn('infoTip("Giải thích: " + label, help)', self.fn("renderHistoryKpis"))
 
     def test_breakdown_of_how_incidents_ended(self):
-        for text in ("Tự sửa", "Tự phục hồi", "Can thiệp tay", "Chưa rõ"):
+        for text in ("Tự sửa", "Không ghi nhận thao tác", "Can thiệp tay", "Chưa rõ"):
             self.assertIn(text, self.fn("renderHistoryKpis"))
 
 
