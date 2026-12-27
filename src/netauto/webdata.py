@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import yaml
 
 from netauto import intent as intent_mod
-from netauto import (audit, db, diagnosis, fixadvice, health, incidents, injections, intentload, maintenance, probe,
+from netauto import (aistore, audit, db, diagnosis, fixadvice, health, incidents, injections, intentload, maintenance, probe,
                      remediation, runs, service)
 
 DEFAULT_LIMIT = 50
@@ -44,13 +44,14 @@ def ensure_all(conn) -> None:
     probe.ensure_schema(conn)
     conn.executescript(audit.SCHEMA)
     intentload.ensure_schema(conn)
+    aistore.ensure_schema(conn)
 
 
 def _health_row(row) -> dict:
     return dict(zip(HEALTH_COLS, row))
 
 
-def overview(conn, now: str | None = None) -> dict:
+def overview(conn, now: str | None = None, db_path: str | None = None, intent_path: str | None = None) -> dict:
     now = now or runs.now()
     latest = health.list_health(conn, 1)
     history = remediation.list_history(conn, 200)
@@ -70,7 +71,15 @@ def overview(conn, now: str | None = None) -> dict:
                               f"WHERE {_IS_ROOT} AND closed_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
     finally:
         conn.row_factory = old
+    ai = None
+    if db_path:
+        from netauto import rca_live
+        try:
+            ai = rca_live.status(db_path, intent_mod.load_intent(intent_path or intent_mod.INTENT_PATH))
+        except Exception as exc:                # noqa: BLE001 - trạng thái AI không được làm hỏng cả trang
+            ai = {"on": False, "state": "mismatch", "note": f"không đọc được intent: {exc}", "model": None}
     return {
+        "ai": ai,
         "latest_open": dict(newest) if newest else None,
         "generated_at": now,
         "monitor": monitor,
@@ -227,7 +236,7 @@ AUDIT_COLS = ("id", "at", "actor", "result", "exit_code", "nodes", "prune", "dur
               "intent_sha", "hash")
 
 
-RESULT_TONE = {"THÀNH CÔNG": "ok", "CHƯA HỘI TỤ": "warn", "HOÀN TÁC": "warn", "HOÀN TÁC CHƯA TRỌN": "bad", "TỪ CHỐI": "warn", "LỖI": "bad",
+RESULT_TONE = {"THÀNH CÔNG": "ok", "CHƯA HỘI TỤ": "warn", "HOÀN TÁC": "warn", "HOÀN TÁC CHƯA TRỌN": "bad", "AI HOÃN TỰ SỬA": "warn", "TỪ CHỐI": "warn", "LỖI": "bad",
                "THÊM PHÒNG BAN CHƯA HOÀN TẤT": "warn", "XÓA PHÒNG BAN CHƯA HOÀN TẤT": "warn", "NẠP INTENT CHƯA HOÀN TẤT": "warn",
                "ĐĂNG NHẬP": "ok", "ĐĂNG NHẬP SAI": "warn", "ĐĂNG NHẬP BỊ KHÓA": "bad",
                "NẠP INTENT": "ok", "NẠP INTENT LỖI": "bad"}
@@ -667,6 +676,8 @@ def incident_events(conn, limit=None, only_open: bool = False, now: str | None =
             for f in conn.execute(f"SELECT * FROM remediations WHERE incident_id IN ({marks}) ORDER BY id", ids):
                 fixes[f["incident_id"]] = f            # dòng sau ghi đè dòng trước: lấy lần thử gần nhất
         out = [_event(r, kids[r["id"]], fixes.get(r["id"]), intent_vlans) for r in roots]
+        for e, r in zip(out, roots):
+            e.update(_neighbours(conn, r))
         root_rows = [dict(r) for r in roots]
         summary = _event_summary(conn, now)
         # chẩn đoán tính trên MỌI sự cố đang mở, không phụ thuộc giới hạn số thẻ hay bộ lọc đang xem
@@ -677,12 +688,33 @@ def incident_events(conn, limit=None, only_open: bool = False, now: str | None =
     ai = None
     if db_path:
         from netauto import rca_live          # nạp chậm: không có mô hình thì web vẫn chạy như cũ
-        ops, note = rca_live.opinions_for(conn, root_rows[:AI_MAX_EVENTS], db_path, intent)
+        live = [r for r in root_rows if r["closed_at"] is None]
+        ops, note = rca_live.opinions_for(conn, live[:AI_MAX_EVENTS], db_path, intent)
+        saved = aistore.rows_for(conn, [r["id"] for r in root_rows])
         for e, r in zip(out, root_rows):
-            e["ai"] = rca_live.brief(ops.get(r["id"]), r)
-        ai = {"on": note is None, "note": note}
+            rows = saved.get(r["id"], [])
+            # sự cố đã đóng: chỉ đọc cái đã lưu lúc đó, không tính lại bằng mô hình và intent của hôm nay
+            e["ai"] = aistore.shown(rows) if r["closed_at"] else rca_live.brief(ops.get(r["id"]), r)
+            e["ai_log"] = [aistore.entry(x) for x in rows]
+        st = rca_live.status(db_path, intent)
+        ai = {"on": st["on"] and note is None, "note": st["note"] or note}
     return {"events": out, "summary": summary, "diagnosis": diagnosis.diagnose(open_rows),
             "nodes": node_names(intent_path), "ai": ai}     # đủ mọi thiết bị để ô lọc không bị thiếu
+
+
+def _neighbours(conn, root) -> dict:
+    """DỮ KIỆN quanh một sự cố gốc, không phải kết luận nhân quả.
+    same_time: sự cố gốc khác thấy trong cùng một vòng quét, trên cùng thiết bị.
+    other_fixes: lần tự sửa của sự cố KHÁC (bất kỳ thiết bị nào) chạy trong lúc sự cố này còn mở."""
+    same = [i for (i,) in conn.execute(
+        f"SELECT id FROM incidents WHERE {_IS_ROOT} AND node = ? AND opened_snapshot = ? AND id != ? ORDER BY id",
+        (root["node"], root["opened_snapshot"], root["id"]))]
+    fixes = [] if root["closed_at"] is None else [
+        {"incident_id": i, "node": n, "audit_id": a} for i, n, a in conn.execute(
+            "SELECT incident_id, node, audit_id FROM remediations WHERE incident_id NOT IN (?, 0) AND started_at <= ? "
+            "AND COALESCE(finished_at, started_at) >= ? AND COALESCE(outcome, '') != 'refused' ORDER BY id",
+            (root["id"], root["closed_at"], root["opened_at"]))]
+    return {"same_time": same, "other_fixes": fixes}
 
 
 def _event(root, symptoms, fix_row, intent_vlans) -> dict:
@@ -778,10 +810,15 @@ def incident_advice(conn, incident_id: int, now: str | None = None, intent_path:
     out["incident"] = {"id": inc["id"], "node": inc["node"], "check_code": inc["check_code"], "kind": inc["kind"],
                        "severity": inc["severity"], "message": inc["message"], "opened_at": inc["opened_at"],
                        "open": inc["closed_at"] is None, "root_id": inc["root_id"]}
-    out["ai"] = None
+    out["ai"], out["ai_log"] = None, []
     if ask:
-        ops, _note = ask(conn, [inc], db_path)
-        out["ai"] = rca_live.brief(ops.get(inc["id"]), inc)
+        rows = aistore.rows_for(conn, [inc["id"]]).get(inc["id"], [])
+        out["ai_log"] = [aistore.entry(x) for x in rows]
+        if inc["closed_at"]:
+            out["ai"] = aistore.shown(rows)
+        else:
+            ops, _note = ask(conn, [inc], db_path)
+            out["ai"] = rca_live.brief(ops.get(inc["id"]), inc)
     return out
 
 

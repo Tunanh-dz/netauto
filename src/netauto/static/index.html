@@ -712,6 +712,7 @@
   <span id="monitor" class="pill">Monitor: ...</span>
   <span id="maint" class="pill warn" hidden>Bảo trì</span>
   <span id="breaker" class="pill bad" hidden>Tự sửa đã ngắt</span>
+  <span id="aistate" class="pill warn" hidden></span>
   <div class="usermenu" id="user-wrap">
     <button class="avatar" id="user-menu" type="button" aria-expanded="false" aria-controls="user-pop"
             aria-label="Tài khoản và cài đặt"><span id="user-avatar">?</span></button>
@@ -1378,9 +1379,10 @@ function recentEnd(e) {
 
 // Ngày 63b: sự cố đóng nhờ đâu. auto_fix do máy chủ kết luận. Phần còn lại đối chiếu với nhật ký kiểm toán và các lần đo:
 // có thao tác tay thành công trên thiết bị đó khi sự cố còn mở thì là thủ công; không thấy gì thì là tự phục hồi.
-var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Tự phục hồi", unknown: "Chưa xác định"};
+var LAST_STATUS = null;                 // /api/status gần nhất (có trạng thái mô hình AI)
+var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Tự phục hồi", unknown: "Chưa rõ nhờ đâu"};
 var HOW_TIP = {auto_fix: "Bộ tự sửa đã sửa và kiểm chứng đạt.", manual: "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra.",
-               self: "NetAuto không ghi nhận thao tác nào trên thiết bị khi sự cố còn mở.", unknown: "Chưa đủ dữ liệu để kết luận."};
+               self: "NetAuto không ghi nhận thao tác hay lần sửa nào khi sự cố còn mở.", unknown: "Lỗi đã hết nhưng chưa đủ bằng chứng để nói nhờ đâu."};
 var MANUAL_RESULTS = ["THÀNH CÔNG", "THÊM PHÒNG BAN", "XÓA PHÒNG BAN", "THÊM PHÒNG BAN CHƯA HOÀN TẤT", "XÓA PHÒNG BAN CHƯA HOÀN TẤT"], HANDS_LIMIT = 500;
 var hands = {at: 0, audit: null, since: null, tests: null, inj: null};
 function loadHands() {
@@ -1402,6 +1404,10 @@ function closedBy(e) {
     var end = Date.parse(a.at), start = end - (a.duration_s || 0) * 1000;
     return start <= closed && end >= opened && (a.nodes === "tất cả" || a.nodes.split(",").indexOf(e.node) >= 0);
   })) return "manual";
+  // Có lần sửa của sự cố khác, hoặc thao tác ở thiết bị khác, trùng thời gian: không đủ bằng chứng để nói là tự hết hay nhờ việc đó.
+  if ((e.other_fixes || []).length || hands.audit.some(function (a) {
+    var end = Date.parse(a.at); return end - (a.duration_s || 0) * 1000 <= closed && end >= opened;
+  })) return "unknown";
   if ((hands.since && opened < Date.parse(hands.since)) || Date.now() - closed < 60000) return "unknown";    // vừa đóng: nhật ký có thể chưa ghi xong
   return "self";
 }
@@ -1537,6 +1543,8 @@ function refreshOverview() {
     renderHealth(status.health, hist.items);
     $("maint").hidden = !status.maintenance_active;
     $("breaker").hidden = !status.breaker_open;
+    LAST_STATUS = status; $("aistate").hidden = !status.ai || status.ai.on;
+    if (status.ai && !status.ai.on) { $("aistate").textContent = status.ai.state === "mismatch" ? "AI tạm nghỉ: mạng đã khác lúc học" : "AI chưa có mô hình"; $("aistate").title = status.ai.note || ""; }
     renderAlert(status);
     $("updated").textContent = "Cập nhật lúc " + clock(status.generated_at);
   });
@@ -1727,7 +1735,7 @@ function aiSentence(a) {
   var s = "Ý kiến AI: " + a.label_text + " (tin cậy " + Math.round(a.confidence * 100) + "%, đọc " + a.steps + " vòng), "
         + a.verdict_text;
   if (a.verdict === "thay_them" && a.extra_text.length) s += ": còn " + a.extra_text.join("; ");
-  return s + ". Luật bốn tầng: " + a.rule_label;
+  return s + ". Luật bốn tầng: " + a.rule_label + (a.saved ? ". Lưu lúc " + stamp(a.at) + (a.stage === "decision" ? ", khi ra quyết định" : ", ý kiến đầu tiên") : "");
 }
 function aiTag(a) {
   var tone = aiTone(a), t = el("span", "tag" + (tone ? " ai-" + tone : ""), aiShort(a));
@@ -1811,6 +1819,7 @@ function renderEvents() {
   $("ev-count-open").textContent = d.summary.open_events + " đang mở";
   $("ev-count-history").textContent = d.summary.closed_events + " sự cố đã đóng";
   renderDiagnosis(open ? d.diagnosis : null);          // chẩn đoán chỉ có nghĩa với những gì đang diễn ra
+  if (d.ai && d.ai.on && open && LAST_STATUS && LAST_STATUS.ai && LAST_STATUS.ai.model) $("ev-diag").appendChild(el("div", "muted evnote", "AI đang chạy: Random Forest, " + LAST_STATUS.ai.model.samples + " mẫu, huấn luyện " + stamp(LAST_STATUS.ai.model.trained_at) + ", khớp mạng hiện tại."));
   if (d.ai && !d.ai.on) $("ev-diag").appendChild(el("div", "muted evnote", "Ý kiến AI chưa bật: " + d.ai.note));
   var wide = !open || !d.events.length;                // lịch sử (bảng) và trạng thái "ổn" dùng hết bề ngang
   document.querySelector("#tab-incidents .evcols").classList.toggle("wide", wide);
@@ -2060,9 +2069,11 @@ function storySteps(e) {
     ["Thời gian phát hiện", inj ? num(secondsBetween(inj.injected_at, e.opened_at), 1) + " giây để thấy, " + num(secondsBetween(inj.injected_at, inj.seen_at), 1) + " giây để có cảnh báo" : "Không đo. Chỉ biết khi lỗi được gây ra để đo."],
     ["Thiết bị", e.node], ["Lệch so với intent", (DEVIATION[e.kind] || e.kind) + ": " + e.message],
     ["Dấu hiệu ban đầu", same.length ? (same.length + 1) + " dấu hiệu trong cùng một lần quét" : "Chỉ một dấu hiệu này"]]});
-  var aiText = ai ? (ai.sure ? "AI " + ai.verdict_text + " với hệ thống, độ tin " + num(ai.confidence * 100, 1) + "%." : aiSentence(ai) + ".") : (e.ai ? aiSentence(e.ai) + "." : "Chưa có ý kiến AI cho sự cố này.");
-  steps.push({name: "Phân tích nguyên nhân", tone: "ok", state: "Đã tìm ra gốc", help: "Hệ thống gom các triệu chứng về một lỗi gốc theo luật và sơ đồ mạng. AI chỉ cho ý kiến để đối chiếu.", part: "Kết luận của hệ thống", node: causeTree(e),
-    rows: [["VLAN bị ảnh hưởng", vl]], ai: aiText});
+  var view = ai || e.ai, log = (adv && adv.ai_log) || e.ai_log || [];
+  var aiText = view ? aiSentence(view) + "." : (e.open ? "Chưa có ý kiến AI cho sự cố này." : "Ý kiến AI chưa được lưu ở thời điểm đó, nên không có gì để xem lại.");
+  var hold = log.filter(function (x) { return x.decision === "hold"; })[0], differ = view && (view.verdict === "bat_dong" || view.rule_label === "mơ hồ");
+  steps.push({name: "Phân tích nguyên nhân", tone: differ ? "" : "ok", state: view && view.verdict === "bat_dong" ? "Luật và AI bất đồng" : differ ? "Luật chưa chọn được một gốc" : "Đã tìm ra gốc", help: "Hệ thống gom các triệu chứng về một lỗi gốc theo luật và sơ đồ mạng. AI chỉ cho ý kiến để đối chiếu.", part: "Kết luận của hệ thống", node: causeTree(e),
+    rows: [["VLAN bị ảnh hưởng", vl]].concat(e.same_time && e.same_time.length ? [["Cùng vòng quét, cùng thiết bị", e.same_time.map(function (i) { return "#" + i; }).join(", ") + ". Chưa đủ bằng chứng để nói cái nào gây ra cái nào."]] : []), ai: aiText});
   var act = {name: "Khắc phục", help: "Sửa bằng cách áp lại cấu hình đúng theo intent. Lệnh chạy xong chưa có nghĩa là mạng đã hồi phục, việc đó xét ở bước 4.", text: [], node: terminal(e, facts, fix)}, ver = {name: "Kiểm chứng", help: "Đo lại các luồng sau khi sửa và so cấu hình thật với intent. Chỉ ghi Đạt khi mọi luồng đo được đều thông.", text: []};
   if (e.fix && !e.fix.finished_at) {
     act.tone = e.open ? "run" : "ok"; act.state = e.open ? "Đang khắc phục" : "Đã chạy lệnh sửa"; act.text.push("Bắt đầu lúc " + stamp(e.fix.started_at) + ".");
@@ -2078,8 +2089,10 @@ function storySteps(e) {
     act.tone = ""; act.state = "Chờ khắc phục"; act.text.push(adv && adv.summary ? adv.summary : "Chưa có lần sửa nào."); ver.tone = ""; ver.state = "Chưa tới bước này";
   } else {
     act.tone = how === "manual" ? "ok" : ""; act.state = HOW_NAME[how]; act.text.push(HOW_TIP[how]);
+    if (e.other_fixes && e.other_fixes.length) act.text.push("Trong lúc sự cố còn mở có lần tự sửa của " + e.other_fixes.map(function (x) { return "#" + x.incident_id + " trên " + x.node; }).join(", ") + ".");
     ver.tone = "ok"; ver.state = "Lỗi đã hết"; ver.text.push("Giám sát không còn thấy lỗi lúc " + stamp(e.closed_at) + ". Không có phép đo trước và sau riêng cho sự cố này.");
   }
+  if (hold) act.text.unshift("AI đã hoãn tự sửa lúc " + stamp(hold.at) + ": đoán " + hold.label_text + ", độ tin " + num(hold.confidence * 100, 1) + "%.");
   if (e.fix) act.rows = [["Cách làm", "Áp lại cấu hình theo intent"], ["Thiết bị", e.node],
     ["Kết quả chạy lệnh", !e.fix.finished_at ? "Chưa có kết quả" : (fix && fix.exit_code !== null ? (fix.exit_code === 0 ? "Chạy xong" : "Không xong") + ", mã thoát " + fix.exit_code : (OUTCOME_VN[e.fix.outcome] || e.fix.outcome))],
     ["Mất", e.fix.took_s === null ? "Chưa xong" : fmtAge(e.fix.took_s) + ", gồm cả đo lại"]];
@@ -2768,6 +2781,7 @@ var RESULT_HELP = {
   "THÊM PHÒNG BAN CHƯA HOÀN TẤT": "Phòng ban đã tạo nhưng máy trạm mới chưa thông hoặc DHCP/DNS chưa cập nhật; hệ thống giữ nguyên để tìm lỗi.",
   "XÓA PHÒNG BAN CHƯA HOÀN TẤT": "Phòng ban đã gỡ khỏi mạng nhưng DHCP/DNS chưa cập nhật.",
   "NẠP INTENT CHƯA HOÀN TẤT": "Intent mới đã áp dụng nhưng còn luồng đo chưa thông.",
+  "AI HOÃN TỰ SỬA": "Random Forest tin chắc sự cố này do lỗi khác, nên bộ tự sửa hoãn và chờ người xem. AI không ra lệnh sửa.",
   "HOÀN TÁC CHƯA TRỌN": "Đã chạy các lệnh hoàn tác nhưng thiết bị chưa về đúng như trước khi áp dụng; cần người kiểm tra.",
   "THÊM PHÒNG BAN LỖI": "Thêm phòng ban không thành công; hệ thống đã hoàn tác phần đã làm.",
   "XÓA PHÒNG BAN": "Phòng ban được xóa từ giao diện web: gỡ cấu hình khỏi thiết bị, xóa máy trạm, cập nhật intent.",
@@ -2787,6 +2801,7 @@ var DETAIL_LABEL = {role: "Vai trò", user: "Tài khoản", new_name: "Tên mớ
   router: "Router", host: "Máy trạm", switch: "Switch", port: "Cổng", why: "Nguyên nhân", window: "Cửa sổ bảo trì #",
   windows: "Cửa sổ đã đóng", ttl: "Thời gian (giây)", spec: "Thông số",
   job: "Đợt đo #", kind: "Chế độ", faults: "Lỗi", runs: "Số vòng", remediate: "Tự sửa",
+  incident: "Sự cố #", check: "Kiểm tra", ai: "AI đoán", confidence: "Độ tin", rule: "Luật bốn tầng", model: "Mã mô hình",
   total_s: "Tổng thời gian (giây)", verified: "Đã kiểm chứng", problems: "Chưa đạt", unverified: "Không xác nhận được", recovered: "Đã về như cũ"};
 var DETAIL_SKIP = {reason: 1, flows_before: 1, flows_after: 1, regressions: 1, steps: 1, undo: 1};
 

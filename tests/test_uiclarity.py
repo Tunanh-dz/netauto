@@ -54,8 +54,13 @@ class TestFixState(Base):
 class TestHowAnIncidentEnded(Base):
     def test_three_ways_and_an_honest_unknown(self):
         names = re.search(r"var HOW_NAME = \{(.*?)\};", self.html).group(1)
-        for text in ("Tự động khắc phục", "Xử lý thủ công", "Tự phục hồi", "Chưa xác định"):
+        for text in ("Tự động khắc phục", "Xử lý thủ công", "Tự phục hồi", "Chưa rõ nhờ đâu"):
             self.assertIn(text, names)
+
+    def test_self_recovery_needs_the_absence_of_any_overlapping_work(self):
+        body = self.fn("closedBy")
+        self.assertLess(body.index("e.other_fixes"), body.index('return "self"'))
+        self.assertIn('return "unknown"', body[body.index("e.other_fixes"):body.index('return "self"')])
 
     def test_manual_needs_evidence_from_the_audit_log_or_a_measurement(self):
         self.assertIn("/api/audit", self.fn("loadHands"))

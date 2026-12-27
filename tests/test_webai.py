@@ -2,6 +2,7 @@
 import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 try:
     from fastapi.testclient import TestClient
@@ -9,7 +10,7 @@ try:
 except ImportError:
     HAVE = False
 
-from netauto import rca_live, service, webdata
+from netauto import aistore, rca_live, service, webdata
 from test_dataset import Lab, iso
 from test_rca_live import tiny_dataset
 
@@ -67,6 +68,52 @@ class TestEventsCarryAi(unittest.TestCase):
         self.assertIn("--train", d["ai"]["note"])
         self.assertTrue(all(e["ai"] is None for e in d["events"]))
 
+    def close_all(self):
+        self.ai.conn.execute("UPDATE incidents SET closed_at = ?, closed_snapshot = 3", (iso(20),))
+        self.ai.conn.commit()
+
+    def test_a_closed_incident_shows_what_was_saved_then_not_a_new_calculation(self):
+        """#5421 từng ghi 99% rồi xem lại ra 83%: từ nay xem lại chỉ đọc dòng đã lưu."""
+        self.ai = AiLab()
+        op = {"label": "r1-subif-down", "confidence": 0.42, "sure": False, "verdict": rca_live.AGREE, "extra": [],
+              "rule_label": "mơ hồ", "steps": 2, "snapshots": [1, 2]}
+        aistore.add(self.ai.conn, 2, aistore.DECISION, iso(15), op, decision=aistore.FIX, reason="đủ điều kiện")
+        self.close_all()
+        with mock.patch("netauto.rca_live.opinion", side_effect=AssertionError("không được tính lại")):
+            d = self.events()
+            advice = webdata.incident_advice(self.ai.conn, 2, now=NOW, db_path=self.ai.path)
+        ev = next(e for e in d["events"] if e["id"] == 2)
+        self.assertEqual((ev["ai"]["confidence"], ev["ai"]["saved"], ev["ai"]["at"]), (0.42, True, iso(15)))
+        self.assertEqual(advice["ai"], ev["ai"])
+        self.assertEqual(ev["ai_log"][0]["decision"], "fix")
+
+    def test_an_old_closed_incident_says_nothing_was_saved(self):
+        self.ai = AiLab()
+        self.close_all()
+        self.assertTrue(all(e["ai"] is None and e["ai_log"] == [] for e in self.events()["events"]))
+        self.assertIn("chưa được lưu ở thời điểm đó", PAGE.read_text(encoding="utf-8"))
+
+    def test_facts_around_an_incident_are_listed_without_a_cause(self):
+        self.ai = AiLab()
+        self.ai.conn.execute("INSERT INTO remediations (incident_id, node, check_code, started_at, finished_at, outcome, audit_id) "
+                             "VALUES (2, 'r1', 'router.subinterface', ?, ?, 'fixed', 9)", (iso(16), iso(25)))
+        self.close_all()
+        by_id = {e["id"]: e for e in self.events()["events"]}
+        self.assertEqual(by_id[1]["same_time"], [2])
+        self.assertEqual([x["incident_id"] for x in by_id[1]["other_fixes"]], [2])
+        self.assertEqual(by_id[1]["resolved_by"], "other")           # không gán công cho lần sửa của #2
+        self.assertEqual(by_id[2]["other_fixes"], [])
+
+    def test_the_status_says_whether_the_model_fits_this_network_with_no_incident_open(self):
+        self.ai = AiLab()
+        ok = webdata.overview(self.ai.conn, now=NOW, db_path=self.ai.path)["ai"]
+        self.assertEqual((ok["on"], ok["state"], len(ok["model"]["id"])), (True, "ok", 12))
+        with mock.patch("netauto.dataset.feature_names", return_value=["khác"]):
+            bad = webdata.overview(self.ai.conn, now=NOW, db_path=self.ai.path)["ai"]
+            self.close_all()
+            self.assertFalse(self.events()["ai"]["on"])              # không còn sự cố mở vẫn phải nói AI đang nghỉ
+        self.assertEqual((bad["on"], bad["state"]), (False, "mismatch"))
+
     def test_without_db_path_nothing_changes(self):
         self.ai = AiLab()
         d = self.events(db_path=False)
@@ -118,7 +165,7 @@ class TestPage(unittest.TestCase):
         self.assertIn("aiSentence(e.ai)", card)
         self.assertIn("e.ai.held", card)
         start = self.html.index("function storySteps")             # Ngày 64: ý kiến AI nằm ở bước Phân tích nguyên nhân
-        self.assertIn("aiSentence(e.ai)", self.html[start:start + 2500])
+        self.assertIn("aiSentence(view)", self.html[start:start + 2800])
         start = self.html.index("function renderAdvice")
         self.assertIn("a.ai", self.html[start:start + 1500])
 

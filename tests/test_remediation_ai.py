@@ -5,9 +5,10 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
-from netauto import incidents, maintenance, rca_live, service
+from netauto import audit, incidents, maintenance, rca_live, service
 from netauto import remediation as rem
 
 T0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
@@ -141,6 +142,76 @@ class TestCycleWithAi(unittest.TestCase):
         finally:
             conn.close()
         self.assertEqual(self.calls, ["r1"])
+
+
+class TestEvidence(TestCycleWithAi):
+    """P1: AI nói gì và bộ tự sửa quyết gì phải còn lại trong CSDL, đúng lúc đó."""
+
+    def rows(self):
+        c = sqlite3.connect(self.path)
+        try:
+            return c.execute("SELECT incident_id, stage, decision, label, confidence, intent_sha FROM ai_opinions ORDER BY id").fetchall()
+        finally:
+            c.close()
+
+    def audits(self):
+        c = sqlite3.connect(self.path)
+        try:
+            return c.execute("SELECT actor, nodes, detail FROM audit WHERE result = ?", (rem.HOLD_RESULT,)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        finally:
+            c.close()
+
+    def test_a_fix_leaves_the_first_opinion_and_the_decision(self):
+        def run(node, db):
+            self.assertEqual([r[2] for r in self.rows()], [None, "fix"])      # đã lưu TRƯỚC khi chạy lệnh
+            return TestCycleWithAi.run_fake(self, node, db)
+        self.run_fake = run
+        self.cycle(self.ai_says(rca_live.AGREE, label="r1-subif-down"))
+        rows = self.rows()
+        self.assertEqual([r[:4] for r in rows], [(1, "first", None, "r1-subif-down"), (1, "decision", "fix", "r1-subif-down")])
+        self.assertEqual((rows[1][4], len(rows[1][5])), (0.95, 12))
+        self.assertEqual(self.audits(), [])
+
+    def test_a_long_hold_is_one_decision_and_one_audit_line(self):
+        for _ in range(4):
+            self.cycle(self.ai_says(rca_live.DISAGREE))
+        self.assertEqual([r[1:3] for r in self.rows()], [("first", None), ("decision", "hold")])
+        audits = self.audits()
+        self.assertEqual([a[:2] for a in audits], [("netauto-remediation", "r1")])
+        self.assertIn("0.95", audits[0][2])
+        c = audit.connect(self.path)
+        self.assertTrue(audit.verify(c)[0])
+        c.close()
+
+    def test_changing_its_mind_is_a_new_row_and_the_old_one_stays(self):
+        self.cycle(self.ai_says(rca_live.DISAGREE))
+        self.cycle(self.ai_says(rca_live.DISAGREE, confidence=0.4))
+        self.assertEqual([r[2] for r in self.rows()], [None, "hold", "fix"])
+        self.assertEqual([r[4] for r in self.rows()], [0.95, 0.95, 0.4])
+
+    def test_no_opinion_is_recorded_as_no_opinion(self):
+        self.cycle(lambda conn, rows, db: ({}, "chưa có mô hình"))
+        c = sqlite3.connect(self.path)
+        self.assertEqual(c.execute("SELECT stage, decision, label, note FROM ai_opinions").fetchall(),
+                         [("decision", "fix", None, "chưa có mô hình")])
+        c.close()
+
+    def test_rows_cannot_be_rewritten(self):
+        self.cycle(self.ai_says(rca_live.DISAGREE))
+        c = sqlite3.connect(self.path)
+        for sql in ("UPDATE ai_opinions SET confidence = 1", "DELETE FROM ai_opinions"):
+            with self.assertRaises(sqlite3.DatabaseError):
+                c.execute(sql)
+        c.close()
+
+    def test_a_failing_evidence_store_never_stops_the_fixer(self):
+        with mock.patch("netauto.aistore.add", side_effect=sqlite3.OperationalError("đĩa đầy")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.cycle(self.ai_says(rca_live.AGREE, label="r1-subif-down"))
+        self.assertEqual(self.calls, ["r1"])
+        self.assertIn("không lưu được bằng chứng AI", out.getvalue())
 
 
 class TestLoopStartupLine(unittest.TestCase):

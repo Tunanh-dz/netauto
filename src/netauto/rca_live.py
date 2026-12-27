@@ -40,6 +40,7 @@ Chạy:  python3 -m netauto.rca_live --train [--data ds.json]   huấn luyện v
        python3 -m netauto.rca_live --evaluate [--k 3]        đo giá trị của phanh trên đề thi
 """
 import argparse
+import hashlib
 import json
 import os
 import pickle
@@ -177,13 +178,38 @@ def load(path: str) -> dict:
         return _CACHE["bundle"]
     try:
         with open(path, "rb") as fh:
-            bundle = pickle.load(fh)
+            raw = fh.read()
+        bundle = pickle.loads(raw)
     except Exception as exc:                    # noqa: BLE001 - file hỏng không được làm sập ai cả
         raise ModelError(f"không đọc được mô hình {path}: {type(exc).__name__}") from None
     if not isinstance(bundle, dict) or bundle.get("format") != FORMAT:
         raise ModelError(f"mô hình {path} khác định dạng; huấn luyện lại bằng --train")
-    _CACHE.update(key=(path, stamp), bundle=bundle)
+    _CACHE.update(key=(path, stamp), bundle=bundle, id=hashlib.sha256(raw).hexdigest()[:12])
     return bundle
+
+
+def model_info(db_path: str) -> dict:
+    """Mã và thời điểm huấn luyện của mô hình đang dùng (ném ModelError nếu không dùng được)."""
+    b = load(model_path(db_path))
+    return {"id": _CACHE["id"], "trained_at": b["trained_at"], "samples": b["samples"], "labels": len(b["labels"])}
+
+
+def status(db_path: str, intent: dict | None = None) -> dict:
+    """AI có chạy được với mạng HIỆN TẠI không; hỏi được cả khi không có sự cố nào.
+    state: ok | missing (chưa có hoặc hỏng file) | mismatch (mạng đã khác lúc huấn luyện)."""
+    try:
+        bundle, model = load(model_path(db_path)), model_info(db_path)
+    except ModelError as exc:
+        return {"on": False, "state": "missing", "note": str(exc), "model": None}
+    try:
+        same = bundle["feature_names"] == dataset.feature_names(intent or load_intent())
+    except Exception as exc:                    # noqa: BLE001 - intent đang hỏng thì cũng không có ý kiến AI
+        return {"on": False, "state": "mismatch", "note": f"không đọc được intent: {exc}", "model": model}
+    if not same:
+        return {"on": False, "state": "mismatch", "model": model,
+                "note": "mạng hiện tại khác mạng lúc huấn luyện (thêm hoặc bớt thiết bị, luồng đo) nên AI tạm nghỉ; "
+                        "luật và tự sửa vẫn chạy"}
+    return {"on": True, "state": "ok", "note": None, "model": model}
 
 
 # ---------------------------------------------------------------- ý kiến
@@ -286,6 +312,9 @@ def status_line(db_path: str) -> str:
         b = load(model_path(db_path))
     except ModelError as exc:
         return f"Phanh AI: tắt ({exc}). Bộ tự sửa chạy như cũ."
+    st = status(db_path)
+    if not st["on"]:
+        return f"Phanh AI: tắt ({st['note']}). Bộ tự sửa chạy như cũ."
     return (f"Phanh AI: bật (Random Forest, {b['samples']} mẫu, {len(b['labels'])} nhãn, "
             f"huấn luyện {b['trained_at'][:16]}; phanh khi bất đồng và tin cậy ≥ {MIN_CONFIDENCE:.0%}).")
 

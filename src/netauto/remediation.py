@@ -21,7 +21,8 @@ import sys
 import time
 from dataclasses import dataclass
 
-from netauto import db, incidents, maintenance, runs, service
+from netauto import audit, db, incidents, maintenance, runs, service
+from netauto.intent import INTENT_PATH
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS remediations (
@@ -99,6 +100,7 @@ APPLY_TIMEOUT_S = 300      # apply tối đa 5 phút (bình thường 30–60 gi
 WAIT_CLOSED_S = 45         # sau khi apply xong, đợi monitor đóng sự cố tối đa chừng này
 POLL_S = 2
 OUTPUT_TAIL = 600          # chỉ lưu phần cuối đầu ra của apply
+HOLD_RESULT = "AI HOÃN TỰ SỬA"      # dòng kiểm toán, một lần cho mỗi sự cố bị hoãn
 VETO_PREFIX = "AI phanh:"  # = rca_live.VETO_PREFIX (test giữ hai bên khớp); không nạp rca_live ở đây
 
 OUTCOME_BY_CODE = {1: "failed", 2: "failed", 3: "refused", 4: "rolled_back", 5: "refused"}
@@ -332,6 +334,65 @@ def ask_ai(conn, rows, db_path: str):
     return rca_live.opinions_for(conn, rows, db_path)
 
 
+AI_MAX_ROOTS = 20
+
+
+def ai_opinions(conn, open_rows, db_path: str, policy: Policy = POLICY, ai=None):
+    """({id: ý kiến}, ghi chú) cho các sự cố GỐC đang mở, sự cố sửa được xếp trước. Không bao giờ ném lỗi."""
+    if not policy.ai_brake:
+        return {}, "phanh AI đang tắt"
+    rows = sorted((r for r in open_rows if r.get("root_id") is None),
+                  key=lambda r: ((r["check_code"], r["kind"]) not in REMEDIABLE, r["id"]))[:AI_MAX_ROOTS]
+    if not rows:
+        return {}, None
+    try:
+        return (ai or ask_ai)(conn, rows, db_path)
+    except Exception as exc:            # noqa: BLE001 - phanh hỏng không được làm hỏng bộ tự sửa
+        return {}, f"AI lỗi: {type(exc).__name__}"
+
+
+def remember(conn, db_path: str, at: str, ops: dict, note, decisions) -> None:
+    """Lưu bằng chứng AI TRƯỚC khi hành động, và ghi một dòng kiểm toán khi AI hoãn. Lỗi ghi chỉ báo ra log:
+    bằng chứng thiếu còn hơn bộ tự sửa đứng lại."""
+    from netauto import aistore, rca_live
+    try:
+        aistore.ensure_schema(conn)
+        try:
+            model = rca_live.model_info(db_path)
+        except rca_live.ModelError:
+            model = None
+        sha = audit.new_entry(INTENT_PATH, None, False, "", 0, 0, {})["intent_sha"]
+        saved = aistore.rows_for(conn, {*ops, *(x.incident_id for x in decisions)})
+        common = {"model": model, "intent_sha": sha}
+        for iid, op in ops.items():
+            if not any(r["stage"] == aistore.FIRST for r in saved.get(iid, [])):
+                aistore.add(conn, iid, aistore.FIRST, at, op, **common)
+        for x in decisions:
+            held = x.why.startswith(VETO_PREFIX)
+            if x.action != "fix" and not held:
+                continue
+            what = aistore.HOLD if held else aistore.FIX
+            past = [r["decision"] for r in saved.get(x.incident_id, []) if r["stage"] == aistore.DECISION]
+            if held and past and past[-1] == aistore.HOLD:
+                continue                          # vẫn đang hoãn: không ghi lặp mỗi 5 giây
+            op = ops.get(x.incident_id)
+            aistore.add(conn, x.incident_id, aistore.DECISION, at, op, decision=what, reason=x.why,
+                        note=None if op else (note or "chưa có vòng giám sát nào thu đủ"), **common)
+            if held and aistore.HOLD not in past:
+                c = audit.connect(db_path)
+                try:
+                    entry = audit.new_entry(INTENT_PATH, {x.node}, False, HOLD_RESULT, 0, 0, {
+                        "incident": x.incident_id, "check": x.check_code, "ai": rca_live.label_text(op["label"]),
+                        "confidence": round(op["confidence"], 3), "rule": op.get("rule_label"), "why": x.why,
+                        "model": (model or {}).get("id")})
+                    entry["actor"] = ACTOR
+                    audit.record(c, entry)
+                finally:
+                    c.close()
+    except Exception as exc:            # noqa: BLE001
+        _log(f"CẢNH BÁO: không lưu được bằng chứng AI ({type(exc).__name__}: {exc})")
+
+
 def ai_veto(conn, open_rows, db_path: str, policy: Policy = POLICY, ai=None):
     """Hàm veto cho decide(), hoặc None khi tắt phanh. AI lỗi thì không phanh (không bao giờ ném)."""
     if not policy.ai_brake:
@@ -363,8 +424,11 @@ def cycle(conn, db_path: str, *, run=run_apply, now=maintenance.now,
     history = list_history(conn)
     frozen = frozen_nodes(maintenance.windows_at(conn, at))
     open_rows = incidents.open_incidents(conn)
-    veto = ai_veto(conn, open_rows, db_path, policy, ai)
-    decisions = decide(open_rows, history, at, policy, frozen, veto=veto)
+    from netauto import rca_live
+    ops, ai_note = ai_opinions(conn, open_rows, db_path, policy, ai)
+    decisions = decide(open_rows, history, at, policy, frozen, veto=lambda r: rca_live.veto_reason(ops.get(r["id"])))
+    if policy.ai_brake and open_rows:
+        remember(conn, db_path, at, ops, ai_note, decisions)
     fixes = [x for x in decisions if x.action == "fix"]
     if not fixes:
         held = [x for x in decisions if x.why.startswith(VETO_PREFIX)]

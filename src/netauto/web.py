@@ -226,7 +226,7 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
 
     @app.get("/api/status")
     def status():
-        return query(webdata.overview)
+        return query(webdata.overview, db_path=db_path, intent_path=intent_path)
 
     @app.get("/api/nodes")
     def nodes():

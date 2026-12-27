@@ -72,7 +72,7 @@ def new_entry(intent_path, nodes, prune, result, exit_code, duration_s, detail: 
         "prune": int(bool(prune)),
         "result": result,
         "exit_code": int(exit_code),
-        "duration_s": round(duration_s, 2),
+        "duration_s": round(float(duration_s), 2),     # số nguyên đọc lại từ CSDL thành 0.0, băm sẽ lệch
         "detail": json.dumps(detail, ensure_ascii=False),
     }
 
