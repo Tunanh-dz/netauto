@@ -49,7 +49,7 @@ class TestFixState(Base):
         body = self.fn("statusOf")
         self.assertLess(body.index("!f.finished_at"), body.index('"fixed"'))
         flow = self.fn("flowResult")                                  # thay đổi mạng: chỉ "Đạt" khi máy chủ trả ok
-        self.assertIn('if (d.ok) return setFlow(mode, 5, "ok", "Đạt"', flow)
+        self.assertIn('if (d.ok) return setFlow(mode, 5, "ok", proof || "Đạt"', flow)
         self.assertIn("d.partial", flow)
 
 class TestHowAnIncidentEnded(Base):

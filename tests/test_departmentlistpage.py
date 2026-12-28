@@ -15,6 +15,18 @@ class TestDepartmentList(unittest.TestCase):
         for element_id in ("dp-list", "dr-result", "btn-dr-confirm"):
             self.assertIn('id="%s"' % element_id, self.html)
 
+    def test_removal_preview_is_never_below_the_fold(self):
+        # sinh viên thấy 28/12: bấm Xóa ở bảng mà phần xem trước nằm khuất bên dưới
+        at = [self.html.index(x) for x in ('id="chg-flow"', 'id="dr-result"', 'id="btn-dr-confirm"', 'id="btn-dr-cancel"', '<div class="chgcols">')]
+        self.assertEqual(at, sorted(at))                    # ngay dưới các bước, trên hai cột
+        show = self.html[self.html.index("function drShow("):self.html.index("function refreshDepartments")]
+        self.assertIn('reveal($("chg-flow"))', show)
+        self.assertIn("function drClose() { drReset(); clear(", self.html)
+
+    def test_removal_impact_uses_the_fields_the_server_sends(self):
+        body = self.html[self.html.index("function impactOfDept("):self.html.index("function impactOfIntent(")]
+        self.assertIn("names: spec.hosts || []", body)      # máy chủ trả "hosts", không có "host": từng hiện "undefined, VLAN 45"
+
     def test_uses_endpoints(self):
         self.assertIn("/api/departments", self.html)
         self.assertIn("/api/department/remove/preview", self.html)
@@ -32,7 +44,7 @@ class TestDepartmentList(unittest.TestCase):
         # 28/12: danh sách phòng nằm cạnh sơ đồ tác động, chỉ hiện ở mục Thêm, xóa phòng ban
         start = self.html.index('<aside class="chgside">')
         box = self.html[self.html.index('data-mode="add"', start):self.html.index("</aside>", start)]
-        for element_id in ("dp-count", "dp-list", "dr-result", "btn-dr-confirm"):
+        for element_id in ("dp-count", "dp-list"):
             self.assertIn('id="%s"' % element_id, box)
         self.assertIn('$("dp-count").textContent', self.js)
 

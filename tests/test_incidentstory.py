@@ -144,6 +144,12 @@ class TestSystemAndAiAreApart(Base):
         self.assertIn('"/api/incidents/" + id + "/advice"', body)
         self.assertIn("Sự cố này cũ hơn", body)
 
+    def test_a_flow_seen_slow_then_lost_counts_once(self):
+        # #5723: hai luồng, mỗi luồng ghi hai lần, từng bị đếm thành bốn
+        body = self.fn("hurtFlows")
+        self.assertIn('f.src + ">" + f.dst', body)
+        self.assertIn("o.lost = o.lost || f.lost", body)
+
     def test_confidence_is_rounded_in_one_place(self):
         # lỗi 61: 99.5% chỗ này, 100% chỗ kia
         self.assertNotIn("Math.round(a.confidence * 100)", self.html)

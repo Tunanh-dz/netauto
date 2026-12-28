@@ -809,6 +809,7 @@
   input[type="file"]::file-selector-button { min-height: 36px; margin-right: 10px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--idle-bg); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
   .lastclosed { margin: 22px 0 12px; font-size: 18px; } .evempty { border-left-width: 1px; border-color: var(--line); background: var(--card); } .evempty .etitle { color: var(--ok); }
   html { color-scheme: dark; } html[data-theme="light"] { color-scheme: light; } #ev-old { margin-bottom: 16px; } .oldinc .cardhead .grow { flex: 1; }
+  #chg-flow, #dr-panel, #dp-result, #in-result, #net-detail { scroll-margin-top: 84px; scroll-margin-bottom: 20px; } #dr-panel { margin-bottom: 18px; } #dr-panel:focus { outline: none; } #dr-panel .toolbar { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -1173,6 +1174,10 @@
 
     <div class="subpane" data-sub="dept">
       <ol class="chgflow" id="chg-flow" aria-label="Các bước của thay đổi này"></ol>
+      <div class="modepane" data-mode="add"><section id="dr-panel" tabindex="-1" aria-label="Xóa phòng ban" hidden>
+        <div id="dr-result" aria-live="polite"></div>
+        <div class="toolbar"><button class="btn danger" id="btn-dr-confirm" type="button" hidden>Xác nhận xóa</button><button class="btn" id="btn-dr-cancel" type="button">Hủy</button></div>
+      </section></div>
       <div class="chgcols">
         <div class="chgmain">
           <div class="modepane" data-mode="add">
@@ -1261,8 +1266,6 @@
           <section class="modepane" data-mode="add">
             <h3 class="chgsec">Phòng ban hiện có <span class="muted" id="dp-count"></span></h3>
       <div class="tablewrap"><table id="dp-list"></table></div>
-      <div id="dr-result" aria-live="polite"></div>
-      <div class="toolbar" style="margin-top:10px"><button class="btn danger" id="btn-dr-confirm" hidden>Xác nhận xóa</button></div>
       <div class="muted" style="margin-top:8px">Bốn phòng của mạng gốc bị khóa. Chỉ xóa được phòng đã thêm ở trang này.</div>
           </section>
           <section class="modepane" data-mode="intent" hidden>
@@ -2323,10 +2326,18 @@ function whoDecides(e, s) {
   return box;
 }
 // Luồng nào bị ảnh hưởng, đọc từ các sự cố luồng đã ghi; đường đi suy ra từ sơ đồ hiện tại
-function hurtFlows(e) {
+function flowRecords(e) {
   return [e].concat(e.symptoms).filter(function (x) { return x.category === "flow"; }).map(function (x) {
     var m = /luồng (\S+) → (\S+)\s*(.*)/.exec(x.message); return m ? {src: m[1], dst: m[2], lost: /mất kết nối/.test(x.message), closed: x.closed_at} : null;
-  }).filter(Boolean);
+  }).filter(Boolean);}
+// Một luồng có thể được ghi hai lần (chậm trước, mất hẳn sau): gộp theo cặp máy, giữ mức nặng nhất và lúc hết lỗi muộn nhất.
+function hurtFlows(e) {
+  var by = {}, out = [];
+  flowRecords(e).forEach(function (f) {
+    var k = f.src + ">" + f.dst, o = by[k]; if (!o) { by[k] = f; out.push(f); return; }
+    o.lost = o.lost || f.lost; o.closed = !o.closed || !f.closed ? null : o.closed > f.closed ? o.closed : f.closed;
+  });
+  return out;
 }
 function flowCard(e, s) {
   var flows = hurtFlows(e), c = el("section", "card flowcard"), head = el("div", "cardhead"), done = flows.length && flows.every(function (f) { return f.closed; }), after = !!evState.after[e.id] && done, ports = evState.ports;
@@ -3982,8 +3993,8 @@ function drawFlow() {
     li.appendChild(el("b", "", name)); li.appendChild(el("span", "", (i === f.at && f.note) || f.notes[i] || (i < f.at ? "Xong" : plain[i]))); ol.appendChild(li);
   });
 }
-function flowResult(mode, d) {          // kết quả thật của lần áp dụng: máy chủ nói hỏng ở khâu nào
-  if (d.ok) return setFlow(mode, 5, "ok", "Đạt", {4: "Đã áp dụng"});
+function flowResult(mode, d, proof) {          // kết quả thật của lần áp dụng: máy chủ nói hỏng ở khâu nào
+  if (d.ok) return setFlow(mode, 5, "ok", proof || "Đạt", {4: "Đã áp dụng"});
   if (d.partial) return setFlow(mode, 5, "warn", "Chưa đạt đủ, xem bên dưới", {4: "Đã áp dụng"});
   setFlow(mode, d.stage === "kế hoạch" ? 2 : 4, "bad", "Không thành công");
 }
@@ -3992,7 +4003,10 @@ var chgImpact = {add: null, intent: null, design: null};
 function setImpact(mode, x) { chgImpact[mode] = x; if (mode === chgMode) drawImpact(); }
 function impactOfDept(spec, kind) {
   var x = {title: kind === "gone" ? "Sẽ gỡ" : "Sẽ thay đổi", direct: [spec.router, spec.switch].filter(Boolean), hurt: [], edge: {a: spec.router, b: spec.switch}, text: [], state: "plan"};
-  x[kind === "gone" ? "gone" : "add"] = {name: spec.host, sw: spec.switch, label: kind === "gone" ? "" : spec.host_ip.split("/")[0], port: spec.port, vlan: spec.vlan};
+  if (kind === "gone") {
+    x.gone = {names: spec.hosts || [], vlan: spec.vlan, at: []}; x.edge = null;
+    if (net.data) net.data.links.forEach(function (l) { var h = x.gone.names.indexOf(l.a) >= 0 ? [l.b, l.b_port] : x.gone.names.indexOf(l.b) >= 0 ? [l.a, l.a_port] : null; if (!h) return; x.gone.at.push(h.join(" ")); if (x.direct.indexOf(h[0]) < 0) x.direct.push(h[0]); x.edge = {a: spec.router, b: h[0]}; });
+  } else x.add = {name: spec.host, sw: spec.switch, label: spec.host_ip.split("/")[0], port: spec.port, vlan: spec.vlan};
   if (spec.dhcp && net.data) { x.direct = x.direct.concat(net.data.nodes.filter(function (n) { return n.role === "server"; }).map(function (n) { return n.name; })); x.hurt = net.data.nodes.filter(function (n) { return n.role === "client"; }).map(function (n) { return n.name; }); x.why = "xin địa chỉ và tra tên gián đoạn ngắn khi DHCP/DNS khởi động lại"; }
   return x;
 }
@@ -4021,9 +4035,9 @@ function drawImpact() {
   routers.forEach(function (n, i) { var kid = switches.filter(function (w) { return up[w.name] === n.name || d.links.some(function (l) { return (l.a === n.name && l.b === w.name) || (l.b === n.name && l.a === w.name); }); }); pos[n.name] = {x: kid.length ? kid.reduce(function (a, w) { return a + pos[w.name].x; }, 0) / kid.length : W / routers.length * (i + 0.5), y: 28, r: 18}; });
   var done = x && x.state === "done" ? " done" : "";
   function line(a, b, cls) { var p = pos[a], q = pos[b]; if (!p || !q) return; var flat = p.y === q.y; if (!flat && p.y > q.y) { var t = p; p = q; q = t; } svg.appendChild(svgEl("line", {x1: p.x + (flat ? (q.x > p.x ? 20 : -20) : 0), y1: p.y + (flat ? 0 : p.r + 2), x2: q.x - (flat ? (q.x > p.x ? 20 : -20) : 0), y2: q.y - (flat ? 0 : q.r + 2), "class": cls})); }
-  d.links.forEach(function (l) { var isEdge = x && x.edge && ((l.a === x.edge.a && l.b === x.edge.b) || (l.b === x.edge.a && l.a === x.edge.b)); line(l.a, l.b, x && x.gone && (l.a === x.gone.name || l.b === x.gone.name) ? "gone" : isEdge ? "direct" : ""); });
+  d.links.forEach(function (l) { var isEdge = x && x.edge && ((l.a === x.edge.a && l.b === x.edge.b) || (l.b === x.edge.a && l.a === x.edge.b)); line(l.a, l.b, x && x.gone && (x.gone.names.indexOf(l.a) >= 0 || x.gone.names.indexOf(l.b) >= 0) ? "gone" : isEdge ? "direct" : ""); });
   ends.forEach(function (e) { if (e.fresh) line(e.sw, e.n, "new" + done); });
-  function mark(name) { return !x ? "" : x.gone && x.gone.name === name ? "gone" : x.add && x.add.name === name ? "new" + done : x.direct.indexOf(name) >= 0 ? "direct" : x.hurt.indexOf(name) >= 0 ? "hurt" : ""; }
+  function mark(name) { return !x ? "" : x.gone && x.gone.names.indexOf(name) >= 0 ? "gone" : x.add && x.add.name === name ? "new" + done : x.direct.indexOf(name) >= 0 ? "direct" : x.hurt.indexOf(name) >= 0 ? "hurt" : ""; }
   routers.concat(switches).concat(ends.map(function (e) { return e.node; })).forEach(function (n) {
     var p = pos[n.name], g = svgEl("g", {"class": mark(n.name)}), k = p.r / 15, side = n.role === "router" || n.role === "switch"; g.appendChild(svgEl("title", {}, n.name)); g.appendChild(svgEl("rect", {x: p.x - p.r, y: p.y - p.r, width: p.r * 2, height: p.r * 2, rx: 7}));
     g.appendChild(svgEl("path", {d: netIcon(n), transform: "translate(" + (p.x - 9 * k) + "," + (p.y - 9 * k) + ") scale(" + 0.75 * k + ")"}));
@@ -4033,7 +4047,7 @@ function drawImpact() {
   var sc = el("div", "netscroll"); sc.appendChild(svg); box.appendChild(sc);
   if (!x) { box.appendChild(el("p", "flownote", "Bấm Xem trước để thấy thay đổi đụng tới thiết bị nào.")); return; }
   var dl = el("dl", "ilist"); function row(key, k, v) { var dt = el("dt"); if (key) dt.appendChild(el("i", "key " + key)); dt.appendChild(document.createTextNode(k)); dl.appendChild(dt); dl.appendChild(el("dd", "", v)); }
-  if (x.add) row("new", x.state === "done" ? "Đã thêm" : "Thêm mới", x.add.name + ", " + x.add.label + ", cổng " + x.add.sw + " " + x.add.port); if (x.gone) row("gone", "Gỡ bỏ", x.gone.name + ", VLAN " + x.gone.vlan);
+  if (x.add) row("new", x.state === "done" ? "Đã thêm" : "Thêm mới", x.add.name + ", " + x.add.label + ", cổng " + x.add.sw + " " + x.add.port); if (x.gone) row("gone", x.state === "done" ? "Đã gỡ" : "Gỡ bỏ", "VLAN " + x.gone.vlan + (x.gone.names.length ? ", máy " + x.gone.names.join(", ") : "") + (x.gone.at.length ? ", cổng " + x.gone.at.join(", ") : ""));
   row("direct", "Cấu hình trực tiếp", x.direct.length ? x.direct.join(", ") : "không có thiết bị nào"); if (x.hurt.length) row("hurt", "Bị ảnh hưởng", x.hurt.join(", ") + ": " + x.why); if (x.vlans) row("", "Dải DHCP đổi", "VLAN " + x.vlans.join(", "));
   box.appendChild(dl); if (x.note) box.appendChild(el("p", "flownote", x.note));
 }
@@ -4385,7 +4399,7 @@ function initIntent() {
     var text = $("in-text").value;
     inReset(); busy(buttons, true); clear($("in-result")); setFlow("intent", 2, "now", "Đang lập kế hoạch"); setImpact("intent", null); inBox("Đang kiểm tra và lập kế hoạch...", "info");
     postJSON("/api/intent/preview", {text: text}).then(function (p) {
-      renderIntentPreview(p); if (p.unchanged) setFlow("intent", null); else if (p.ok) { setFlow("intent", 3, "now", "Chờ bạn xác nhận", {2: p.changes.length + " thay đổi"}); setImpact("intent", impactOfIntent(p)); } else setFlow("intent", 2, "bad", "Chưa nạp được");
+      renderIntentPreview(p); reveal($("in-result")); if (p.unchanged) setFlow("intent", null); else if (p.ok) { setFlow("intent", 3, "now", "Chờ bạn xác nhận", {2: p.changes.length + " thay đổi"}); setImpact("intent", impactOfIntent(p)); } else setFlow("intent", 2, "bad", "Chưa nạp được");
       if (p.ok && !p.unchanged) { inPlanned = text; inBaseSha = p.current_sha; }
     }).catch(function (e) { clear($("in-result")); inBox("Không xem trước được: " + e.message, "bad"); setFlow("intent", 2, "bad", "Không xem trước được"); })
       .then(function () { busy(buttons, false); });
@@ -4396,7 +4410,7 @@ function initIntent() {
     var text = inPlanned;
     busy(buttons, true); $("in-confirm").hidden = true; clear($("in-result")); inBox("Đang nạp và áp dụng, có thể mất một phút. Chưa có kết quả cho tới khi kiểm chứng xong.", "info"); setFlow("intent", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.intent) { chgImpact.intent.title = "Đang thay đổi"; drawImpact(); }
     postJSON("/api/intent/load", {text: text, confirm: true, prune: $("in-prune").checked, note: $("in-note").value, base_sha: inBaseSha})
-      .then(function (d) { renderIntentLoad(d); flowResult("intent", d); if (chgImpact.intent) { chgImpact.intent.title = d.ok ? "Đã thay đổi" : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : "Thay đổi không thành công"; chgImpact.intent.state = d.ok ? "done" : "plan"; } net.stale = true; drawImpact(); })
+      .then(function (d) { renderIntentLoad(d); reveal($("chg-flow")); flowResult("intent", d); if (chgImpact.intent) { chgImpact.intent.title = d.ok ? "Đã thay đổi" : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : "Thay đổi không thành công"; chgImpact.intent.state = d.ok ? "done" : "plan"; } net.stale = true; drawImpact(); })
       .catch(function (e) { clear($("in-result")); inBox("Không nạp được: " + e.message, "bad"); setFlow("intent", 4, "bad", "Không nạp được"); })
       .then(function () { inReset(); busy(buttons, false); refreshIntentVersions().catch(function () {}); refreshActionsHub(); });
   });
@@ -4458,7 +4472,7 @@ function dpValues() {
 }
 function dpReset() { dpPlanned = null; $("btn-dp-create").hidden = true; }
 function deptDone(d) {                   // sau khi thêm hoặc xóa: đọc lại sơ đồ và phiên bản intent, vì tệp intent đã khác (lỗi 64)
-  flowResult("add", d); if (chgImpact.add) { chgImpact.add.title = d.ok ? "Đã thay đổi" : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : "Thay đổi không thành công"; chgImpact.add.state = d.ok ? "done" : "plan"; }
+  flowResult("add", d, chgImpact.add && chgImpact.add.gone ? "Đã gỡ, đọc lại khớp intent" : "Phòng mới đã thông"); if (chgImpact.add) { chgImpact.add.title = d.ok ? (chgImpact.add.gone ? "Đã gỡ" : "Đã thay đổi") : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : "Thay đổi không thành công"; chgImpact.add.state = d.ok ? "done" : "plan"; }
   net.stale = true; refreshActionsHub(); drawImpact(); refreshIntentVersions().catch(function () {});
 }
 function dpShow(title, tone, lines, cmds) {
@@ -4481,14 +4495,14 @@ function initDepartment() {
     $(id).addEventListener("input", function () { dpReset(); setFlow("add", 1, "now", "Đang điền"); setImpact("add", null); });
   });
   $("btn-dp-preview").addEventListener("click", function () {
-    dpReset(); drReset(); clear($("dr-result")); setFlow("add", 2, "now", "Đang lập kế hoạch", {1: aiFilled ? "Trợ lý điền sẵn" : "Điền tay"}); setImpact("add", null);
+    dpReset(); drClose(); setFlow("add", 2, "now", "Đang lập kế hoạch", {1: aiFilled ? "Trợ lý điền sẵn" : "Điền tay"}); setImpact("add", null);
     $("btn-dp-preview").disabled = true;
     postJSON("/api/department/preview", dpValues()).then(function (d) {
       if (!d.ok) { dpShow("Chưa thể tạo", "bad", d.errors); setFlow("add", 2, "bad", "Chưa tạo được"); return; }
       dpPlanned = dpValues();
       dpShow("Hệ thống sẽ làm (chưa thay đổi gì)", "info", d.summary, d.commands);
       setFlow("add", 3, "now", "Chờ bạn xác nhận", {2: "Đã có kế hoạch"}); setImpact("add", impactOfDept(d.spec, "new"));
-      $("btn-dp-create").hidden = false;
+      $("btn-dp-create").hidden = false; reveal($("dp-result"), "nearest");
     }).catch(function (e) { dpShow("Không xem trước được", "bad", [e.message]); setFlow("add", 2, "bad", "Không xem trước được"); })
       .then(function () { $("btn-dp-preview").disabled = false; });
   });
@@ -4501,7 +4515,8 @@ function initDepartment() {
       var lines = d.steps.map(function (s) { return (s.ok ? "✓ " : "✕ ") + s.label + (s.ok || !s.output ? "" : ": " + s.output); });
       if (d.advice) lines.push("Cần làm thêm: " + d.advice);
       dpShow(d.ok || d.partial ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : d.partial ? "warn" : "bad", lines);
-      deptDone(d); refresh(); refreshDepartments();
+      deptDone(d); refresh(); refreshDepartments(); reveal($("dp-result"), "nearest");
+      if (d.ok) { $("dp-name").value = ""; $("dp-vlan").value = ""; aiFilled = null; }
     }).catch(function (e) { dpShow("Không tạo được", "bad", [e.message]); setFlow("add", 4, "bad", "Không tạo được"); })
       .then(function () { $("btn-dp-preview").disabled = false; dpPlanned = null; });
   });
@@ -4510,6 +4525,12 @@ function initDepartment() {
 // ---- 32F: danh sách phòng ban và xóa
 var drPlanned = null;
 function drReset() { drPlanned = null; $("btn-dr-confirm").hidden = true; }
+function drClose() { drReset(); clear($("dr-result")); $("dr-panel").hidden = true; }
+// Đưa phần vừa đổi vào tầm mắt nếu đang nằm ngoài màn hình; đang thấy rồi thì không cuộn
+function reveal(e, block) {
+  var q = e.getBoundingClientRect(), calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (q.top < 70 || q.bottom > window.innerHeight) e.scrollIntoView({block: block || "start", behavior: calm ? "auto" : "smooth"});
+}
 function drShow(title, tone, lines, cmds) {
   var box = $("dr-result"); clear(box);
   var c = el("div", "dpbox dp-" + tone);
@@ -4517,7 +4538,8 @@ function drShow(title, tone, lines, cmds) {
   var ul = el("ul", "dplist");
   lines.forEach(function (t) { ul.appendChild(el("li", "", t)); });
   c.appendChild(ul); if (cmds && cmds.length) c.appendChild(inMore("Lệnh sẽ chạy để gỡ máy trạm (" + cmds.length + ")", el("pre", "out", cmds.join("\n"))));
-  box.appendChild(c);
+  box.appendChild(c); $("dr-panel").hidden = false; $("btn-dr-cancel").hidden = false; $("btn-dr-cancel").textContent = tone === "info" ? "Hủy" : "Đóng";
+  reveal($("chg-flow")); $("dr-panel").focus({preventScroll: true});
 }
 function refreshDepartments() {
   return getJSON("/api/departments").then(function (d) {
@@ -4546,7 +4568,7 @@ function previewRemoval(vlan) {
   postJSON("/api/department/remove/preview", {vlan: vlan}).then(function (d) {
     if (!d.ok) { drShow("Không thể xóa", "bad", d.errors); setFlow("add", 2, "bad", "Không xóa được"); return; }
     drPlanned = {vlan: vlan};
-    drShow("Hệ thống sẽ làm (chưa thay đổi gì)", "info", d.summary, d.commands);
+    drShow("Xóa phòng " + d.spec.name + " (VLAN " + d.spec.vlan + "): hệ thống sẽ làm, chưa thay đổi gì", "info", d.summary, d.commands);
     setFlow("add", 3, "now", "Chờ bạn xác nhận", {2: "Đã có kế hoạch"}); setImpact("add", impactOfDept(d.spec, "gone"));
     $("btn-dr-confirm").hidden = false;
   }).catch(function (e) { drShow("Không xem trước được", "bad", [e.message]); });
@@ -4593,7 +4615,7 @@ function aiResult(r) {
   if (d.action === "remove_department" && (r.stage === "ready" || r.stage === "plan")) {
     if (r.stage === "plan") { setFlow("add", 1, "bad", "Vi phạm luật mạng"); return aiShow("Không xóa được VLAN " + d.vlan, "bad", [r.error, meta]); }
     previewRemoval(d.vlan);
-    return aiShow("AI đề xuất xóa VLAN " + d.vlan, "ok", ["Đã mở xem trước ở cột bên phải; kiểm tra rồi bấm Xác nhận xóa.", meta]);
+    return aiShow("AI đề xuất xóa VLAN " + d.vlan, "ok", ["Phần xem trước nằm ngay dưới các bước. Kiểm tra rồi bấm Xác nhận xóa.", meta]);
   }
   var lines = [r.error, meta];
   if (r.stage === "llm" && r.backend.indexOf("gemini") === 0) lines.push("Gợi ý: chọn Llama 3.2 trong máy rồi thử lại (không cần mạng).");
@@ -4615,11 +4637,12 @@ function initAssistant() {
 }
 function initDepartmentList() {
   refreshDepartments();
+  $("btn-dr-cancel").addEventListener("click", function () { drClose(); setFlow("add", null); setImpact("add", null); });
   $("btn-dr-confirm").addEventListener("click", function () {
     if (!drPlanned) return;
     var body = Object.assign({}, drPlanned, {confirm: true});
     drReset();
-    drShow("Đang xóa phòng ban, có thể mất 30 đến 60 giây", "info", ["Chưa có kết quả cho tới khi kiểm chứng xong. Không đóng trang này."]); setFlow("add", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.add) { chgImpact.add.title = "Đang gỡ"; drawImpact(); }
+    drShow("Đang xóa phòng ban, có thể mất 30 đến 60 giây", "info", ["Chưa có kết quả cho tới khi kiểm chứng xong. Không đóng trang này."]); $("btn-dr-cancel").hidden = true; setFlow("add", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.add) { chgImpact.add.title = "Đang gỡ"; drawImpact(); }
     postJSON("/api/department/remove", body).then(function (d) {
       var lines = d.steps.map(function (s) { return (s.ok ? "✓ " : "✕ ") + s.label + (s.ok || !s.output ? "" : ": " + s.output); });
       if (d.advice) lines.push("Cần làm thêm: " + d.advice);
