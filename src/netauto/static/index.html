@@ -158,7 +158,7 @@
   .rrow .rmsg { word-break: break-word; }
   .rrow .rend { font-weight: 600; font-size: 13px; white-space: nowrap; }
   .rrow.ev-fixed .rend { color: var(--ok); } .rrow.ev-crit .rend { color: var(--bad); } .rrow.ev-warn .rend { color: var(--warn); }
-  @media (max-width: 700px) { .rrow { grid-template-columns: 14px 1fr; } .rrow > * { grid-column: 2; } .rrow .rdot { grid-column: 1; grid-row: 1; } }
+  @media (max-width: 700px) { .rrow { grid-template-columns: 14px 1fr; } .rrow > * { grid-column: 2; } .rrow .rdot { grid-column: 1; grid-row: 1; } .rrow .rend { white-space: normal; } }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }   /* thuộc tính hidden phải thắng mọi display khác */
   body { margin: 0; background: var(--bg); color: var(--ink);
@@ -811,6 +811,9 @@
   html { color-scheme: dark; } html[data-theme="light"] { color-scheme: light; } #ev-old { margin-bottom: 16px; } .oldinc .cardhead .grow { flex: 1; }
   .opbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-left-width: 5px; border-radius: 10px; background: var(--card); } .opbar[hidden] { display: none; }
   .opbar.run { border-left-color: var(--accent); } .opbar.ok { border-left-color: var(--ok); } .opbar.warn { border-left-color: var(--warn); } .opbar.bad { border-left-color: var(--bad); } .opbar .grow { flex: 1 1 320px; min-width: 0; } .opbar .grow > * { display: block; }
+  .nline.na { stroke: var(--line); stroke-dasharray: 5 5; } .nnode.na .nicon { background: var(--idle-bg); color: var(--muted); border-color: var(--line); } .nnode.na .nstate, .ndstate.na { color: var(--muted); }
+  .fxnow { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 18px; margin: 0 0 16px; padding: 14px 18px; } .fxnow > div { min-width: 0; } .fxnow span { display: block; color: var(--muted); font-size: 13px; } .fxnow b { display: block; margin: 2px 0; } .fxnow b.ok { color: var(--ok); } .fxnow b.warn { color: var(--warn); } .fxnow b.bad { color: var(--bad); } @media (max-width: 700px) { .fxnow { grid-template-columns: 1fr 1fr; } }
+  .scopeline { margin: 0 0 12px; }
   [data-oplock].locked { opacity: .5; } #dept-switch { margin: 4px 0 16px; } #dept-switch[hidden] { display: none; } #dept-switch button { min-width: 118px; } #ai-box { margin-bottom: 14px; } #ai-box .aiask { margin-top: 10px; } #dr-panel .toolbar, #dp-actions { margin-top: 12px; } #dp-actions { scroll-margin-bottom: 20px; }
   .chgflow.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } @media (max-width: 700px) { .chgflow.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } } .dplist li.done, .dplist li.fail { list-style: none; margin-left: -18px; } .aiwait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
   #chg-flow, #dr-panel, #dp-result, #in-result, #net-detail { scroll-margin-top: 84px; scroll-margin-bottom: 20px; } #dr-panel { margin-bottom: 18px; } #dr-panel:focus { outline: none; } #dr-panel .toolbar { margin-top: 12px; }
@@ -857,6 +860,7 @@
   <span id="monitor" class="pill dotted">Giám sát: ...</span>
   <span id="maint" class="pill dotted warn" hidden>Bảo trì</span>
   <span id="breaker" class="pill dotted bad" hidden>Tự sửa đã ngắt</span>
+  <span id="fixstate" class="pill dotted" hidden></span>
   <span id="aistate" class="pill dotted" hidden></span>
   <div class="usermenu" id="user-wrap">
     <button class="avatar" id="user-menu" type="button" aria-expanded="false" aria-controls="user-pop"
@@ -874,6 +878,7 @@
 <main id="app">
   <p class="pagesub" id="page-sub"></p>
   <div id="banner">Mất kết nối tới API. Đang thử lại...</div>
+  <div id="stale-bar" class="opbar bad" role="status" hidden></div>
   <section id="op-bar" class="opbar" role="status" aria-live="polite" hidden></section>
 
   <div id="tab-overview" class="panel">
@@ -997,11 +1002,15 @@
 
   <div id="tab-fixes" class="panel" hidden>
     <div class="notice bad" id="breaker-state" hidden>Cầu chì đã ngắt: bộ tự sửa dừng hẳn sau nhiều lần thất bại liên tiếp, chờ người xử lý.</div>
+    <section class="card fxnow" id="fx-now" aria-label="Tình trạng lúc này"></section>
+    <p class="muted scopeline" id="fx-scope"></p>
     <section class="kpis" id="fx-kpis" aria-label="Kết quả tự khắc phục"></section>
     <div class="fxbar"><div class="seg" id="fx-filter" role="group" aria-label="Lọc theo kết quả"></div>
-      <label class="evsel">Nguồn <select id="fx-source" aria-label="Lọc theo nguồn"><option value="all">Tất cả</option><option value="lab">Trong lúc đo thực nghiệm</option><option value="live">Không trùng lần đo</option></select></label>
+      <label class="evsel">Nguồn <select id="fx-source" aria-label="Lọc theo nguồn"><option value="all">Tất cả</option><option value="lab">Lần đo thực nghiệm</option><option value="live">Ngoài các lần đo</option></select></label>
+      <label class="evsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg><input type="text" id="fx-find" maxlength="60" placeholder="Tìm thiết bị, lỗi, #sự cố" aria-label="Tìm trong các lần sửa" autocomplete="off"></label>
       <span class="grow" id="fx-summary">-</span></div>
     <div class="tablewrap" id="fix-all"></div>
+    <div id="fx-pager"></div>
   </div>
 
   <div id="tab-measure" class="panel" hidden>
@@ -1015,7 +1024,7 @@
     <div data-msview="result">
       <p id="ms-headline" class="msheadline"></p>
       <div id="ms-kpis" class="kpis"></div>
-      <div class="muted msnote">Đo trên lab bằng cách cố ý gây lỗi rồi bấm giờ. Thời gian tính từ lúc gây lỗi, không phải từ lúc hệ thống thấy lỗi.</div>
+      <div class="muted msnote">Đo trên lab bằng cách cố ý gây lỗi rồi bấm giờ. Thời gian tính từ lúc gây lỗi, không phải từ lúc hệ thống thấy lỗi, và dừng khi lỗi gốc hết. Với lỗi đường nối giữa hai router, các luồng thông muộn hơn mốc này vì OSPF phải hội tụ lại.</div>
       <p class="muted msnote" id="ms-tried-note"></p>
       <details class="tableview" id="ms-scope-box" hidden><summary>Phạm vi và giới hạn của số liệu</summary>
         <p class="muted msnote" id="ms-scope"></p>
@@ -1425,9 +1434,11 @@ function renderHealth(h, spark) {
   var score = $("score");
   if (!h) { score.textContent = "-"; score.className = "big"; $("grade").textContent = "chưa có dữ liệu"; }
   else {
-    score.textContent = h.score;
-    score.className = "big " + tone(h.grade);
-    $("grade").textContent = h.grade;
+    var old = staleInfo();
+    score.textContent = old ? "?" : h.score;
+    score.className = "big " + (old ? "" : tone(h.grade));
+    $("grade").textContent = old ? "Chưa xác định" : h.grade;
+    if (old) $("ov-uptime").textContent = "Lần quét cuối được " + h.score + " điểm, lúc " + stamp(h.at) + ".";
   }
   renderScoreTip(h);
   drawSpark(spark);
@@ -1519,20 +1530,72 @@ function kpiCard(o) {
   return c;
 }
 var MANAGED = {router: true, switch: true, host: true};          // nhóm được so và áp cấu hình (/api/nodes); máy chủ dịch vụ và máy khách chỉ được giám sát
+// 28/12 (P0-5): số đo còn mới không. Giám sát dừng, hoặc trang mất máy chủ, thì mọi con số chỉ là lần đo cuối, không phải hiện tại.
+function staleInfo() {
+  var m = lastStatus && lastStatus.monitor; if (!m) return null;
+  if (m.state !== "alive") return {why: MONITOR_WHY[m.state] ? "Giám sát không chạy" : "Chưa rõ giám sát có chạy không", at: m.beat_at || null, monitor: true};
+  return net.lost ? {why: "Mất kết nối tới máy chủ web", at: m.beat_at || null} : null;
+}
+function lastSeen(old) { return old.at ? "lần đo cuối " + stamp(old.at) : "chưa có lần đo nào"; }
+function renderStale() {
+  var old = staleInfo(), b = $("stale-bar"), name = currentTab(); clear(b);
+  b.hidden = !old || ["overview", "incidents", "charts", "dhcp"].indexOf(name) < 0 || (name === "overview" && old.monitor);      // Tổng quan có dải riêng khi giám sát dừng
+  if (old) { var say = el("div", "grow"); say.appendChild(el("b", "", old.why + ", chưa biết trạng thái mạng lúc này")); say.appendChild(el("span", "muted", "Số liệu trên trang là " + lastSeen(old) + ".")); b.appendChild(say); }
+  if (name === "charts") chartHold(chartHeld);
+  $("updated").textContent = old ? "Số đo cuối " + (old.at ? stamp(old.at) : "chưa có") : "Số đo lúc " + clock(lastStatus.monitor.beat_at || lastStatus.generated_at);
+}
+// Mất máy chủ quá 20 giây: vẽ lại bằng số cũ nhưng ở trạng thái chưa xác định
+function paintLost() {
+  if (!lastStatus || net.lost || Date.now() - (net.okAt || Date.now()) < 20000) return;
+  net.lost = true; renderHero(lastStatus.headline); renderHealth(lastStatus.health, net.spark || []); renderServicePills(); renderStale(); if (net.data) { drawNet(net.data); renderNetFlows(net.data); renderOverviewKpis(); }
+  if (dhUi.data) renderDhcp(); chartHold(chartHeld);
+}
+// Bốn việc khác nhau, đọc từ máy chủ: giám sát chạy, bộ tự khắc phục chạy, mô hình khớp mạng, mô hình thật sự được hỏi trước khi sửa.
+function fixNow() {
+  var f = lastStatus && lastStatus.self_fix, m = lastStatus && lastStatus.monitor, old = staleInfo(); if (!f) return null;
+  if (net.lost) return {svc: ["Chưa rõ", "", old.why], rf: ["Chưa rõ", "", ""], fit: ["Chưa rõ", "", ""], pol: ["Chưa rõ", "", ""], mon: ["Chưa rõ", "", ""]};
+  var ai = lastStatus.ai || {};
+  return {
+    mon: m.state === "alive" ? ["Đang chạy", "ok", "Đo gần nhất " + stamp(m.beat_at)] : ["Không chạy", "bad", MONITOR_WHY[m.state] || ""],
+    svc: f.service === "running" ? ["Đang chạy", "ok", f.pid ? "Tiến trình " + f.pid : ""] : f.service === "stopped" ? ["Không chạy", "bad", "Lỗi mới sẽ không được tự sửa"] : ["Chưa rõ", "", "Không đọc được bảng khóa của hệ điều hành"],
+    pol: f.policy_allows ? ["Cho phép", f.policy_note ? "warn" : "ok", f.policy_note || "Vẫn xét từng sự cố trước khi sửa"] : ["Tạm không cho phép", "warn", f.policy_note || ""],
+    fit: f.rf_compatible ? ["Khớp mạng hiện tại", "ok", ai.model ? "Mô hình học " + ai.model.samples + " mẫu" : ""] : [ai.state === "mismatch" ? "Không khớp" : "Chưa có mô hình", "warn", ai.state === "mismatch" ? "Mạng khác lúc huấn luyện" : ai.note || ""],
+    rf: f.rf_active ? ["Có tham gia", "ok", "Được hỏi trước mỗi lần sửa, có thể hoãn"] : f.rf_active === null ? ["Chưa rõ", "", ""] : ["Không tham gia", "warn", !f.rf_compatible ? "Luật và chính sách vẫn làm việc, không có phanh của mô hình" : m.state !== "alive" ? "Giám sát không chạy" : f.service !== "running" ? "Bộ tự khắc phục không chạy" : ""]
+  };
+}
+function renderServicePills() {
+  var n = fixNow(), p = $("fixstate"), a = $("aistate"), s = lastStatus; if (!n) return;
+  var stop = n.svc[0] === "Đang chạy" && !s.self_fix.policy_allows;
+  p.hidden = !!s.breaker_open; p.className = "pill dotted " + (stop ? "warn" : n.svc[1]); p.textContent = "Tự sửa: " + (stop ? "tạm dừng" : n.svc[0].toLowerCase()); p.title = [n.svc[2], n.pol[0] + ". " + n.pol[2]].filter(Boolean).join(". ");
+  a.hidden = !s.ai; a.className = "pill dotted " + (net.lost ? "" : n.rf[1]); a.title = n.rf[2] + ". Chính sách tự khắc phục mới là nơi cho phép sửa.";
+  a.textContent = net.lost || n.rf[0] === "Chưa rõ" ? "Random Forest: chưa rõ" : n.rf[1] === "ok" ? "Random Forest đang tham gia" : s.self_fix.rf_compatible ? "Random Forest chưa tham gia" : s.ai.state === "mismatch" ? "Random Forest tạm ngừng: mạng khác lúc huấn luyện" : "Random Forest chưa có mô hình";
+  var box = $("fx-now"); clear(box); [["Giám sát", n.mon], ["Bộ tự khắc phục", n.svc], ["Chính sách lúc này", n.pol], ["Mô hình Random Forest", n.fit], ["Random Forest khi quyết định", n.rf]].forEach(function (x) { var c = el("div"); c.appendChild(el("span", "", x[0])); c.appendChild(el("b", x[1][1], x[1][0])); if (x[1][2]) c.appendChild(el("span", "", x[1][2])); box.appendChild(c); });
+}
 function renderOverviewKpis() {
   var d = net.data, s = lastStatus, box = $("ov-kpis"); if (!d || !s) return; clear(box);
-  var known = s.monitor.state === "alive" && d.stats.reachable !== null;
+  var old = staleInfo(), known = !old && d.stats.reachable !== null, was = old ? "Lần cuối " + (old.at ? stamp(old.at) : "") + ": " : "";
+  if (old) {                                     // không khẳng định gì về hiện tại; số cũ chỉ nằm ở dòng phụ, kèm giờ đo
+    var seen = d.stats.reachable !== null && old.at, m0 = d.flows.filter(function (f) { return f.state !== "unknown"; }).length;
+    [["config", "Cấu hình thiết bị", "Chưa biết còn khớp intent không", "#config"], ["device", "Thiết bị giám sát", seen ? was + d.stats.reachable + "/" + d.stats.devices + " liên lạc được" : "Chưa có lần đo nào"], ["flow", "Luồng đo", seen && m0 ? was + d.stats.flows_ok + "/" + d.stats.flows + " thông" : "Chưa có lần đo nào", "#charts"],
+     ["alert", "Sự cố đang mở", seen ? was + s.headline.open + " đang mở" : "Chưa có lần đo nào", s.headline.open ? "#incidents" : "#incidents/history"]].forEach(function (x) { box.appendChild(kpiCard({icon: x[0], label: x[1], value: "Chưa rõ", sub: x[2], href: x[3]})); });
+    box.appendChild(fixKpi(s)); return;
+  }
   var man = d.nodes.filter(function (n) { return MANAGED[n.role]; }), off = man.filter(function (n) { return n.status !== "ok"; });
   box.appendChild(kpiCard({icon: "config", label: "Cấu hình thiết bị", href: "#config", value: known ? (man.length - off.length) + "/" + man.length : "Chưa rõ", tone: off.length ? "warn" : "",
     sub: known ? "Khớp intent, trong " + man.length + " thiết bị quản lý" : "Giám sát chưa chạy", pips: known ? man.map(function (n) { return {t: n.status === "ok" ? "ok" : "off", n: n.name}; }) : null, pipsText: "Mỗi vạch là một thiết bị được quản lý cấu hình"}));
   box.appendChild(kpiCard({icon: "device", label: "Thiết bị giám sát", value: d.stats.reachable === null ? "Chưa rõ" : d.stats.reachable + "/" + d.stats.devices, tone: d.stats.reachable !== null && d.stats.reachable < d.stats.devices ? "bad" : "",
     sub: "Liên lạc được, " + (d.nodes.length - man.length) + " máy chỉ giám sát", pips: d.stats.reachable === null ? null : d.nodes.map(function (n) { return {t: n.reachable === null ? "na" : n.reachable ? "ok" : "off", n: n.name}; }), pipsText: "Mỗi vạch là một thiết bị được giám sát"}));
-  box.appendChild(kpiCard({icon: "flow", label: "Luồng đo", href: "#charts", value: d.stats.flows ? d.stats.flows_ok + "/" + d.stats.flows + " thông" : "Chưa có", tone: d.stats.flows_ok < d.stats.flows ? "bad" : "", sub: "Ping giữa các phòng ban",
+  var blind = d.flows.filter(function (f) { return f.state === "unknown"; }).length, bad = d.stats.flows - d.stats.flows_ok - blind;      // chưa đo khác với mất kết nối
+  box.appendChild(kpiCard({icon: "flow", label: "Luồng đo", href: "#charts", value: !d.stats.flows ? "Chưa có" : blind === d.stats.flows ? "Chưa đo" : d.stats.flows_ok + "/" + d.stats.flows + " thông", tone: bad ? "bad" : "", sub: blind ? blind + " luồng chưa có số đo" : "Ping giữa các phòng ban",
     pips: d.flows.map(function (f) { return {t: f.state === "ok" ? "ok" : f.state === "unknown" ? "na" : "off", n: f.src + " → " + f.dst}; }), pipsText: "Mỗi vạch là một luồng đo"}));
   var h = s.headline;
   box.appendChild(kpiCard({icon: "alert", label: "Sự cố đang mở", href: h.open ? "#incidents" : "#incidents/history", value: String(h.open), tone: h.critical ? "bad" : h.warning ? "warn" : "", sub: h.open ? [h.critical ? h.critical + " nghiêm trọng" : "", h.warning ? h.warning + " cảnh báo" : ""].filter(Boolean).join(", ") : "Không có lỗi nào lúc này"}));
-  var r = s.last_remediation && s.last_remediation.outcome !== "reset" ? s.last_remediation : null;
-  box.appendChild(kpiCard({icon: "fix", label: "Lần tự sửa gần nhất", href: "#fixes", value: !r ? "Chưa có" : !r.finished_at ? "Đang sửa" : OUTCOME_VN[r.outcome] || r.outcome, sub: r ? r.node + ", " + stamp(r.finished_at || r.started_at) + (r.finished_at ? ", mất " + fmtAge(secondsBetween(r.started_at, r.finished_at)) : "") : "Chưa có lần tự sửa nào"}));
+  box.appendChild(fixKpi(s));
+}
+function fixKpi(s) {
+  var n = fixNow(), r = s.last_remediation && s.last_remediation.outcome !== "reset" ? s.last_remediation : null, stop = n && n.svc[0] === "Đang chạy" && !s.self_fix.policy_allows;
+  return kpiCard({icon: "fix", label: "Bộ tự khắc phục", href: "#fixes", value: r && !r.finished_at && n && n.svc[0] === "Đang chạy" ? "Đang sửa" : !n ? "Chưa rõ" : stop ? "Tạm dừng" : n.svc[0], tone: n && n.svc[1] === "bad" ? "bad" : stop ? "warn" : "",
+    sub: r ? "Lần cuối " + stamp(r.finished_at || r.started_at) + ", " + r.node + ": " + fixStatus(r)[0].toLowerCase() : "Chưa có lần tự sửa nào"});
 }
 function renderWidgets(hist) {
   var sum = hist && hist.summary, av = sum ? sum.availability_pct : null;
@@ -1549,7 +1612,7 @@ function recentEnd(e) {
 // có thao tác tay thành công trên thiết bị đó khi sự cố còn mở thì là thủ công; không thấy gì thì chỉ nói lỗi đã hết, KHÔNG kết luận mạng tự phục hồi.
 var LAST_STATUS = null;                 // /api/status gần nhất (có trạng thái mô hình AI)
 var HOW_NAME = {auto_fix: "Tự động khắc phục", manual: "Xử lý thủ công", self: "Đã hết lỗi, không ghi nhận thao tác khắc phục", unknown: "Chưa rõ nhờ đâu"};
-var HOW_TIP = {auto_fix: "Bộ tự sửa đã sửa và kiểm chứng đạt.", manual: "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra.",
+var HOW_TIP = {auto_fix: "Bộ tự sửa đã đưa cấu hình về đúng intent và lỗi đã hết. Kết quả đo luồng xem ở bước Kiểm chứng.", manual: "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra.",
                self: "NetAuto không ghi nhận thao tác hay lần sửa nào khi sự cố còn mở. Chưa xác định được vì sao lỗi hết.", unknown: "Lỗi đã hết nhưng chưa đủ bằng chứng để nói nhờ đâu."};
 var MANUAL_RESULTS = ["THÀNH CÔNG", "THÊM PHÒNG BAN", "XÓA PHÒNG BAN", "THÊM PHÒNG BAN CHƯA HOÀN TẤT", "XÓA PHÒNG BAN CHƯA HOÀN TẤT"], HANDS_LIMIT = 500;
 var hands = {at: 0, audit: null, since: null, tests: null, inj: null};
@@ -1562,6 +1625,10 @@ function loadHands() {
     r[1].items.forEach(function (i) { if (i.incident_id && i.seen_at) inj[i.incident_id] = i; if (i.incident_id && i.mode === "detect" && i.restored_at) tests[i.incident_id] = true; });
     hands.runs = r[1].items; hands.runsCut = r[1].items.length >= HANDS_LIMIT; hands.tests = tests; hands.inj = inj; hands.at = Date.now();
   }).catch(function () {});                       // không đọc được thì để "Chưa xác định", không đoán
+}
+function loadFixes() {                         // phép đo luồng của từng lần sửa: thiếu nó thì không nói được là đã thông
+  if (story.fixes && Date.now() - story.at < 30000) return Promise.resolve();
+  return getJSON("/api/remediations?limit=500").then(function (x) { story.fixes = x.items; story.at = Date.now(); }).catch(function () {});
 }
 function closedBy(e) {
   if (e.resolved_by === "auto_fix") return "auto_fix";
@@ -1595,7 +1662,7 @@ function renderRecent(d) {
 
 // Ngày 63: bộ tự sửa đang ở bước nào, suy ra từ dữ liệu đã ghi (không cần hỏi thêm gì ở máy chủ).
 // Đã bắt đầu, chưa có kết quả: còn sự cố là đang khắc phục; giám sát đã thấy hết lỗi là đang kiểm chứng.
-var PHASE = {fix: ["Đang khắc phục", "fix"], check: ["Đang kiểm chứng", "fix"], done: ["Tự sửa thành công", "ok"], failed: ["Tự sửa không thành công", "bad"]};
+var PHASE = {fix: ["Đang khắc phục", "fix"], check: ["Đang kiểm chứng", "fix"], done: ["Vừa tự sửa xong", "ok"], failed: ["Tự sửa không thành công", "bad"]};
 function fixPhase(s) {
   var r = s && s.last_remediation;
   if (!r || !r.incident_id) return null;
@@ -1698,10 +1765,10 @@ function refreshOverview() {
     getJSON("/api/health?limit=60"),
     getJSON("/api/history?range=1h").catch(function () { return null; }),
     getJSON("/api/events?limit=6").catch(function () { return null; }),
-    loadHands()
+    loadHands(), loadFixes()
   ]).then(function (r) {
     var status = r[0], hist = r[1];
-    lastStatus = status; takeOperation(status.operation, status.generated_at); if (opLocked()) opPoll();
+    lastStatus = status; net.okAt = Date.now(); net.lost = false; net.spark = hist.items; takeOperation(status.operation, status.generated_at); if (opLocked()) opPoll();
     renderHero(status.headline);
     renderWidgets(r[2]);
     renderRecent(r[3]);
@@ -1709,11 +1776,9 @@ function refreshOverview() {
     renderHealth(status.health, hist.items); renderOverviewKpis();
     $("maint").hidden = !status.maintenance_active;
     $("breaker").hidden = !status.breaker_open;
-    LAST_STATUS = status; $("aistate").hidden = !status.ai; $("aistate").className = "pill dotted " + (status.ai && status.ai.on ? "ok" : "warn");
-    if (status.ai && status.ai.on) { $("aistate").textContent = "Random Forest đang tham gia"; $("aistate").title = "Cho ý kiến và có thể hoãn tự sửa. Chính sách tự khắc phục mới là nơi cho phép sửa."; }
-    if (status.ai && !status.ai.on) { $("aistate").textContent = status.ai.state === "mismatch" ? "Random Forest tạm ngừng: mạng khác lúc huấn luyện" : "Random Forest chưa có mô hình"; $("aistate").title = status.ai.note || ""; }
+    LAST_STATUS = status; renderServicePills();
     renderAlert(status);
-    $("updated").textContent = "Cập nhật lúc " + clock(status.generated_at);
+    renderStale();
   });
 }
 
@@ -1772,6 +1837,7 @@ function fixRate(list) {
   var tried = list.filter(function (e) { return e.fix && ["fixed", "ineffective", "failed", "rolled_back"].indexOf(e.fix.outcome) >= 0; });
   return tried.length ? 100 * tried.filter(function (e) { return e.fix.outcome === "fixed"; }).length / tried.length : null;
 }
+function fixSplit(list) { var o = {full: 0, part: 0, other: 0}; list.forEach(function (e) { if (!e.fix || ["fixed", "ineffective", "failed", "rolled_back"].indexOf(e.fix.outcome) < 0) return; var st = statusOf(e); o[st === "fixed" ? "full" : st === "fixedpart" || st === "fixedcfg" ? "part" : "other"] += 1; }); return o; }
 function trendBadge(diff, unit, goodWhenDown, title) {      // diff null: không đủ dữ liệu để so, không hiện mũi tên
   if (diff === null) { var none = el("span", "trend none"); none.hidden = true; return none; }
   var n = Math.round(diff), b = el("span", "trend " + (n === 0 ? "" : ((n < 0) === goodWhenDown ? "good" : "worse")), n === 0 ? "không đổi" : (n < 0 ? "↓ " : "↑ ") + Math.abs(n) + unit);
@@ -1799,14 +1865,15 @@ function renderHistoryKpis(sm) {
        "24 giờ qua, gốc và triệu chứng tính là một", buckets.map(function (x) { return x.length; }),
        "Số sự cố mở trong 24 giờ qua. Một lỗi gốc và mọi triệu chứng nó kéo theo chỉ tính là một. Nhãn bên phải so với 24 giờ liền trước.");
   var mb = covered ? meanClose(b) : null;
-  card("Thời gian khắc phục TB", sm.mttr_s === null ? "-" : fmtAge(sm.mttr_s), trendBadge(mb === null || sm.mttr_s === null ? null : sm.mttr_s - mb, "s", true, mb === null ? "24 giờ liền trước không có số đo" : "24 giờ liền trước: " + fmtAge(mb)),
-       "24 giờ qua, mọi cách xử lý", buckets.map(meanClose),
+  card("Từ lúc thấy lỗi tới lúc hết", sm.mttr_s === null ? "-" : fmtAge(sm.mttr_s), trendBadge(mb === null || sm.mttr_s === null ? null : sm.mttr_s - mb, "s", true, mb === null ? "24 giờ liền trước không có số đo" : "24 giờ liền trước: " + fmtAge(mb)),
+       "Trung bình 24 giờ qua, mọi cách xử lý", buckets.map(meanClose),
        "Trung bình cộng thời gian từ lúc thấy lỗi tới lúc hết lỗi, trên các sự cố đã đóng. Gồm cả sự cố không ghi nhận thao tác và sửa tay, nên khác số trung vị ở trang Đo lường và AI.");
   var n = {auto_fix: 0, manual: 0, self: 0, unknown: 0}, rb = covered ? fixRate(b) : null; a.forEach(function (e) { n[closedBy(e)] += 1; });
-  card("Tự sửa thành công", sm.fix_success_pct === null ? "-" : num(sm.fix_success_pct, sm.fix_success_pct % 1 ? 1 : 0) + "%", trendBadge(rb === null || sm.fix_success_pct === null ? null : sm.fix_success_pct - rb, " điểm %", false, rb === null ? "24 giờ liền trước không có lần tự sửa nào" : "24 giờ liền trước: " + num(rb, 0) + "%"),
-       n.auto_fix + " tự sửa, " + n.manual + " thủ công, " + (n.self + n.unknown) + " không rõ nhờ đâu",
+  var sp = fixSplit(a), spn = sp.full + sp.part + sp.other;
+  card("Tự sửa trong 24 giờ", spn ? sp.full + "/" + spn : "-", trendBadge(rb === null || sm.fix_success_pct === null ? null : sm.fix_success_pct - rb, " điểm %", false, rb === null ? "24 giờ liền trước không có lần tự sửa nào" : "24 giờ liền trước: " + num(rb, 0) + "%"),
+       spn ? "Kiểm chứng đạt trọn" + (sp.part ? ", " + sp.part + " lần luồng chưa thông hết" : "") + (sp.other ? ", " + sp.other + " không đạt" : "") : "Không có lần tự sửa nào",
        buckets.map(function (x) { return x.filter(function (e) { return e.resolved_by === "auto_fix"; }).length; }),
-       "Chỉ tính trên các lần hệ thống có thử sửa trong 24 giờ qua: " + (sm.fix_attempted ? sm.fix_ok + "/" + sm.fix_attempted : "chưa có lần nào") + ". Sự cố không ghi nhận thao tác, sửa tay hoặc bị từ chối không tính vào tỉ lệ.");
+       "Mẫu số là các sự cố hệ thống có chạy lệnh sửa trong 24 giờ qua. Trong " + a.length + " sự cố: " + n.auto_fix + " hết nhờ tự sửa, " + n.manual + " thủ công, " + (n.self + n.unknown) + " không rõ nhờ đâu. Sự cố không ghi nhận thao tác, sửa tay hoặc bị từ chối không tính vào tỉ lệ.");
 }
 function selectFilter(box, label, key, values, names) {
   var wrap = el("label", "evsel", label + " "), sel = el("select");
@@ -2081,7 +2148,9 @@ var STATUS = {
   fixing: ["Đang khắc phục", "run", "Bộ thực thi đang chạy lệnh sửa."],
   checking: ["Đang kiểm chứng", "run", "Đã hết lỗi nhưng chưa đo lại xong, chưa kết luận."],
   held: ["Đã hoãn tự sửa", "warn", "Chính sách tự khắc phục hoãn vì Random Forest nghi lỗi thật khác với lỗi định sửa."],
-  fixed: ["Đã tự sửa và kiểm chứng", "ok", "Bộ thực thi đã sửa, đo lại đạt và cấu hình khớp intent."],
+  fixed: ["Đã tự sửa và kiểm chứng", "ok", "Cấu hình đọc lại khớp intent, lỗi gốc đã hết và mọi luồng đo đều thông lúc kiểm chứng."],
+  fixedpart: ["Đã sửa, luồng chưa thông hết", "warn", "Cấu hình đọc lại khớp intent và lỗi gốc đã hết, nhưng lúc kiểm chứng còn luồng đo chưa thông. Không phải sửa thất bại, cũng chưa phải mạng đã khỏe lại hẳn."],
+  fixedcfg: ["Đã sửa cấu hình, không có số đo luồng", "warn", "Cấu hình đọc lại khớp intent và lỗi gốc đã hết. Không có số đo luồng được lưu để kết luận về kết nối."],
   manual: ["Đã xử lý thủ công", "ok", "Có người áp dụng cấu hình trên thiết bị này khi sự cố còn mở, hoặc công cụ đo đã gỡ lỗi do nó gây ra."],
   gone: ["Đã hết lỗi, không xác định nguyên nhân", "", "Giám sát không còn thấy lỗi. Chưa đủ bằng chứng để nói nhờ đâu."],
   failed: ["Khắc phục thất bại", "bad", "Đã thử sửa nhưng không đạt."],
@@ -2092,10 +2161,12 @@ var STATUS = {
 };
 function heldRow(e) { return (e.ai_log || []).filter(function (x) { return x.decision === "hold"; }).pop() || null; }
 function fixRecord(e) { return (story.fixes || []).filter(function (r) { return r.incident_id === e.id; }).pop() || null; }
+// Kết quả của một lần sửa "fixed", theo phép đo luồng đã ghi lúc kiểm chứng (P0-4). Không có số đo thì không nói là đã thông.
+function fixedKind(detail) { var a = fixFacts(detail).after, p = a ? a.split("/") : null; return !p ? "fixedcfg" : p[0] === p[1] ? "fixed" : "fixedpart"; }
 function statusOf(e) {
   var f = e.fix, rec = f ? fixRecord(e) : null;
   if (f && !f.finished_at) return e.open ? "fixing" : (Date.now() - Date.parse(f.started_at) > 600000 ? "nodata" : "checking");
-  if (f && f.outcome === "fixed") return e.open ? "open" : "fixed";
+  if (f && f.outcome === "fixed") return e.open ? "open" : rec ? fixedKind(rec.detail) : "fixedcfg";
   if (f && f.outcome === "rolled_back") return rec && /HOÀN TÁC CHƯA TRỌN/.test(rec.detail || "") ? "partial" : "undone";
   if (f && f.outcome === "refused") return "refused";
   if (f && f.outcome && f.outcome !== "reset") return "failed";
@@ -2166,19 +2237,20 @@ function renderHistoryRows() {
     listAndStory(box, shown, from, hits.length, pages);
   });
 }
-function pager(total, from, count, pages) {
+function pager(total, from, count, pages, st, redraw) {
+  st = st || evState; redraw = redraw || renderHistoryRows;
   var nav = el("nav", "pager"), size = el("label", "evsel", "Số dòng mỗi trang "), sel = el("select"), btns = el("span", "pbtns"); nav.setAttribute("aria-label", "Phân trang");
-  [10, 25, 50].forEach(function (n) { var o = el("option", "", n); o.value = n; sel.appendChild(o); }); sel.value = String(evState.size); sel.setAttribute("aria-label", "Số dòng mỗi trang");
-  sel.addEventListener("change", function () { evState.size = Number(sel.value); evState.page = 0; renderHistoryRows(); });
+  [10, 25, 50].forEach(function (n) { var o = el("option", "", n); o.value = n; sel.appendChild(o); }); sel.value = String(st.size); sel.setAttribute("aria-label", "Số dòng mỗi trang");
+  sel.addEventListener("change", function () { st.size = Number(sel.value); st.page = 0; redraw(); });
   size.appendChild(sel); nav.appendChild(size); nav.appendChild(el("span", "muted", (from + 1) + "–" + (from + count) + " trong " + total));
   function btn(text, page, label, on) {
     var b = el("button", "pbtn" + (on ? " on" : ""), text); b.type = "button"; b.setAttribute("aria-label", label); if (on) b.setAttribute("aria-current", "page");
-    b.disabled = page < 0 || page >= pages; b.addEventListener("click", function () { evState.page = page; evState.story = null; renderHistoryRows(); }); btns.appendChild(b);
+    b.disabled = page < 0 || page >= pages; b.addEventListener("click", function () { st.page = page; if (st === evState) evState.story = null; redraw(); }); btns.appendChild(b);
   }
-  btn("‹", evState.page - 1, "Trang trước");
-  var a = Math.max(0, Math.min(evState.page - 2, pages - 5));
-  for (var i = a; i < Math.min(pages, a + 5); i++) btn(String(i + 1), i, "Trang " + (i + 1), i === evState.page);
-  btn("›", evState.page + 1, "Trang sau"); nav.appendChild(btns);
+  btn("‹", st.page - 1, "Trang trước");
+  var a = Math.max(0, Math.min(st.page - 2, pages - 5));
+  for (var i = a; i < Math.min(pages, a + 5); i++) btn(String(i + 1), i, "Trang " + (i + 1), i === st.page);
+  btn("›", st.page + 1, "Trang sau"); nav.appendChild(btns);
   return nav;
 }
 // Xuất mọi sự cố khớp bộ lọc (không chỉ trang đang xem). Ô bắt đầu bằng = + - @ được chặn để bảng tính không hiểu là công thức.
@@ -2202,7 +2274,7 @@ var DEVIATION = {missing: "Thiếu", wrong: "Sai", down: "Không hoạt động"
 function loadStory(id) {
   story.busy[id] = true;
   var need = !story.fixes || Date.now() - story.at > 30000, failed = false, skip = function () { failed = true; };       // thiếu một nguồn thì các nguồn khác vẫn hiện
-  return Promise.all([need ? getJSON("/api/remediations?limit=200").then(function (d) { story.fixes = d.items; story.at = Date.now(); }).catch(skip) : null, loadHands(),
+  return Promise.all([need ? getJSON("/api/remediations?limit=500").then(function (d) { story.fixes = d.items; story.at = Date.now(); }).catch(skip) : null, loadHands(),
                       evState.adviceData[id] ? null : getJSON("/api/incidents/" + id + "/advice").then(function (d) { evState.adviceData[id] = d; }).catch(skip)])
     .then(function () { story.busy[id] = false; story.loaded[id] = true; story.error[id] = failed; if (evState.data) renderEvents(); });
 }
@@ -2277,7 +2349,8 @@ function storySteps(e) {
   } else if (e.fix && e.fix.outcome === "fixed") {
     act.tone = "ok"; act.state = facts.cmds.length ? "Đã chạy " + facts.cmds.length + " lệnh" : "Đã chạy lệnh sửa"; act.text.push("Bắt đầu lúc " + stamp(e.fix.started_at) + ", " + fmtAge(secondsBetween(e.opened_at, e.fix.started_at)) + " sau khi thấy lỗi.");
     var part = facts.after ? facts.after.split("/") : null, full = !part || part[0] === part[1];      // cấu hình đúng nhưng còn luồng chưa thông thì nói rõ
-    ver.tone = full ? "ok" : ""; ver.state = full ? "Đạt" + (facts.after ? ", " + facts.after + " luồng thông" : "") : "Đúng cấu hình, luồng chưa thông hết"; ver.text.push("Xong lúc " + stamp(e.fix.finished_at) + ".");
+    if (!full) ver.text.push("Lúc đo lại có " + facts.after + " luồng thông" + (facts.before ? ", trước khi sửa là " + facts.before : "") + ". Có thể do định tuyến đang hội tụ hoặc còn lỗi khác; lần đo này chưa đủ để kết luận mạng đã khỏe lại.");
+    ver.tone = full && facts.after ? "ok" : "warn"; ver.state = !facts.after ? "Đúng cấu hình, không có số đo luồng" : full ? "Đạt" + (facts.after ? ", " + facts.after + " luồng thông" : "") : "Đúng cấu hình, luồng chưa thông hết"; ver.text.push("Xong lúc " + stamp(e.fix.finished_at) + ".");
   } else if (e.fix) {
     var end = statusOf(e); act.tone = end === "refused" || end === "undone" ? "warn" : "bad"; act.state = e.open ? OUTCOME_VN[e.fix.outcome] || e.fix.outcome : STATUS[end][0]; act.text.push(fixReason(fix || {outcome: e.fix.outcome, detail: ""}).text);
     ver.tone = ""; ver.state = e.open ? "Chưa đạt" : "Hết lỗi, chưa đo lại riêng"; ver.text.push(e.open ? "Sự cố vẫn đang mở." : "Giám sát không còn thấy lỗi lúc " + stamp(e.closed_at) + " (" + HOW_NAME[how].toLowerCase() + ").");
@@ -2302,7 +2375,7 @@ function storySteps(e) {
   var match = fix && /HỘI TỤ/.test(fix.detail || "");
   ver.rows = [["Cổng mạng", area(["interface", "link"])], ["Kết nối", facts.after ? facts.after + " luồng thông" + (e.fix && e.fix.outcome === "rolled_back" ? " sau khi hoàn tác" : "") + (facts.before ? ", trước đó " + facts.before : "") : area(["flow"])], ["DHCP/DNS", area(["service", "client"])],
     ["Thực tế so với intent", match ? "Khớp, không còn việc phải làm" : (e.open ? "Vẫn đang lệch" : "Giám sát không còn thấy sai lệch này")],
-    ["Dịch vụ", e.open ? "Chưa hồi phục" : (all.some(function (x) { return !x.closed_at; }) || (facts.after && facts.after.split("/")[0] !== facts.after.split("/")[1]) ? "Chưa hồi phục hết" : (e.fix && !e.fix.finished_at ? "Đang đo lại, chưa kết luận" : "Đã hồi phục"))]];
+    ["Dịch vụ", e.open ? "Chưa hồi phục" : (all.some(function (x) { return !x.closed_at; }) || (facts.after && facts.after.split("/")[0] !== facts.after.split("/")[1]) ? "Chưa hồi phục hết lúc kiểm chứng" : (e.fix && !e.fix.finished_at ? "Đang đo lại, chưa kết luận" : "Đã hồi phục"))]];
   steps.push(act, ver);
   // thời gian giữa hai bước: chỉ ghi khi cả hai đầu đều có giờ đo; không thì nói là không đo
   function gap(from, to, i, tip) { steps[i].gap = from && to && secondsBetween(from, to) >= 0 ? "+" + (secondsBetween(from, to) >= 120 ? fmtAge(secondsBetween(from, to)) : num(secondsBetween(from, to), secondsBetween(from, to) % 1 ? 1 : 0) + "s") : null; steps[i].gapTip = tip; }
@@ -2332,7 +2405,7 @@ function whoDecides(e, s) {
   box.appendChild(rf);
   var d = s.log.filter(function (x) { return x.decision; }).pop(), val, note, tone = "";
   if (d && d.decision === "hold") { val = "Hoãn tự sửa"; tone = "warn"; note = "Random Forest nghi lỗi khác với lỗi định sửa, chờ người xem. Quyết định lúc " + stamp(d.at) + "."; }
-  else if (d) { val = "Cho phép tự sửa"; tone = "ok"; note = d.reason ? d.reason.charAt(0).toUpperCase() + d.reason.slice(1) + "." : ""; }
+  else if (d) { val = "Cho phép tự sửa"; tone = "ok"; note = (d.reason ? d.reason.charAt(0).toUpperCase() + d.reason.slice(1) + "." : "") + (v && v.rule_label === "mơ hồ" ? " Luật chưa chọn được một gốc chung, nhưng chính sách xét riêng từng sự cố: lỗi này thuộc loại được phép tự sửa, và Random Forest không hoãn." : ""); }
   else if (e.fix) { val = e.fix.outcome === "refused" ? "Không cho phép" : "Cho phép tự sửa"; tone = e.fix.outcome === "refused" ? "warn" : "ok"; note = "Không có căn cứ quyết định nào được lưu cho sự cố này."; }
   else { val = {approve: "Cần người duyệt", human: "Cần người xử lý"}[e.label] || (e.open ? "Chưa quyết định" : "Không có lần tự sửa"); note = e.open ? "Sự cố phải mở đủ thời gian chờ thì mới được xét." : "Không ghi nhận quyết định nào khi sự cố còn mở."; }
   box.appendChild(wellBox("Chính sách tự khắc phục", ROLE_ICON.gate, val, note, tone));
@@ -2388,7 +2461,7 @@ function timeCard(e, s) {
   [e].concat(e.symptoms).slice(0, 6).forEach(function (x) { span((x.node === e.node ? "" : x.node + ": ") + x.message, off(x.opened_at), off(x.closed_at), x.severity === "critical" ? "bad" : "warn", x.closed_at ? (x === e ? fmtAge(off(x.closed_at) - off(x.opened_at)) : "") : "chưa hết"); });
   s.log.forEach(function (x) { if (x.label) rows.push({n: x.stage === "decision" ? "Chính sách quyết định" : "Random Forest, ý kiến đầu", a: off(x.at), b: off(x.at), tone: x.decision === "hold" ? "warn" : "run", t: x.decision === "hold" ? "Hoãn tự sửa" : x.decision === "fix" ? "Cho phép sửa" : pct1(x.confidence)}); });
   if (e.fix) span("Chạy lệnh và đo lại", off(e.fix.started_at), off(e.fix.finished_at), "run", e.fix.finished_at ? fmtAge(off(e.fix.finished_at) - off(e.fix.started_at)) : "đang chạy");
-  if (e.fix && e.fix.finished_at) rows.push({n: "Ghi kết quả kiểm chứng", a: off(e.fix.finished_at), b: off(e.fix.finished_at), tone: e.fix.outcome === "fixed" ? "ok" : "warn", t: stamp(e.fix.finished_at).substr(0, 8)});
+  if (e.fix && e.fix.finished_at) rows.push({n: "Ghi kết quả kiểm chứng", a: off(e.fix.finished_at), b: off(e.fix.finished_at), tone: statusOf(e) === "fixed" ? "ok" : "warn", t: stamp(e.fix.finished_at).substr(0, 8)});
   end = Math.max.apply(null, rows.map(function (r) { return r.b; }).concat([5]));
   var step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600, 86400].filter(function (x) { return end * 1.12 / x <= 6; })[0] || Math.ceil(end / 5), max = Math.ceil(end * 1.12 / step) * step;
   head.appendChild(el("h2", "", "Diễn biến theo thời gian")); head.appendChild(el("span", "muted grow", "Tính từ lúc giám sát thấy lỗi, " + stamp(e.opened_at)));
@@ -2469,7 +2542,7 @@ function openOldIncident(id) {
 function refreshIncidents() {
   var view = evState.view, history = view === "history";
   if (history && evState.data && Date.now() - evState.at < 30000) return Promise.resolve();        // lịch sử ít đổi, không tải lại cả danh sách mỗi 5 giây
-  var extra = [net.data ? null : getJSON("/api/topology").then(function (t) { net.data = t; }).catch(function () {}), story.fixes ? null : getJSON("/api/remediations?limit=200").then(function (x) { story.fixes = x.items; story.at = Date.now(); }).catch(function () {})];
+  var extra = [net.data ? null : getJSON("/api/topology").then(function (t) { net.data = t; }).catch(function () {}), story.fixes ? null : getJSON("/api/remediations?limit=500").then(function (x) { story.fixes = x.items; story.at = Date.now(); }).catch(function () {})];
   return Promise.all(extra).then(function () { return getJSON("/api/events?limit=" + (history ? EVENTS_MAX : 100) + "&state=" + (history ? "closed" : "open")); }).then(function (d) {
     if (history) return loadHands().then(function () { return d; });
     if (d.events.length) return d;                     // không có gì đang mở: lấy kèm sự cố vừa đóng. Vừa đóng xong thì đọc lại bảng các lần sửa.
@@ -2503,7 +2576,7 @@ var fxOpen = {};           // các hàng đang mở chi tiết, nhớ qua lần 
 // Ngày 64: vì sao không sửa, nói bằng lời; đọc từ đầu ra đã ghi, không đoán
 function fixReason(r) {
   var d = r.detail || "", f = fixFacts(d);
-  if (r.outcome === "fixed") return {text: f.cmds.length ? "Đã chạy " + f.cmds[0] + (f.cmds.length > 1 ? " và " + (f.cmds.length - 1) + " lệnh nữa" : "") : (f.done.length ? "Đã làm " + f.done[f.done.length - 1] + (f.done.length > 1 ? " và " + (f.done.length - 1) + " việc nữa" : "") : "Đã sửa và kiểm chứng đạt.")};
+  if (r.outcome === "fixed") return {next: fixedKind(d) === "fixedpart" ? "Cấu hình đã đúng, nhưng lúc kiểm chứng mới có " + f.after + " luồng thông." : null, text: f.cmds.length ? "Đã chạy " + f.cmds[0] + (f.cmds.length > 1 ? " và " + (f.cmds.length - 1) + " lệnh nữa" : "") : (f.done.length ? "Đã làm " + f.done[f.done.length - 1] + (f.done.length > 1 ? " và " + (f.done.length - 1) + " việc nữa" : "") : "Đã sửa.")};
   if (r.outcome === "refused" && d.indexOf("mục CHẶN (lỗi hạ tầng)") >= 0) return {key: "infra", text: "Lab thiếu cổng mạng, sửa cấu hình không có tác dụng.", next: "Dựng lại lab bằng bash scripts/lab.sh reset, rồi áp dụng lại cấu hình."};
   if (r.outcome === "rolled_back") return {text: "Lệnh sửa bị lỗi" + (f.error ? " (" + f.error + ")" : "") + (d.indexOf("HOÀN TÁC CHƯA TRỌN") >= 0 ? ", hoàn tác CHƯA trọn: cần người kiểm tra thiết bị." : ", đã hoàn tác.")};
   var m = /TỪ CHỐI[^\n]*/.exec(d);
@@ -2511,13 +2584,14 @@ function fixReason(r) {
 }
 
 // Mỗi lần xử lý thuộc đúng một nhóm. "Hoãn" lấy từ nhật ký kiểm toán (chính sách không cho sửa), còn lại lấy từ bảng các lần sửa.
-var FIX_GROUPS = [["all", "Tất cả"], ["ok", "Đã sửa"], ["held", "Hoãn"], ["refused", "Từ chối"], ["failed", "Thất bại"], ["undone", "Hoàn tác"]];
+var FIX_MAX = 500;                        // giới hạn của /api/remediations
+var FIX_GROUPS = [["all", "Tất cả"], ["ok", "Đạt trọn"], ["part", "Chưa thông hết"], ["held", "Hoãn"], ["refused", "Từ chối"], ["failed", "Thất bại"], ["undone", "Hoàn tác"]];
 var FIX_GROUP = {fixed: "ok", refused: "refused", failed: "failed", ineffective: "failed", rolled_back: "undone"};
-var fxView = {group: "all", source: "all", items: [], held: []};
+var fxView = {group: "all", source: "all", q: "", page: 0, size: 25, items: [], held: []};
 function fixStatus(r) {
   if (r.held) return STATUS.held; if (!r.outcome) return STATUS.fixing; if (r.outcome === "reset") return ["Mở lại cầu chì", "", "Người vận hành cho phép bộ tự sửa chạy lại."];
   if (r.outcome === "rolled_back") return /HOÀN TÁC CHƯA TRỌN/.test(r.detail || "") ? STATUS.partial : STATUS.undone;
-  return STATUS[r.outcome === "fixed" ? "fixed" : r.outcome === "refused" ? "refused" : "failed"];
+  return STATUS[r.outcome === "fixed" ? fixedKind(r.detail) : r.outcome === "refused" ? "refused" : "failed"];
 }
 // Có trùng một lần cố ý gây lỗi để đo không. Danh sách lần đo bị cắt thì phần cũ hơn trả null, không đoán.
 function fixSource(r) {
@@ -2541,19 +2615,24 @@ function fixDetail(r) {
 }
 function renderFixes() {
   var all = fxView.items.concat(fxView.held).sort(function (a, b) { return Date.parse(b.started_at) - Date.parse(a.started_at) || (a.held ? 1 : -1); });
-  function group(r) { return r.held ? "held" : FIX_GROUP[r.outcome] || ""; }
+  function group(r) { return r.held ? "held" : r.outcome === "fixed" ? (fixedKind(r.detail) === "fixed" ? "ok" : "part") : FIX_GROUP[r.outcome] || ""; }
   var count = {all: all.length}; all.forEach(function (r) { var g = group(r); count[g] = (count[g] || 0) + 1; });
-  var tried = all.filter(function (r) { return ["ok", "failed", "undone"].indexOf(group(r)) >= 0; }), ok = count.ok || 0, times = all.filter(function (r) { return group(r) === "ok" && r.finished_at; }).map(function (r) { return secondsBetween(r.started_at, r.finished_at); }).sort(function (a, b) { return a - b; });
-  var k = $("fx-kpis"), cutList = fxView.items.length >= 200, span = all.length ? "Từ " + stamp(all[all.length - 1].started_at) : "Chưa có lần nào"; clear(k);
-  k.appendChild(kpiCard({icon: "fix", label: "Sửa và kiểm chứng đạt", value: ok + "/" + tried.length, sub: "Trên số lần có chạy lệnh sửa", bar: tried.length ? 100 * ok / tried.length : null, barText: ok + " đạt trong " + tried.length + " lần chạy lệnh"}));
-  k.appendChild(kpiCard({icon: "time", label: "Thời gian sửa trung vị", value: times.length ? fmtAge((times[Math.floor((times.length - 1) / 2)] + times[Math.ceil((times.length - 1) / 2)]) / 2) : "-", sub: "Từ lúc chạy lệnh tới lúc đo lại xong"}));
-  k.appendChild(kpiCard({icon: "shield", label: "Không thực hiện", value: String((count.held || 0) + (count.refused || 0)), sub: (count.held || 0) + " hoãn theo Random Forest, " + (count.refused || 0) + " bị từ chối"}));
-  k.appendChild(kpiCard({icon: "alert", label: "Thất bại hoặc hoàn tác", value: String((count.failed || 0) + (count.undone || 0)), sub: (count.failed || 0) + " thất bại, " + (count.undone || 0) + " hoàn tác", tone: (count.failed || 0) + (count.undone || 0) ? "warn" : ""}));
-  var seg = $("fx-filter"); keepFocus(seg, function () { clear(seg); FIX_GROUPS.forEach(function (g) { var b = el("button", "", g[1] + " " + (count[g[0]] || 0)); b.type = "button"; b.setAttribute("data-k", g[0]); b.setAttribute("aria-pressed", String(fxView.group === g[0])); b.addEventListener("click", function () { fxView.group = g[0]; renderFixes(); }); seg.appendChild(b); }); });
-  var shown = all.filter(function (r) { return (fxView.group === "all" || group(r) === fxView.group) && (fxView.source === "all" || fixSource(r) === fxView.source); });
-  $("fx-source").title = "So giờ với các lần đo đã ghi ở trang Đo lường. Lỗi gây bằng công cụ kiểm thử riêng không có trong bảng đo nên không nhận ra được.";
-  $("fx-summary").textContent = span + (cutList ? ", 200 lần sửa gần nhất" : "") + ". Đang hiện " + shown.length + ".";
-  renderFixTable(shown, all.length ? "Không có lần nào khớp bộ lọc." : "Chưa có lần tự sửa nào.");
+  var tried = all.filter(function (r) { return ["ok", "part", "failed", "undone"].indexOf(group(r)) >= 0; }), ok = count.ok || 0, part = count.part || 0, times = all.filter(function (r) { return r.outcome === "fixed" && r.finished_at; }).map(function (r) { return secondsBetween(r.started_at, r.finished_at); }).sort(function (a, b) { return a - b; });
+  var k = $("fx-kpis"), cutList = fxView.items.length >= FIX_MAX; clear(k);
+  $("fx-scope").textContent = !all.length ? "Chưa có lần xử lý nào." : "Lịch sử " + (cutList ? FIX_MAX + " lần xử lý gần nhất" : "mọi lần xử lý đã ghi") + ", từ " + stamp(all[all.length - 1].started_at) + " tới " + stamp(all[0].started_at) + ". Gồm cả các lần cố ý gây lỗi để đo, nên không phải số liệu vận hành thuần.";
+  k.appendChild(kpiCard({icon: "fix", label: "Kiểm chứng đạt trọn", value: ok + "/" + tried.length, sub: "Lần chạy lệnh sửa, mọi luồng đo đều thông", bar: tried.length ? 100 * ok / tried.length : null, barText: ok + " đạt trọn trong " + tried.length + " lần chạy lệnh"}));
+  k.appendChild(kpiCard({icon: "flow", label: "Chưa thông hết", value: String(part), tone: part ? "warn" : "", sub: "Lúc kiểm chứng. Cấu hình đã đúng, lỗi gốc đã hết, không phải thất bại", tip: "Phép đo ngay sau khi sửa còn luồng chưa thông, có thể vì định tuyến đang hội tụ hoặc còn lỗi khác. Mạng về sau có thông hay không phải xem các lần quét tiếp theo."}));
+  k.appendChild(kpiCard({icon: "alert", label: "Thất bại, hoàn tác", value: String((count.failed || 0) + (count.undone || 0)), sub: (count.failed || 0) + " thất bại, " + (count.undone || 0) + " hoàn tác", tone: (count.failed || 0) + (count.undone || 0) ? "warn" : ""}));
+  k.appendChild(kpiCard({icon: "shield", label: "Không chạy lệnh", value: String((count.held || 0) + (count.refused || 0)), sub: (count.held || 0) + " hoãn theo Random Forest, " + (count.refused || 0) + " bị từ chối"}));
+  k.appendChild(kpiCard({icon: "time", label: "Thời gian sửa", value: times.length ? fmtAge((times[Math.floor((times.length - 1) / 2)] + times[Math.ceil((times.length - 1) / 2)]) / 2) : "-", sub: "Trung vị " + times.length + " lần, từ lúc chạy lệnh tới lúc đo lại xong"}));
+  var seg = $("fx-filter"); keepFocus(seg, function () { clear(seg); FIX_GROUPS.forEach(function (g) { var b = el("button", "", g[1] + " " + (count[g[0]] || 0)); b.type = "button"; b.setAttribute("data-k", g[0]); b.setAttribute("aria-pressed", String(fxView.group === g[0])); b.addEventListener("click", function () { fxView.group = g[0]; fxView.page = 0; renderFixes(); }); seg.appendChild(b); }); });
+  var q = plain(fxView.q).trim(), shown = all.filter(function (r) { return (fxView.group === "all" || group(r) === fxView.group) && (fxView.source === "all" || fixSource(r) === fxView.source)
+    && (!q || (/^#\d+$/.test(q) ? q === "#" + r.incident_id : plain([r.node, CHECK_VN[r.check_code] || "", r.check_code, "#" + r.incident_id].join(" ")).indexOf(q) >= 0)); });
+  $("fx-source").title = "So giờ với các lần đo đã ghi ở trang Đo lường. \"Ngoài các lần đo\" có thể gồm cả lỗi gây bằng công cụ kiểm thử riêng, vì công cụ đó không ghi vào bảng đo.";
+  var pages = Math.max(1, Math.ceil(shown.length / fxView.size)); fxView.page = Math.min(fxView.page, pages - 1); var from = fxView.page * fxView.size, pg = $("fx-pager");
+  $("fx-summary").textContent = shown.length + " lần khớp";
+  renderFixTable(shown.slice(from, from + fxView.size), all.length ? "Không có lần nào khớp bộ lọc." : "Chưa có lần tự sửa nào.");
+  keepFocus(pg, function () { clear(pg); if (shown.length > 10) pg.appendChild(pager(shown.length, from, Math.min(fxView.size, shown.length - from), pages, fxView, renderFixes)); });
 }
 function renderFixTable(items, none) {
   var box = $("fix-all"); keepFocus(box, function () {
@@ -2572,7 +2651,7 @@ function renderFixTable(items, none) {
     tr.appendChild(el("td", "", r.node));
     tr.appendChild(el("td", "", CHECK_VN[r.check_code] || r.check_code));
     tr.appendChild(outcome);
-    tr.appendChild(el("td", "fxsrc", src === "lab" ? "Đo thực nghiệm" : src === "live" ? "Không trùng lần đo" : "Không rõ"));
+    tr.appendChild(el("td", "fxsrc", src === "lab" ? "Lần đo thực nghiệm" : src === "live" ? "Ngoài các lần đo" : "Không rõ"));
     tr.appendChild(el("td", "", took));
     tr.appendChild(el("td", "fxtoggle", open ? "Ẩn" : "Chi tiết"));
     tr.setAttribute("aria-expanded", String(open));
@@ -2613,7 +2692,7 @@ function renderDhcp() {
     ["dh-pools", "dh-clients", "dh-records"].forEach(function (id) { clear($(id)); });
     return;
   }
-  var alerts = dhcpAlerts(dhUi.open), known = !!d.taken_at, relays = el("span", "relays"), ip = d.server.ip.split("/")[0];
+  var alerts = dhcpAlerts(dhUi.open), known = !!d.taken_at && !staleInfo(), relays = el("span", "relays"), ip = d.server.ip.split("/")[0];
   if (alerts.length) {
     al.hidden = false; al.appendChild(el("b", "", alerts.length + " vấn đề DHCP/DNS đang mở"));
     var ul = el("ul"); alerts.slice(0, 6).forEach(function (x) { ul.appendChild(el("li", "", x.node + ": " + x.message + " (từ " + stamp(x.opened_at) + ")")); }); al.appendChild(ul);
@@ -2664,7 +2743,7 @@ function renderDhcpTables() {
 }
 
 function refreshFixes() {
-  return Promise.all([getJSON("/api/remediations?limit=200"), getJSON("/api/audit?category=action&limit=500"), loadHands()]).then(function (x) {
+  return Promise.all([getJSON("/api/remediations?limit=500"), getJSON("/api/audit?category=action&limit=500"), loadHands()]).then(function (x) {
     $("breaker-state").hidden = !x[0].breaker_open;                       // bình thường không hiện gì; chỉ hiện khi tự sửa bị chặn
     fxView.items = x[0].items; story.fixes = x[0].items; story.at = Date.now();
     var ids = x[1].items.filter(function (a) { return a.result === "AI HOÃN TỰ SỬA"; }).map(function (a) { return a.id; });
@@ -2796,7 +2875,7 @@ function faultCard(p) {
   }
   card.appendChild(row);
   card.appendChild(el("div", "msline", "Phát hiện lỗi sau " + num(p.alert_median) + " giây (trung vị)"));
-  if (p.fix_values.length) card.appendChild(el("div", "msline", "Tự sửa xong sau " + num(p.fix_median) + " giây (trung vị)"));
+  if (p.fix_values.length) card.appendChild(el("div", "msline", "Lỗi gốc hết sau " + num(p.fix_median) + " giây (trung vị)"));
   if (p.detect_only) card.appendChild(el("div", "msline muted", p.detect_only + " lần chỉ đo phát hiện, không thử tự sửa."));
   var more = el("details", "msmore"), sum = el("summary", "", "Xem từng lần đo");
   more.appendChild(sum);
@@ -2817,8 +2896,8 @@ function renderMeasure(d) {
   var tried = s.fixed + s.unfixed, fx = tried ? 100 * s.fixed / tried : null;
   box.appendChild(kpiCard({icon: "target", label: "Phát hiện đúng lỗi đã gây", value: s.runs ? s.detected + "/" + s.runs : "-", sub: s.runs ? "Bỏ sót " + s.missed + ", tỉ lệ " + num(rate, rate % 1 ? 1 : 0) + "%" : "Chưa có lần đo", bar: rate, barText: s.detected + " phát hiện trong " + s.runs + " lần gây lỗi"}));
   box.appendChild(kpiCard({icon: "time", label: "Phát hiện sau (trung vị)", value: s.median === undefined ? "-" : num(s.median) + " giây", sub: s.median === undefined ? "" : "Nhanh nhất " + num(s.min) + ", chậm nhất " + num(s.max) + " giây"}));
-  box.appendChild(kpiCard({icon: "fix", label: "Tự sửa thành công", value: tried ? s.fixed + "/" + tried : "-", sub: tried ? "Trên các lần cho phép tự sửa, tỉ lệ " + num(fx, fx % 1 ? 1 : 0) + "%" : "Chưa có lần đo tự sửa", bar: fx, barText: s.fixed + " sửa đạt trong " + tried + " lần thử"}));
-  box.appendChild(kpiCard({icon: "time", label: "Mạng khỏe lại sau (trung vị)", value: s.fix_median === undefined ? "-" : num(s.fix_median) + " giây", sub: s.fix_median === undefined ? "" : "Nhanh nhất " + num(s.fix_min) + ", chậm nhất " + num(s.fix_max) + " giây"}));
+  box.appendChild(kpiCard({icon: "fix", label: "Tự sửa hết lỗi gốc", value: tried ? s.fixed + "/" + tried : "-", sub: tried ? "Trên các lần cho phép tự sửa, tỉ lệ " + num(fx, fx % 1 ? 1 : 0) + "%" : "Chưa có lần đo tự sửa", bar: fx, barText: s.fixed + " sửa đạt trong " + tried + " lần thử"}));
+  box.appendChild(kpiCard({icon: "time", label: "Lỗi gốc hết sau (trung vị)", value: s.fix_median === undefined ? "-" : num(s.fix_median) + " giây", sub: s.fix_median === undefined ? "" : "Nhanh nhất " + num(s.fix_min) + ", chậm nhất " + num(s.fix_max) + " giây", tip: "Từ lúc gây lỗi tới lúc giám sát thấy lỗi gốc đã hết. Các luồng có thể thông muộn hơn, nhất là khi OSPF phải hội tụ lại."}));
   $("ms-scope-box").hidden = !d.per_fault.length;
   $("ms-scope").textContent = d.per_fault.length
     ? "Đã đo " + d.per_fault.length + " loại lỗi: " + d.per_fault.map(function (p) { return p.label || p.fault; }).join("; ") +
@@ -2908,7 +2987,7 @@ function msHeadline(d) {
   if (!s.runs) return "Chưa có lần đo nào. Hãy gây lỗi để đo (mục Gây lỗi để đo ở chế độ lab) hoặc chạy python3 -m netauto.injector --all --yes.";
   return "Trên " + s.runs + " lần gây lỗi thật thuộc " + d.per_fault.length + " loại, hệ thống phát hiện " +
     (s.missed ? s.detected + " lần (bỏ sót " + s.missed + ")" : "tất cả") + ", trung vị sau " + num(s.median) + " giây" +
-    (tried ? "; tự sửa thành công " + s.fixed + "/" + tried + " lần thử, mạng khỏe lại sau trung vị " + num(s.fix_median) + " giây" : "") + ".";
+    (tried ? "; tự sửa hết lỗi gốc " + s.fixed + "/" + tried + " lần thử, trung vị sau " + num(s.fix_median) + " giây kể từ lúc gây lỗi" : "") + ".";
 }
 
 function refreshMeasure() {
@@ -3041,7 +3120,7 @@ function labSteps(row, job) {
   else if (row.status === "missed") out.push(["bad", "Không phát hiện trong thời hạn (bỏ sót)"]);
   else if (row.status === "invalid") out.push(["bad", "Không gây được lỗi trên thiết bị"]);
   else out.push(["wait", "Đang chờ hệ thống phát hiện..."]);
-  if (row.fix_seconds !== null && row.fix_seconds !== undefined) out.push(["done", "Tự sửa xong sau " + num(row.fix_seconds) + " giây: mạng khỏe lại"]);
+  if (row.fix_seconds !== null && row.fix_seconds !== undefined) out.push(["done", "Tự sửa xong sau " + num(row.fix_seconds) + " giây: lỗi gốc đã hết"]);
   else if (row.restored_at) out.push(["done", job.remediate ? "Máy không sửa kịp: đã khôi phục lỗi bằng lệnh dự phòng" : "Đã khôi phục lỗi (lần này chỉ đo phát hiện)"]);
   else if (row.status === "detected" && job.remediate) out.push(["wait", "Đang chờ tự sửa (sự cố phải tồn tại ít nhất 15 giây để tránh sửa nhầm)..."]);
   if (job.status === "running" && (row.fix_seconds !== null || row.restored_at)) out.push(["wait", "Chờ mạng ổn định trước lần tiếp theo..."]);
@@ -3378,7 +3457,7 @@ function refreshAudit() {
   var view = auState.view;
   return getJSON("/api/audit?limit=" + (auState.focus ? 500 : 100) + "&category=" + view).then(function (d) {
     if (view !== auState.view) return;               // người dùng đã chuyển sang phần khác trong lúc chờ
-    auState.data = d; if (!story.fixes) getJSON("/api/remediations?limit=200").then(function (x) { story.fixes = x.items; }).catch(function () {}); renderAudit();
+    auState.data = d; if (!story.fixes) getJSON("/api/remediations?limit=500").then(function (x) { story.fixes = x.items; }).catch(function () {}); renderAudit();
     var card = auState.focus && !auState.shown ? document.querySelector("#au-list [data-id='" + auState.focus + "']") : null;
     if (card) { auState.shown = true; card.classList.add("focus"); card.scrollIntoView({block: "center"}); }
   });
@@ -4045,6 +4124,15 @@ function userCall(path, body, okText) {
     .catch(function (e) { usMsg(e.message, "bad"); return false; });
 }
 
+// Hộp hỏi lại dùng chung: nút Hủy được chọn sẵn, Esc hoặc bấm ra ngoài là hủy
+function askFirst(title, lines, okText, go) {
+  var back = document.activeElement, sc = el("div", "scrim"), d = el("div", "dialog"), foot = el("div", "dialog-foot"), no = el("button", "btn", "Hủy"), yes = el("button", "btn danger", okText); no.type = yes.type = "button"; sc.id = "ask-scrim";
+  d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-label", title); d.appendChild(el("h2", "", title)); lines.forEach(function (x) { d.appendChild(el("p", "", x)); });
+  function close() { document.removeEventListener("keydown", key); sc.remove(); if (back && back.focus) back.focus(); }
+  function key(e) { if (e.key === "Escape") close(); else if (e.key === "Tab") { e.preventDefault(); (document.activeElement === no ? yes : no).focus(); } }
+  no.addEventListener("click", close); yes.addEventListener("click", function () { close(); go(); }); sc.addEventListener("click", function (e) { if (e.target === sc) close(); }); document.addEventListener("keydown", key);
+  foot.appendChild(no); foot.appendChild(yes); d.appendChild(foot); sc.appendChild(d); document.body.appendChild(sc); no.focus();
+}
 function userRow(u, table) {
   var tr = el("tr", "");
   tr.appendChild(el("td", "", u.username + (ME.user && ME.user.username === u.username ? " (bạn)" : "")));
@@ -4054,7 +4142,10 @@ function userRow(u, table) {
     var o = el("option", "", ROLE_VN[r]); o.value = r; if (r === u.role) o.selected = true; sel.appendChild(o);
   });
   sel.addEventListener("change", function () {
-    userCall("/api/users/" + encodeURIComponent(u.username) + "/role", {role: sel.value}, "Đã đổi vai trò của " + u.username + ".");
+    var want = sel.value, mine = ME.user && ME.user.username === u.username; sel.value = u.role;      // ô luôn hiện quyền thật; chỉ đổi khi máy chủ nhận
+    askFirst("Đổi vai trò của " + u.username + "?", ["Từ " + ROLE_VN[u.role] + " sang " + ROLE_VN[want] + ".", mine ? "Đây là tài khoản bạn đang dùng. Hạ quyền thì bạn mất ngay các thao tác của vai trò cũ." : "Có hiệu lực ngay, kể cả với phiên đang đăng nhập."], "Đổi vai trò", function () {
+      return userCall("/api/users/" + encodeURIComponent(u.username) + "/role", {role: want}, "Đã đổi vai trò của " + u.username + " thành " + ROLE_VN[want] + ".").then(function (ok) { if (!ok) return refreshUsers(); });
+    });
   });
   roleTd.appendChild(sel); tr.appendChild(roleTd);
   var stt = el("td"); stt.appendChild(el("span", "stpill " + (u.disabled ? "bad" : "ok"), u.disabled ? "Đang khóa" : "Được đăng nhập")); tr.appendChild(stt);
@@ -4067,8 +4158,9 @@ function userRow(u, table) {
   mini("Mật khẩu", function () { inlineForm(tr, "Mật khẩu mới", "password", function (v) {
     return userCall("/api/users/" + encodeURIComponent(u.username) + "/password", {password: v}, "Đã đổi mật khẩu của " + u.username + ". Mọi phiên đăng nhập của tài khoản này đã bị kết thúc."); }); });
   mini(u.disabled ? "Mở khóa" : "Khóa", function () {
-    userCall("/api/users/" + encodeURIComponent(u.username) + (u.disabled ? "/enable" : "/disable"), {},
-             (u.disabled ? "Đã mở khóa " : "Đã khóa ") + u.username + "."); });
+    askFirst((u.disabled ? "Mở khóa " : "Khóa ") + u.username + "?", [u.disabled ? "Tài khoản đăng nhập lại được với vai trò " + ROLE_VN[u.role] + "." : "Tài khoản không đăng nhập được nữa và mọi phiên đang mở bị kết thúc. Có thể mở khóa lại sau."], u.disabled ? "Mở khóa" : "Khóa tài khoản", function () {
+      return userCall("/api/users/" + encodeURIComponent(u.username) + (u.disabled ? "/enable" : "/disable"), {},
+             (u.disabled ? "Đã mở khóa " : "Đã khóa ") + u.username + ".").then(function (ok) { if (!ok) return refreshUsers(); }); }); });
   tr.appendChild(act);
   return tr;
 }
@@ -4077,7 +4169,7 @@ function inlineForm(afterRow, label, type, submit) {
   var old = document.getElementById("us-inline");
   if (old) old.parentNode.removeChild(old);
   var tr = el("tr", ""); tr.id = "us-inline";
-  var td = el("td", ""); td.colSpan = 5;
+  var td = el("td", ""); td.colSpan = 6;
   var input = el("input", ""); input.type = type; input.placeholder = label; input.size = 20;
   if (type === "password") input.autocomplete = "new-password";
   var ok = el("button", "btn primary", "Lưu"), no = el("button", "btn", "Hủy");
@@ -4816,7 +4908,7 @@ function initDepartmentList() {
 var SVGNS = "http://www.w3.org/2000/svg";
 var FLOW_TEXT = {ok: "tốt", degraded: "chậm hoặc chập chờn", down: "mất kết nối", unknown: "chưa có số đo"};
 var ROLE_NAME = {router: "Router", switch: "Switch", host: "Máy trạm", server: "Máy chủ", client: "Máy khách, nhận địa chỉ bằng DHCP"};
-var NET_TEXT = {ok: "Bình thường", warn: "Bị ảnh hưởng", bad: "Có lỗi", fix: "Đang khắc phục"};
+var NET_TEXT = {na: "Chưa xác định", ok: "Bình thường", warn: "Bị ảnh hưởng", bad: "Có lỗi", fix: "Đang khắc phục"};
 var NET_ICON = {
   router: "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3",
   switch: "M3 7h18v10H3zM7 11v2M11 11v2M15 11v2M18 11v2",
@@ -4838,18 +4930,20 @@ function netIcon(n) {
 }
 // Trạng thái để tô màu: đang sửa > lỗi gốc hoặc mất liên lạc > bị kéo theo > bình thường.
 function nodeState(n, d) {
+  if (staleInfo()) return "na";
   if (n.status !== "ok" && d.fixing === n.name) return "fix";
   if (n.reachable === false || (n.status === "bad" && n.root)) return "bad";
   return n.status === "ok" ? "ok" : "warn";
 }
 function laneState(l, vlan, d) {
+  if (staleInfo()) return "na";
   if (l.status === "ok") return d.stats.vlans_affected.indexOf(vlan) >= 0 && l.vlans.length === 1 ? "warn" : "ok";
   if (vlan !== null && l.vlans_down.length && l.vlans_down.indexOf(vlan) < 0) return "ok";
   if (d.fixing === l.a || d.fixing === l.b) return "fix";
   return l.status;
 }
 function linkState(l, d) {
-  var order = ["ok", "warn", "fix", "bad"];
+  var order = ["na", "ok", "warn", "fix", "bad"];
   return (l.vlans.length ? l.vlans : [null]).map(function (v) { return laneState(l, v, d); })
     .sort(function (a, b) { return order.indexOf(b) - order.indexOf(a); })[0];
 }
@@ -4978,7 +5072,7 @@ function drawNet(d) {
   clear(box); box.style.width = lay.width + "px";
   lay.zones.forEach(function (z) {
     var hurt = z.nodes.some(function (n) { return nodeState(n, d) === "bad"; });
-    var hit = d.stats.vlans_affected.indexOf(z.vlan) >= 0 || z.nodes.some(function (n) { return nodeState(n, d) !== "ok"; });
+    var hit = !staleInfo() && (d.stats.vlans_affected.indexOf(z.vlan) >= 0 || z.nodes.some(function (n) { return nodeState(n, d) !== "ok"; }));
     var e = el("div", "nzone" + (hurt ? " bad" : (hit ? " warn" : net.layer === "vlan" ? vlanClass(d, z.vlan) : "")));
     e.style.left = z.x + "px"; e.style.width = z.w + "px";
     e.appendChild(el("b", "", z.name || "Khác"));
@@ -5019,7 +5113,7 @@ function drawNet(d) {
     var ic = el("span", "nicon"), s = svgEl("svg", {viewBox: "0 0 24 24", "aria-hidden": "true"});
     s.appendChild(svgEl("path", {d: netIcon(n)})); ic.appendChild(s); b.appendChild(ic);
     if (!MANAGED[n.role]) { var eye = el("span", "unman"); eye.title = "Chỉ giám sát, không nằm trong nhóm so và áp cấu hình"; eye.appendChild(iconSvg("M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 10.5v3")); b.appendChild(eye); }
-    var lab = el("span", "nlab"); lab.appendChild(el("span", "nname", n.name)); if (st !== "ok") lab.appendChild(el("span", "nstate", NET_TEXT[st])); b.appendChild(lab);
+    var lab = el("span", "nlab"); lab.appendChild(el("span", "nname", n.name)); if (st !== "ok" && st !== "na") lab.appendChild(el("span", "nstate", NET_TEXT[st])); b.appendChild(lab);
     b.addEventListener("click", function () { pickNet(key); });
     box.appendChild(b);
   });
@@ -5028,7 +5122,8 @@ function drawNet(d) {
 }
 
 function renderNetStats(d) {
-  var s = d.stats, box = $("net-stats"); clear(box);
+  var s = d.stats, box = $("net-stats"), old = staleInfo(); clear(box);
+  if (old) { box.appendChild(el("span", "", old.why + ". Sơ đồ chỉ cho biết cách đấu nối, chưa biết trạng thái hiện tại (" + lastSeen(old) + ").")); return; }
   if (net.flow) {                                  // đang xem một luồng: dòng dưới cùng nói rõ đường đi này từ đâu ra
     var p = net.flow.split(">"), way = flowPath(d, p[0], p[1]), f = d.flows.filter(function (x) { return x.src === p[0] && x.dst === p[1]; })[0];
     box.appendChild(el("span", "", way ? "Đường đi suy ra từ sơ đồ: " + way.hops.map(function (h) { return h.n; }).join(" → ") + ". Phép đo thật chỉ có ở hai đầu" + (f && f.state === "ok" ? ": RTT " + num(f.rtt_avg, 2) + " ms." : f ? ": " + FLOW_TEXT[f.state] + "." : ".") : "Không suy ra được đường đi từ sơ đồ."));
@@ -5110,11 +5205,12 @@ function renderNetDetail(d) {
 }
 
 function renderNetFlows(d) {
-  var box = $("net-flows"); clear(box);
+  var box = $("net-flows"), old = staleInfo(); clear(box);
   if (!d.flows.length) { box.appendChild(el("div", "muted", "Intent chưa khai báo luồng nào.")); return; }
   d.flows.forEach(function (f) {
     var id = f.src + ">" + f.dst, row = el("button", "nflow"), good = f.state === "ok"; row.type = "button"; row.setAttribute("aria-pressed", String(net.flow === id)); row.setAttribute("data-flow", id);
     row.appendChild(el("span", "", f.src + " → " + f.dst));
+    if (old) { row.appendChild(el("b", "muted", good ? "lần cuối " + num(f.rtt_avg, 2) + " ms" : "Chưa rõ")); row.disabled = true; box.appendChild(row); return; }
     row.appendChild(el("b", good ? "" : (f.state === "unknown" ? "muted" : "bad"), good ? num(f.rtt_avg, 2) + " ms"
       : FLOW_TEXT[f.state] + (f.loss_pct && f.loss_pct < 100 ? ", mất " + num(f.loss_pct, 0) + "% gói" : "")));
     row.addEventListener("click", function () { pickFlow(id); var again = document.querySelector('#net-flows [data-flow="' + id + '"]'); if (again) again.focus({preventScroll: true}); });
@@ -5136,7 +5232,8 @@ function refreshNet() {
 function initNet() {
   $("dh-room").addEventListener("change", function () { dhUi.room = $("dh-room").value; renderDhcpTables(); });
   Array.prototype.forEach.call(document.querySelectorAll("#dh-kind button"), function (b) { b.addEventListener("click", function () { dhUi.kind = b.getAttribute("data-kind"); Array.prototype.forEach.call(document.querySelectorAll("#dh-kind button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); }); renderDhcpTables(); }); });
-  $("fx-source").addEventListener("change", function () { fxView.source = $("fx-source").value; renderFixes(); });
+  $("fx-source").addEventListener("change", function () { fxView.source = $("fx-source").value; fxView.page = 0; renderFixes(); });
+  $("fx-find").addEventListener("input", function () { fxView.q = $("fx-find").value; fxView.page = 0; renderFixes(); });
   Array.prototype.forEach.call(document.querySelectorAll("#net-layers button"), function (b) { b.addEventListener("click", function () { setLayer(b.getAttribute("data-layer")); }); });
   window.addEventListener("resize", function () { if (net.data && currentTab() === "overview") drawNet(net.data); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && net.sel && currentTab() === "overview") pickNet(net.sel); });
@@ -5360,14 +5457,14 @@ function renderWhy(m) {
 var chartCtx = {maint: [], fixes: [], changes: []}, chartHeld = false;
 function chartMaint(from, to) { return chartCtx.maint.map(function (w) { return {a: Math.max(from, msOf(w.opened_at)), b: Math.min(to, msOf(w.closed_at || w.expires_at)), w: w}; }).filter(function (x) { return x.b >= from && x.a <= to; }); }
 function loadChartCtx() {
-  return Promise.all([getJSON("/api/maintenance?limit=200"), getJSON("/api/remediations?limit=200"), getJSON("/api/audit?category=action&limit=500")]).then(function (r) {
+  return Promise.all([getJSON("/api/maintenance?limit=200"), getJSON("/api/remediations?limit=500"), getJSON("/api/audit?category=action&limit=500")]).then(function (r) {
     chartCtx.maint = r[0].items; chartCtx.fixes = r[1].items.filter(function (x) { return x.outcome !== "reset"; });
     chartCtx.changes = r[2].items.filter(function (a) { return a.actor_kind !== "auto" && !/^BẢO TRÌ|^TRỢ LÝ|^TÀI KHOẢN/.test(a.result); });
   }).catch(function () { /* thiếu phần phụ thì vẫn vẽ điểm và sự cố */ });
 }
 function chartHold(on) {
   chartHeld = on; Array.prototype.forEach.call(document.querySelectorAll("#chart-mode button"), function (b) { b.setAttribute("aria-pressed", String((b.getAttribute("data-hold") === "1") === on)); });
-  var st = $("chart-live"); st.className = "livestate" + (on ? " held" : ""); st.textContent = on ? "Đang đứng yên" + (chartPick ? ", chọn " + stamp(chartPick) : "") : "Đang cập nhật";
+  var st = $("chart-live"); st.className = "livestate" + (on ? " held" : ""); st.textContent = on ? "Đang đứng yên" + (chartPick ? ", chọn " + stamp(chartPick) : "") : staleInfo() ? "Không có số đo mới" : "Đang cập nhật";
 }
 // Dòng thời gian: mỗi thiết bị một hàng, mỗi sự cố một thanh (mức độ = màu + chú thích + tooltip).
 function drawTimeline(d) {
@@ -5515,7 +5612,7 @@ function showTab() {
   $("page-title").textContent = PAGE[name][0]; $("page-sub").textContent = PAGE[name][1]; $("page-sub").hidden = !PAGE[name][1];
   BASE_TITLE = "NetAuto - " + PAGE[name][0];
   if (showTab.last !== name) { showTab.last = name; window.scrollTo(0, 0); }
-  drawOpBar(); if (name !== "actions") hub.entered = false;         // lần sau vào trang Thay đổi mạng lại xét xem có việc cần mở sẵn không   // đổi tab thì lên đầu trang (thanh trên dính)
+  drawOpBar(); if (lastStatus) renderStale(); if (name !== "actions") hub.entered = false;         // lần sau vào trang Thay đổi mạng lại xét xem có việc cần mở sẵn không   // đổi tab thì lên đầu trang (thanh trên dính)
   document.title = (alertState.count ? "(" + alertState.count + ") " : "") + BASE_TITLE;
 }
 
@@ -5529,7 +5626,7 @@ function refresh() {
     $("banner").style.display = "none";
   }, function () {
     refreshBusy--;
-    $("banner").style.display = "block";
+    $("banner").style.display = "block"; paintLost();
   });
 }
 // Ngày 62: hẹn giờ chỉ gọi khi lần trước đã xong; đổi tab thì gọi refresh() thẳng nên không phải chờ.

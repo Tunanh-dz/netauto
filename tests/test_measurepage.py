@@ -42,7 +42,7 @@ class TestMeasureTab(unittest.TestCase):
     def test_labels_say_what_is_measured(self):
         self.assertIn("Phát hiện đúng", self.html)
         self.assertIn("lần gây lỗi", self.html)
-        self.assertIn("Tự sửa thành công", self.html)
+        self.assertIn("Tự sửa hết lỗi gốc", self.html)
         self.assertIn("lần thử", self.html)
 
     def test_scope_note_lists_measured_faults_and_limits(self):

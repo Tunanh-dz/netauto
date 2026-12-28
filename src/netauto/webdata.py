@@ -51,12 +51,30 @@ def _health_row(row) -> dict:
     return dict(zip(HEALTH_COLS, row))
 
 
+def self_fix(monitor: str, svc: dict, breaker: bool, windows, ai: dict | None) -> dict:
+    """28/12: tách bốn câu hỏi hay bị gộp làm một. Chỉ mô tả, không quyết định gì; quyết định thật ở remediation.cycle.
+    service: tiến trình tự khắc phục có đang chạy. policy: lúc này chính sách có cho sửa. rf_compatible: mô hình khớp mạng.
+    rf_active: Random Forest thật sự được hỏi trước khi sửa (phải có đủ giám sát, bộ tự khắc phục và mô hình khớp mạng)."""
+    frozen = sorted(remediation.frozen_nodes(windows))
+    whole = maintenance.ALL in frozen
+    why = ("Giám sát không chạy nên không có căn cứ để sửa." if monitor != "alive" else
+           "Cầu chì đã ngắt sau nhiều lần thất bại, chờ người xử lý." if breaker else
+           "Đang bảo trì toàn mạng." if whole else
+           "Đang bảo trì " + ", ".join(frozen) + ": lỗi ở đó không tự sửa." if frozen else None)
+    fits = bool(ai and ai.get("on"))
+    return {"service": svc["state"], "pid": svc.get("pid"), "frozen": frozen,
+            "policy_allows": monitor == "alive" and not breaker and not whole, "policy_note": why, "rf_compatible": fits,
+            "rf_active": None if svc["state"] == "unknown" else
+            fits and remediation.POLICY.ai_brake and monitor == "alive" and svc["state"] == "running"}
+
+
 def overview(conn, now: str | None = None, db_path: str | None = None, intent_path: str | None = None) -> dict:
     now = now or runs.now()
     latest = health.list_health(conn, 1)
     history = remediation.list_history(conn, 200)
     monitor = service.status(conn, now)
-    in_maintenance = len(maintenance.windows_at(conn, now))
+    windows = maintenance.windows_at(conn, now)
+    in_maintenance = len(windows)
     breaker = remediation.breaker_open(history, now)
     # "headline" dùng cùng cách đếm với tab Sự cố (sự kiện gốc, không đếm triệu chứng) nên hai trang luôn khớp số
     severities = [r[0] for r in conn.execute(
@@ -80,6 +98,8 @@ def overview(conn, now: str | None = None, db_path: str | None = None, intent_pa
             ai = {"on": False, "state": "mismatch", "note": f"không đọc được intent: {exc}", "model": None}
     return {
         "ai": ai,
+        "self_fix": self_fix(monitor["state"], service.holder(db_path, "remediation") if db_path else {"state": "unknown", "pid": None},
+                             breaker, windows, ai),
         "latest_open": dict(newest) if newest else None,
         "generated_at": now,
         "monitor": monitor,
@@ -157,7 +177,7 @@ def health_history(conn, limit=None) -> dict:
 
 def remediation_list(conn, limit=None, now: str | None = None) -> dict:
     now = now or runs.now()
-    history = remediation.list_history(conn, 200)
+    history = remediation.list_history(conn, MAX_LIMIT)
     return {"items": history[-clamp_limit(limit):],
             "breaker_open": remediation.breaker_open(history, now)}
 

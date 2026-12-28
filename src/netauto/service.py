@@ -69,6 +69,35 @@ class InstanceLock:
         self.release()
 
 
+def holder(db_path: str, name: str = "", locks: str = "/proc/locks") -> dict:
+    """28/12: tiến trình nào đang giữ khóa của vai trò này, hỏi mà KHÔNG xin khóa. Xin thử khóa thì có thể làm dịch vụ
+    khởi động đúng lúc đó tưởng đã có bản khác chạy, nên ở đây chỉ đọc bảng khóa của nhân Linux.
+    state: running | stopped | unknown (không đọc được bảng khóa thì nói là chưa rõ, không đoán)."""
+    path = InstanceLock(db_path, name).path
+    if path is None:
+        return {"state": "unknown", "pid": None}
+    try:
+        st = os.stat(path)
+        said = Path(path).read_text().strip()
+    except FileNotFoundError:
+        return {"state": "stopped", "pid": None}
+    except OSError:
+        return {"state": "unknown", "pid": None}
+    dev = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}"
+    try:
+        lines = Path(locks).read_text().splitlines()
+    except OSError:
+        return {"state": "unknown", "pid": None}
+    for line in lines:
+        f = line.split()                          # 1: FLOCK ADVISORY WRITE <pid> <major:minor:inode> 0 EOF
+        if len(f) < 6 or f[1] != "FLOCK" or f[3] != "WRITE":
+            continue
+        where, _, inode = f[5].rpartition(":")
+        if inode == str(st.st_ino) and (where == dev or f[4] == said):
+            return {"state": "running", "pid": int(f[4]) or None}
+    return {"state": "stopped", "pid": None}
+
+
 def ensure_schema(conn) -> None:
     conn.executescript(SCHEMA)
 

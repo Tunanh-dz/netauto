@@ -31,7 +31,7 @@ class TestFourSteps(Base):
         self.assertNotIn('"Đạt"', running)
 
     def test_passed_needs_every_flow_to_be_up(self):
-        self.assertIn('ver.state = full ? "Đạt"', self.fn("storySteps"))
+        self.assertIn(': full ? "Đạt"', self.fn("storySteps"))
         self.assertIn(': "Đúng cấu hình, luồng chưa thông hết"', self.fn("storySteps"))
         self.assertNotIn('ver.tone = "ok"', self.fn("storySteps"))              # không có phép đo sau khi sửa thì không tô xanh
 
@@ -106,7 +106,7 @@ class TestListAtAGlance(Base):
     def test_resolved_only_when_closed_and_the_run_has_finished(self):
         body = self.fn("statusOf")
         self.assertLess(body.index("!f.finished_at"), body.index('"fixed"'))
-        self.assertIn('f.outcome === "fixed") return e.open ? "open" : "fixed"', body)
+        self.assertIn('f.outcome === "fixed") return e.open ? "open" : rec ? fixedKind(rec.detail) : "fixedcfg"', body)
         self.assertLess(body.index('"fixed"'), body.index('return "held"'))
 
     def test_columns_can_be_sorted_and_say_so(self):

@@ -77,7 +77,7 @@ class TestMeasure(Base):
 
     def test_cards_use_plain_names(self):
         body = self.fn("renderMeasure")
-        for text in ("Phát hiện đúng lỗi đã gây", "Phát hiện sau (trung vị)", "Tự sửa thành công", "Mạng khỏe lại sau (trung vị)"):
+        for text in ("Phát hiện đúng lỗi đã gây", "Phát hiện sau (trung vị)", "Tự sửa hết lỗi gốc", "Lỗi gốc hết sau (trung vị)"):
             self.assertIn(text, body)
 
     def test_each_fault_card_leads_with_the_description_and_keeps_the_code_name_small(self):
