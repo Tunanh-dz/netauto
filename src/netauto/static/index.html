@@ -796,7 +796,7 @@
   .mscard { padding: 16px 18px; } .mscard h3 { font-size: 16px; } .mscard .code { font-family: inherit; font-size: 13.5px; } .mscard .msline { font-size: 15px; } .msheadline { font-size: 16px; max-width: 95ch; }
   @media (max-width: 1000px) { .aigrid, .usgrid, .fxdet { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 700px) { .airow { grid-template-columns: 1fr auto; } .airow .aitrack { grid-column: 1 / -1; grid-row: 2; } .aiaxis { margin: 0; } .aucard .aumeta, .aucard .audet { margin-left: 0; } .aucard { grid-template-columns: minmax(0, 1fr); } .aucard .evtoggle { grid-column: 1; grid-row: auto; justify-self: start; } }
   /* ---- Hiệu suất, DHCP/DNS, Cấu hình ---- */
-  .chartbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; } .chartbar .grow { flex: 1; } .livestate { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; } .livestate::before { content: ""; width: 9px; height: 9px; border-radius: 5px; background: var(--ok); } .livestate.held { color: var(--warn); } .livestate.held::before { background: var(--warn); }
+  .chartbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; } .chartbar .grow { flex: 1; } .livestate { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; } .livestate::before { content: ""; width: 9px; height: 9px; border-radius: 5px; background: var(--ok); } .livestate.held { color: var(--warn); } .livestate.held::before { background: var(--warn); } .livestate.idle::before { background: var(--idle); }
   .chart .maintband { fill: var(--accent); opacity: .16; } .chart .lostband { fill: var(--bad); opacity: .35; } .chart .changetick { stroke: var(--accent); stroke-width: 2; } .chart .fixbar { fill: var(--ok); } .chart .maintbar { fill: var(--accent); } .legend i.maint { background: var(--accent); opacity: .5; } .legend i.fixk { background: var(--ok); } .legend i.lost { background: var(--bad); opacity: .5; } .legend i.change { width: 3px; background: var(--accent); } .chart text.unit { fill: var(--muted); }
   .dhroles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; } .dhroles .svccard { margin: 0; } .svccard .role { margin: 0 0 12px; font-size: 14.5px; color: var(--muted); } .svccard .kv { grid-template-columns: 112px minmax(0, 1fr); } .dhgrid { grid-template-columns: minmax(0, 1fr); } .dhtools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 10px; }
   .cfchips { display: flex; flex-wrap: wrap; gap: 8px; } .cfchip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; } .cfchip::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--idle); } .cfchip.ok::before { background: var(--ok); } .cfchip.warn::before { background: var(--warn); } .cfchip.bad::before { background: var(--bad); } .cfchip:hover { background: var(--idle-bg); } .cfchip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); } .cfchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1299,6 +1299,7 @@
     </div><!-- /subpane -->
 
     <div class="subpane" data-sub="plan" hidden>
+      <ol class="chgflow" id="plan-flow" aria-label="Các bước đồng bộ thiết bị"></ol>
       <div class="toolbar plantools" data-oplock>
         <label>Thiết bị <select id="act-node"></select></label>
         <button class="btn primary" id="btn-plan">Xem trước</button>
@@ -1560,7 +1561,7 @@ function fixNow() {
     svc: f.service === "running" ? ["Đang chạy", "ok", f.pid ? "Tiến trình " + f.pid : ""] : f.service === "stopped" ? ["Không chạy", "bad", "Lỗi mới sẽ không được tự sửa"] : ["Chưa rõ", "", "Không đọc được bảng khóa của hệ điều hành"],
     pol: f.policy_allows ? ["Cho phép", f.policy_note ? "warn" : "ok", f.policy_note || "Vẫn xét từng sự cố trước khi sửa"] : ["Tạm không cho phép", "warn", f.policy_note || ""],
     fit: f.rf_compatible ? ["Khớp mạng hiện tại", "ok", ai.model ? "Mô hình học " + ai.model.samples + " mẫu" : ""] : [ai.state === "mismatch" ? "Không khớp" : "Chưa có mô hình", "warn", ai.state === "mismatch" ? "Mạng khác lúc huấn luyện" : ai.note || ""],
-    rf: f.rf_active ? ["Có tham gia", "ok", "Được hỏi trước mỗi lần sửa, có thể hoãn"] : f.rf_active === null ? ["Chưa rõ", "", ""] : ["Không tham gia", "warn", !f.rf_compatible ? "Luật và chính sách vẫn làm việc, không có phanh của mô hình" : m.state !== "alive" ? "Giám sát không chạy" : f.service !== "running" ? "Bộ tự khắc phục không chạy" : ""]
+    rf: f.rf_active ? ["Có tham gia", "ok", "Được hỏi trước mỗi lần sửa, có thể hoãn"] : f.rf_active === null ? ["Chưa rõ", "", ""] : ["Không tham gia", "warn", !f.rf_compatible ? "Luật và chính sách vẫn làm việc, không có phanh của mô hình" : m.state !== "alive" ? "Giám sát không chạy" : f.service !== "running" ? "Bộ tự khắc phục không chạy" : f.policy_note || ""]
   };
 }
 function renderServicePills() {
@@ -2714,11 +2715,11 @@ function renderDhcp() {
   if (n[1] === "ok" && ask < d.clients.length) n = ["Có trả lời, có máy tra lỗi", "warn"];
   st.appendChild(svcCard("DHCP", a[0], a[1], [["Máy chủ", d.server.node + ", " + ip], ["Đang cấp", d.leases.length + " địa chỉ"], ["Thời hạn thuê", d.lease + (d.pools.some(function (p) { return p.lease; }) ? ", riêng " + d.pools.filter(function (p) { return p.lease; }).map(function (p) { return p.name + " " + p.lease; }).join(", ") : "")]], "Cấp địa chỉ IP cho máy khách."));
   st.appendChild(svcCard("Relay DHCP", !known ? "Chưa rõ" : relayBad ? "Có relay không chạy" : "Đang chạy", !known ? "" : relayBad ? "bad" : "ok", [["Trên router", relays]], "Chuyển yêu cầu xin địa chỉ từ mỗi VLAN tới máy chủ DHCP ở VLAN khác."));
-  st.appendChild(svcCard("DNS", n[0], n[1], [["Máy chủ", d.server.node + ", " + ip], ["Tên miền", d.domain], ["Số tên", d.records.length + " tên trong danh bạ"], ["Máy tra được", ask + "/" + d.clients.length + " máy khách"]], "Đổi tên miền thành địa chỉ IP. Hoạt động độc lập với DHCP."));
+  st.appendChild(svcCard("DNS", n[0], n[1], [["Máy chủ", d.server.node + ", " + ip], ["Tên miền", d.domain], ["Số tên", d.records.length + " tên trong danh bạ"], ["Máy tra được", (known ? "" : "lần cuối ") + ask + "/" + d.clients.length + " máy khách"]], "Đổi tên miền thành địa chỉ IP. Hoạt động độc lập với DHCP."));
   renderDhcpTables();
 }
 function renderDhcpTables() {
-  var d = dhUi.data, q = plain(dhUi.q).trim(), lease = {}, rows = [], rooms = {}, sel = $("dh-room"); if (!d || !d.enabled) return;
+  var old = !!staleInfo(), d = dhUi.data, q = plain(dhUi.q).trim(), lease = {}, rows = [], rooms = {}, sel = $("dh-room"); if (!d || !d.enabled) return;
   function hit(list) { return !q || plain(list.join(" ")).indexOf(q) >= 0; }
   d.pools.forEach(function (p) { rooms[p.vlan] = p.name; }); if (sel.options.length !== d.pools.length + 1) { while (sel.options.length > 1) sel.remove(1); d.pools.forEach(function (p) { var o = el("option", "", p.name + ", VLAN " + p.vlan); o.value = String(p.vlan); sel.appendChild(o); }); sel.value = dhUi.room; }
   function want(vlan, kind) { return (dhUi.room === "all" || String(vlan) === dhUi.room) && (dhUi.kind === "all" || dhUi.kind === kind); }
@@ -2729,7 +2730,7 @@ function renderDhcpTables() {
   function ipCell(ip) { return ip ? {text: ip, cls: "ipstrong"} : {node: el("span", "stpill bad", "Chưa có")}; }
   d.clients.forEach(function (c) {                 // gộp "địa chỉ đã cấp" vào "máy khách": cùng một máy thì một dòng
     var l = lease[c.mac]; delete lease[c.mac];
-    if (hit([c.name, c.ip, c.mac, room(c.vlan)]) && want(c.vlan, c.reserved ? "keep" : "dyn")) rows.push([{text: c.name}, {text: room(c.vlan)}, ipCell(c.ip), {text: c.reserved ? "DHCP, giữ chỗ" : "DHCP, cấp động"}, {text: left(l)}, {node: el("span", "stpill " + (c.dns_ok ? "ok" : "bad"), c.dns_ok ? "Được" : "Không")}, {text: c.mac, cls: "mono"}]);
+    if (hit([c.name, c.ip, c.mac, room(c.vlan)]) && want(c.vlan, c.reserved ? "keep" : "dyn")) rows.push([{text: c.name}, {text: room(c.vlan)}, ipCell(c.ip), {text: c.reserved ? "DHCP, giữ chỗ" : "DHCP, cấp động"}, {text: left(l)}, {node: el("span", "stpill " + (old ? "" : c.dns_ok ? "ok" : "bad"), old ? "Lần cuối " + (c.dns_ok ? "được" : "không") : c.dns_ok ? "Được" : "Không")}, {text: c.mac, cls: "mono"}]);
   });
   Object.keys(lease).forEach(function (mac) {      // máy có địa chỉ nhưng không khai báo trong intent
     var l = lease[mac]; if (hit([l.name, l.ip, mac]) && want(l.vlan, l.kind === "giữ chỗ" ? "keep" : "dyn")) rows.push([{text: (l.name === "*" ? "Không tên" : l.name) + " (ngoài intent)"}, {text: room(l.vlan)}, ipCell(l.ip), {text: l.kind === "giữ chỗ" ? "DHCP, giữ chỗ" : "DHCP, cấp động"}, {text: left(l)}, {text: "Không đo"}, {text: mac, cls: "mono"}]);
@@ -3535,7 +3536,7 @@ function dropPreviews(l) {
   if (dpPlanned || dpWaiting) { dpReset(); setImpact("add", null); dpShow("Bản xem trước không còn hiệu lực", "warn", [why]); setFlow("add", null); setFlow("add", 1, "warn", "Cần xem trước lại"); }
   if (drPlanned) { drClose(); setImpact("remove", null); setFlow("remove", 0, "warn", "Cần chọn và xem trước lại"); }
   if (inPlanned !== null || inWaiting) { inReset(); setImpact("intent", null); clear($("in-result")); inBox("Bản xem trước không còn hiệu lực", "warn").appendChild(el("div", "muted", why)); setFlow("intent", 1, "warn", "Cần xem trước lại"); }
-  if (planState.plan) { planReset(); verdictBox("Bản xem trước không còn hiệu lực", "warn", null, why); }
+  if (planState.plan) { planReset(); verdictBox("Bản xem trước không còn hiệu lực", "warn", null, why); setFlow("plan", 0, "warn", "Cần xem trước lại"); }
 }
 function takeOperation(o, now) {
   if (!o) return;
@@ -3562,7 +3563,7 @@ function drafting(mode) {                      // người dùng đang soạn d�
 }
 function opFollow(mode, x) {                   // vẽ tiến trình của một việc mà trang này không tự gửi
   var say = "Chưa có kết quả cho tới khi kiểm chứng xong.";
-  if (mode === "plan") { planReset(); verdictBox("Đang chạy: " + x.title, "info", null, say); }
+  if (mode === "plan") { planReset(); verdictBox("Đang chạy: " + x.title, "info", null, say); setFlow("plan", 4, "now", "Đang chạy, rồi kiểm chứng", {3: opWho(x)}); }
   else {
     setImpact(mode, null); setFlow(mode, null); setFlow(mode, 4, "now", "Đang chạy, rồi kiểm chứng", {1: "", 2: "Đã xem trước", 3: opWho(x)});
     if (mode === "add") { dpReset(); dpStage("run"); dpShow("Đang chạy: " + x.title, "info", [say]); }
@@ -3591,7 +3592,7 @@ function runChange(mode, path, body) {
     if (!op.mine) return;
     if (e.status && e.status < 500) { op.mine = null; opEnd(mode, {ok: false, stage: "kế hoạch", refused: true, message: e.message, steps: []}); return; }
     op.mine.lost = Date.now();                 // không biết máy chủ đã làm tới đâu: không nói thất bại, hỏi lại máy chủ
-    if (mode !== "plan") setFlow(mode, 4, "warn", "Mất liên lạc, đang hỏi lại máy chủ");
+    setFlow(mode, 4, "warn", "Mất liên lạc, đang hỏi lại máy chủ");
   }).then(function () { applyOpLock(); drawOpBar(); refresh(); });
 }
 function opPoll() {                            // đang chạy thì hỏi dày hơn nhịp chung
@@ -3649,7 +3650,7 @@ function verdictBox(title, tone, counts, note) {
   if (note) box.appendChild(el("div", "note", note));
   v.appendChild(box);
 }
-function planReset() {
+function planReset() { planCheck = false; setFlow("plan", null);
   seq.plan++; busy(ACT_BUTTONS, false);
   planState = {plan: null, risk: null, node: null, at: null, prune: false};
   clear($("act-verdict")); clear($("act-plan"));
@@ -3755,16 +3756,26 @@ function renderPlan(r) {
   }
   if (!planState.node) { hub.planDevices = p.devices; hub.planAt = planState.at; renderFleet(); }
 }
+var planCheck = false;                         // lần đọc này là để kiểm chứng lần áp dụng vừa xong, không phải xem trước mới
+function planFlow(s, check) {
+  var left = s.add + s.remove + s.blocked + s.unknown;
+  if (check) setFlow("plan", 5, left ? "warn" : "ok", left ? "Đọc lại vẫn còn lệch" : "Đọc lại khớp intent");
+  else if (s.blocked) setFlow("plan", 2, "warn", "Có mục bị chặn");
+  else if (s.unknown) setFlow("plan", 2, "warn", "Có mục chưa đọc được");
+  else if (left) setFlow("plan", 3, "now", "Chờ bạn xác nhận", {2: "Đã có kế hoạch"});
+  else setFlow("plan", 2, "ok", "Khớp intent, không có gì để làm");
+}
 function runPlan() {
   var node = $("act-node").value || null;
-  planReset(); busy(ACT_BUTTONS, true); var mine = seq.plan;
+  var check = planCheck; planReset(); busy(ACT_BUTTONS, true); var mine = seq.plan;
+  if (check) setFlow("plan", 5, "now", "Đang đọc lại thiết bị", {3: "Đã xác nhận", 4: "Đã chạy lệnh"}); else setFlow("plan", 2, "now", "Đang đọc thiết bị", {0: scopeText(node)});
   verdictBox("Đang đọc " + scopeText(node) + " và lập kế hoạch...", "info");
   return postJSON("/api/plan", {node: node, structured: true}).then(function (r) {
     if (mine !== seq.plan) return;             // đã đổi thiết bị hoặc xem trước lại trong lúc chờ
     planState = {plan: r.plan, risk: r.risk, node: node, at: new Date(), prune: false, sha: r.plan_sha || ""};
     $("act-stamp").textContent = "Xem trước lúc " + stampMs(planState.at.getTime()) + " · đọc trực tiếp từ thiết bị";
-    renderPlan(r);
-  }).catch(function (e) { if (mine === seq.plan) verdictBox("Không xem trước được", "bad", null, e.message); })
+    renderPlan(r); if (r.plan) planFlow(r.plan.summary, check); else setFlow("plan", check ? 5 : 2, check ? "warn" : "bad", "Không đọc được kế hoạch");
+  }).catch(function (e) { if (mine === seq.plan) { verdictBox("Không xem trước được", "bad", null, e.message); if (check) setFlow("plan", 5, "warn", "Chưa đọc lại được thiết bị"); else setFlow("plan", 2, "bad", "Không xem trước được"); } })
     .then(function () { if (mine === seq.plan) busy(ACT_BUTTONS, false); });
 }
 function goPlan(node) {
@@ -3815,13 +3826,14 @@ function confirmApply() {
   var node = planState.node, prune = planState.prune, typed = $("risk-confirm-input").value;
   closeRiskDialog(); $("act-applybar").hidden = true;
   verdictBox((prune ? "Đang duyệt và áp dụng lên " : "Đang áp dụng lên ") + scopeText(node) + ", có thể mất vài chục giây", "info", null, "Chưa có kết quả cho tới khi kiểm chứng xong.");
+  setFlow("plan", 4, "now", "Đang chạy, rồi kiểm chứng", {3: "Đã xác nhận"});
   runChange("plan", "/api/apply", {node: node, confirm: true, prune: prune, confirm_text: typed, plan_sha: planState.sha});
 }
 function planFinish(r) {                       // mã thoát 0 đã gồm kiểm chứng của apply; vẫn đọc lại thiết bị rồi mới kết luận
-  if (r.unknown || r.refused || r.exit_code === undefined) { planReset(); verdictBox(r.unknown ? "Chưa rõ kết quả" : "Chưa áp dụng", r.unknown ? "warn" : "bad", null, r.message); return; }
+  if (r.unknown || r.refused || r.exit_code === undefined) { planReset(); verdictBox(r.unknown ? "Chưa rõ kết quả" : "Chưa áp dụng", r.unknown ? "warn" : "bad", null, r.message); if (r.unknown) setFlow("plan", 4, "warn", "Chưa rõ kết quả"); else setFlow("plan", 3, "bad", "Chưa chạy gì"); return; }
   $("act-out").textContent = r.output || "(không có đầu ra)";
-  if (r.exit_code !== 0) { planReset(); $("act-out").textContent = r.output || ""; verdictBox("Áp dụng chưa thành công", "bad", null, "Mã thoát " + r.exit_code + ": " + r.meaning + ". Xem trước lại để biết thiết bị đang ở đâu."); return; }
-  verdictBox("Lệnh đã chạy, đang đọc lại thiết bị để kết luận", "info", null, "Mã thoát 0: " + r.meaning); setTimeout(runPlan, 1200);
+  if (r.exit_code !== 0) { planReset(); $("act-out").textContent = r.output || ""; verdictBox("Áp dụng chưa thành công", "bad", null, "Mã thoát " + r.exit_code + ": " + r.meaning + ". Xem trước lại để biết thiết bị đang ở đâu."); setFlow("plan", 4, "bad", "Chưa thành công"); return; }
+  verdictBox("Lệnh đã chạy, đang đọc lại thiết bị để kết luận", "info", null, "Mã thoát 0: " + r.meaning); setFlow("plan", 5, "now", "Đang đọc lại thiết bị", {3: "Đã xác nhận", 4: "Đã chạy lệnh"}); setTimeout(function () { planCheck = true; runPlan(); }, 1200);
 }
 
 function initActions() {
@@ -4235,22 +4247,23 @@ function chooseMode(mode) {
     p.hidden = p.getAttribute("data-mode") !== mode;
   });
   if (mode === "intent" && !$("in-text").value) $("btn-in-current").click();      // mở là thấy intent đang dùng
-  drawFlow(); drawImpact();
+  drawFlow(chgMode, $("chg-flow")); drawImpact();
 }
 // ---- Tiến trình của một thay đổi. Chỉ đổi khi có sự kiện thật: máy chủ trả bản nháp, kế hoạch hoặc kết quả kiểm chứng.
 var FLOW_STEPS = ["Yêu cầu", "Soạn nháp", "Xem trước", "Xác nhận", "Áp dụng", "Kiểm chứng"];
 var FLOW_REMOVE = ["Chọn phòng", null, "Xem trước", "Xác nhận", "Gỡ khỏi mạng", "Kiểm chứng"];
-var chgFlow = {add: null, remove: null, intent: null, design: null};
-function setFlow(mode, at, tone, note, notes) { chgFlow[mode] = at === null ? null : {at: at, tone: tone || "now", note: note || "", notes: Object.assign({}, (chgFlow[mode] || {}).notes, notes)}; if (mode === chgMode) drawFlow(); }
-function drawFlow() {
-  var ol = $("chg-flow"), f = chgFlow[chgMode] || {at: 0, tone: "now", note: "", notes: {}}, names = chgMode === "remove" ? FLOW_REMOVE : FLOW_STEPS, no = 0, plain = chgMode === "remove" ? ["Phòng đã thêm từ web", "", "", "Bạn quyết định", "", ""] : chgMode === "design" ? ["Mô tả bằng lời", "", "", "Bạn đọc bản thiết kế", "Chạy trong terminal", "Khi triển khai xong"] : ["Viết hoặc điền tay", "", "", "Bạn quyết định", "", ""]; clear(ol);
-  ol.classList.toggle("five", chgMode === "remove");
+var FLOW_PLAN = ["Chọn thiết bị", null, "Xem trước", "Xác nhận", "Áp dụng", "Kiểm chứng"];
+var chgFlow = {add: null, remove: null, intent: null, design: null, plan: null};
+function setFlow(mode, at, tone, note, notes) { chgFlow[mode] = at === null ? null : {at: at, tone: tone || "now", note: note || "", notes: Object.assign({}, (chgFlow[mode] || {}).notes, notes)}; if (mode === "plan") drawFlow("plan", $("plan-flow")); else if (mode === chgMode) drawFlow(chgMode, $("chg-flow")); }
+function drawFlow(chgMode, ol) {
+  var f = chgFlow[chgMode] || {at: 0, tone: "now", note: "", notes: {}}, names = chgMode === "remove" ? FLOW_REMOVE : chgMode === "plan" ? FLOW_PLAN : FLOW_STEPS, no = 0, plain = chgMode === "plan" ? ["Một thiết bị hoặc toàn mạng", "", "", "Bạn quyết định", "", ""] : chgMode === "remove" ? ["Phòng đã thêm từ web", "", "", "Bạn quyết định", "", ""] : chgMode === "design" ? ["Mô tả bằng lời", "", "", "Bạn đọc bản thiết kế", "Chạy trong terminal", "Khi triển khai xong"] : ["Viết hoặc điền tay", "", "", "Bạn quyết định", "", ""]; clear(ol);
+  ol.classList.toggle("five", chgMode === "remove" || chgMode === "plan");
   names.forEach(function (name, i) {
     if (name === null) return; no++;
     var done = i < f.at || (f.at === 5 && f.tone === "ok"), st = done ? "ok" : i === f.at ? f.tone : "", li = el("li", st), rail = el("span", "srail"), dot = el("span", "sdot");
     if (st === "ok" || st === "bad") dot.appendChild(iconSvg(st === "ok" ? STATUS_ICON.ok : STATUS_ICON.bad)); else dot.textContent = String(no);
     if (i === f.at) li.setAttribute("aria-current", "step"); rail.appendChild(dot); if (i < 5) rail.appendChild(el("span", "swire" + (i < f.at ? " ok" : ""))); li.appendChild(rail);
-    li.appendChild(el("b", "", name)); li.appendChild(el("span", "", (i === f.at && f.note) || f.notes[i] || (i < f.at ? "Xong" : plain[i]))); ol.appendChild(li);
+    li.appendChild(el("b", "", name)); li.appendChild(el("span", "", (i === f.at && f.note) || (i <= f.at && f.notes[i]) || (i < f.at ? "Xong" : plain[i]))); ol.appendChild(li);
   });
 }
 function flowResult(mode, d, proof) {          // kết quả thật của lần áp dụng: máy chủ nói hỏng ở khâu nào
@@ -4668,7 +4681,7 @@ function initIntent() {
   });
   $("btn-in-preview").addEventListener("click", function () {
     var text = $("in-text").value;
-    inReset(); inWaiting = true; busy(buttons, true); var mine = seq["in"]; clear($("in-result")); setFlow("intent", 2, "now", "Đang lập kế hoạch"); setImpact("intent", null); inBox("Đang kiểm tra và lập kế hoạch...", "info");
+    inReset(); inWaiting = true; busy(buttons, true); var mine = seq["in"]; clear($("in-result")); if ($("ii-result").querySelector(".dp-warn, .dp-bad")) clear($("ii-result")); setFlow("intent", 2, "now", "Đang lập kế hoạch"); setImpact("intent", null); inBox("Đang kiểm tra và lập kế hoạch...", "info");
     postJSON("/api/intent/preview", {text: text}).then(function (p) {
       if (mine !== seq["in"]) return;            // ô intent đã đổi trong lúc chờ: kế hoạch này không phải của nội dung đang thấy
       renderIntentPreview(p); reveal($("in-result")); if (p.unchanged) setFlow("intent", null); else if (p.ok) { setFlow("intent", 3, "now", "Chờ bạn xác nhận", {2: p.changes.length + " thay đổi"}); setImpact("intent", impactOfIntent(p)); } else setFlow("intent", 2, "bad", "Chưa nạp được");
@@ -5481,7 +5494,7 @@ function loadChartCtx() {
 }
 function chartHold(on) {
   chartHeld = on; Array.prototype.forEach.call(document.querySelectorAll("#chart-mode button"), function (b) { b.setAttribute("aria-pressed", String((b.getAttribute("data-hold") === "1") === on)); });
-  var st = $("chart-live"); st.className = "livestate" + (on ? " held" : ""); st.textContent = on ? "Đang đứng yên" + (chartPick ? ", chọn " + stamp(chartPick) : "") : staleInfo() ? "Không có số đo mới" : "Đang cập nhật";
+  var st = $("chart-live"); st.className = "livestate" + (on ? " held" : staleInfo() ? " idle" : ""); st.textContent = on ? "Đang đứng yên" + (chartPick ? ", chọn " + stamp(chartPick) : "") : staleInfo() ? "Không có số đo mới" : "Đang cập nhật";
 }
 // Dòng thời gian: mỗi thiết bị một hàng, mỗi sự cố một thanh (mức độ = màu + chú thích + tooltip).
 function drawTimeline(d) {
@@ -5713,10 +5726,16 @@ Array.prototype.forEach.call(document.querySelectorAll("#ms-subnav .subbtn"), fu
 Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), function (b) {
   b.addEventListener("click", function () { evChooseView(b.getAttribute("data-view")); });
 });
+setFlow("plan", null);
 applyHashView();
 showTab();
 refresh();
 setInterval(tick, REFRESH_MS);
+// Tab nằm phía sau không tự cập nhật. Quay lại thì hỏi ngay có việc nào đang chạy hoặc vừa xong, rồi mới vẽ lại cả trang.
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) return;
+  getJSON("/api/status").then(function (s) { takeOperation(s.operation, s.generated_at); if (opLocked()) opPoll(); }).catch(function () {}).then(tick);
+});
 </script>
 </body>
 </html>

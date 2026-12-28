@@ -48,6 +48,7 @@ class TestSelfFix(unittest.TestCase):
 
     def test_forest_takes_part_only_when_everything_runs(self):
         self.assertTrue(self.ask()["rf_active"])
+        self.assertFalse(self.ask(breaker=True)["rf_active"] or self.ask(windows=[{"nodes": "*"}])["rf_active"])      # chính sách chặn trước, mô hình không được hỏi
         for over in ({"monitor": "dead"}, {"svc": "stopped"}, {"on": False}):
             self.assertFalse(self.ask(**over)["rf_active"], over)
         self.assertIsNone(self.ask(svc="unknown")["rf_active"])

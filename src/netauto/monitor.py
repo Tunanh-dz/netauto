@@ -99,6 +99,10 @@ def _run_loop(interval: int, count: int, db_path: str, intent_path: str) -> None
                 print(f"    (cửa sổ bảo trì #{wid} đã hết hạn tự động)")
             windows = maintenance.windows_at(conn, at)
             found, held = maintenance.split_findings(all_found, windows, at, intent)
+            if found:                            # bảo trì mở giữa vòng quét: chỉ giữ lỗi của đúng thứ đang được sửa
+                newer = refresh_intent(intent_path, intent, stamp)[0]
+                found, late = maintenance.split_midscan(found, maintenance.list_windows(conn, 50), at, maintenance.now(), intent, newer)
+                held += late
             maintenance.hold(conn, held, at)
             maintenance.forget_resolved(conn, {incidents.key_of(f) for f in all_found})
             flagged = maintenance.survivors(conn, found)

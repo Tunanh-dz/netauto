@@ -54,7 +54,7 @@ def _health_row(row) -> dict:
 def self_fix(monitor: str, svc: dict, breaker: bool, windows, ai: dict | None) -> dict:
     """28/12: tách bốn câu hỏi hay bị gộp làm một. Chỉ mô tả, không quyết định gì; quyết định thật ở remediation.cycle.
     service: tiến trình tự khắc phục có đang chạy. policy: lúc này chính sách có cho sửa. rf_compatible: mô hình khớp mạng.
-    rf_active: Random Forest thật sự được hỏi trước khi sửa (phải có đủ giám sát, bộ tự khắc phục và mô hình khớp mạng)."""
+    rf_active: Random Forest thật sự được hỏi trước khi sửa (đủ giám sát, bộ tự khắc phục, mô hình khớp mạng, và chính sách đang cho sửa)."""
     frozen = sorted(remediation.frozen_nodes(windows))
     whole = maintenance.ALL in frozen
     why = ("Giám sát không chạy nên không có căn cứ để sửa." if monitor != "alive" else
@@ -65,7 +65,7 @@ def self_fix(monitor: str, svc: dict, breaker: bool, windows, ai: dict | None) -
     return {"service": svc["state"], "pid": svc.get("pid"), "frozen": frozen,
             "policy_allows": monitor == "alive" and not breaker and not whole, "policy_note": why, "rf_compatible": fits,
             "rf_active": None if svc["state"] == "unknown" else
-            fits and remediation.POLICY.ai_brake and monitor == "alive" and svc["state"] == "running"}
+            fits and remediation.POLICY.ai_brake and monitor == "alive" and svc["state"] == "running" and not breaker and not whole}
 
 
 def overview(conn, now: str | None = None, db_path: str | None = None, intent_path: str | None = None) -> dict:

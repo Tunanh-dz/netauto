@@ -99,6 +99,42 @@ def split_findings(findings, windows, at: str, intent: dict):
             active.append(f)
     return active, held
 
+
+
+def _changed(old: dict, new: dict, skip=()) -> set:
+    """Khóa có thêm, bớt hoặc đổi nội dung giữa hai bảng của intent (bỏ qua các trường trong skip)."""
+    trim = lambda v: {k: x for k, x in v.items() if k not in skip} if isinstance(v, dict) else v
+    old, new = old or {}, new or {}
+    return {k for k in set(old) | set(new) if k not in old or k not in new or trim(old[k]) != trim(new[k])}
+
+
+def split_midscan(findings, windows, at: str, done_at: str, intent: dict, newer: dict):
+    """Hàm thuần. 28/12, sự cố giả #5727: bảo trì mở SAU lúc vòng quét bắt đầu nhưng trước lúc nó xong, nên phần đo sau
+    của vòng này thấy mạng đang bị sửa. Trả về (báo bình thường, [(finding bị giữ, id cửa sổ)]).
+
+    Chỉ giữ lỗi của đúng thứ đang được sửa: thiết bị ghi đích danh trong cửa sổ, hoặc máy trạm, luồng, VLAN mà intent
+    vừa thêm, bớt hay đổi (`intent` là bản vòng quét dùng, `newer` là bản trên đĩa lúc quét xong). Cửa sổ "tất cả thiết
+    bị" KHÔNG tự nó che lỗi nào ở đây: lỗi thật chỗ khác vẫn được báo ngay. Chỉ có tác dụng trong đúng một vòng quét."""
+    late = [w for w in windows if _t(at) < _t(w["opened_at"]) <= _t(done_at)]
+    if not late:
+        return list(findings), []
+    nodes = _changed(intent.get("hosts"), newer.get("hosts")) | _changed(intent.get("clients"), newer.get("clients"))
+    vlans = _changed(intent.get("vlans"), newer.get("vlans"), skip=("name",))
+    pairs = [{(p.get("src"), p.get("dst")) for p in i.get("probes") or []} for i in (intent, newer)]
+    flows = {f"{a}→{b}" for a, b in pairs[0] ^ pairs[1]}
+    every = next((w for w in late if parse_nodes(w["nodes"]) == ALL), None)
+    active, held = [], []
+    for f in findings:
+        w = next((w for w in late if w is not every and parse_nodes(w["nodes"]) != ALL and f.node in parse_nodes(w["nodes"])), None)
+        if w is None and (f.node in nodes or f.subject in flows or (f.scope and set(f.scope) <= vlans)):
+            w = every or late[0]
+        if w:
+            held.append((f, w["id"]))
+        else:
+            active.append(f)
+    return active, held
+
+
 def ensure_schema(conn) -> None:
     conn.executescript(SCHEMA)
 
