@@ -344,8 +344,8 @@ class TestApi(unittest.TestCase):
 
 class TestPage(unittest.TestCase):
     def test_third_way_in_change_network(self):
-        modes = re.search(r'id="chg-mode".*?</div>', PAGE, re.S).group(0)
-        self.assertEqual(re.findall(r'data-mode="(\w+)"', modes)[-1], "design")
+        nav = re.search(r'id="act-subnav".*?</div>', PAGE, re.S).group(0)
+        self.assertEqual(re.findall(r'data-mode="(\w+)"', nav)[-1], "design")
         for i in ("nd-text", "nd-backend", "btn-nd-draft", "nd-result"):
             self.assertIn(f'id="{i}"', PAGE)
 

@@ -39,7 +39,7 @@ class TestAuditDeclutter(unittest.TestCase):
         self.assertIn("hoàn tác", body)
 
     def test_the_effect_of_an_apply_stays_on_the_card(self):
-        self.assertIn("Luồng thông", self.fn("auditCard"))
+        self.assertIn("luồng thông", self.fn("auditCard"))
 
     def test_the_four_number_cards_became_one_summary_line(self):
         self.assertIn('id="au-summary"', self.pane)

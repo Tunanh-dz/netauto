@@ -62,7 +62,7 @@ class TestLook(Base):
         self.assertNotRegex(self.html, r"background: var\(--(accent|bad)\);[^}]*color: #fff")
 
     def test_viewer_does_not_get_the_add_department_button(self):
-        self.assertRegex(self.fn("renderHero"), r'ME\.role !== "viewer"[^\n]*Thêm phòng ban')
+        self.assertNotIn("Thêm phòng ban", self.fn("renderHero"))     # 28/12: khi có sự cố, dải đầu trang chỉ dẫn tới sự cố
 
     def test_login_page_follows_the_same_choice(self):
         login = (STATIC / "login.html").read_text(encoding="utf-8")

@@ -25,7 +25,7 @@ class Base(unittest.TestCase):
 
 class TestHubTop(Base):
     def test_page_has_a_title_and_a_one_line_purpose(self):
-        self.assertIn('<h1 class="pagetitle">Thao tác</h1>', self.tab)
+        self.assertRegex(self.html, r'actions: \["Thay đổi mạng", "[^"]{20,}"\]')
 
     def test_devices_by_role_suggestions_and_facts(self):
         for element_id in ("act-fleet", "act-sugg", "act-facts"):
@@ -60,14 +60,14 @@ class TestThreeJobs(Base):
 
     def test_three_jobs_named_for_what_people_want_to_do(self):
         nav = self.subnav()
-        self.assertEqual(re.findall(r'data-sub="(\w+)"', nav), ["dept", "plan", "maint"])
-        for name in ("Thay đổi mạng", "Đồng bộ thiết bị", "Bảo trì"):
+        self.assertEqual(re.findall(r'data-sub="(\w+)"', nav), ["dept", "dept", "dept", "plan", "maint"])
+        for name in ("Thêm, xóa phòng ban", "Sửa mạng đang vận hành", "Thiết kế mạng mới", "Đồng bộ thiết bị", "Bảo trì"):
             self.assertIn(name, nav)
 
     def test_change_network_offers_two_ways(self):
-        self.assertIn('id="chg-mode"', self.tab)
-        for mode in ("add", "intent"):
+        for mode in ("add", "intent", "design"):
             self.assertRegex(self.tab, rf'<div class="modepane" data-mode="{mode}"')
+            self.assertRegex(self.subnav(), rf'data-sub="dept" data-mode="{mode}"')
         add = re.search(r'<div class="modepane" data-mode="add".*?<!-- /mode -->', self.tab, re.S).group(0)
         self.assertIn('id="dp-name"', add)
         intent = re.search(r'<div class="modepane" data-mode="intent".*?<!-- /mode -->', self.tab, re.S).group(0)

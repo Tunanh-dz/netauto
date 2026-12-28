@@ -39,10 +39,9 @@ class TestOverviewKeepsOnlyTheEssentials(Base):
 
     def test_what_is_left(self):
         overview = self.panel("overview", "charts")
-        for element_id in ("hero", "kpis", "widget-recent"):
+        for element_id in ("hero", "ov-kpis", "net", "widget-recent"):
             self.assertIn('id="%s"' % element_id, overview)
-        self.assertEqual(overview.count('class="widget'), 1)
-
+        self.assertEqual(overview.count('class="widget'), 0)
 
 class TestMap(Base):
     """Ngày 63: sơ đồ chuyển về Tổng quan, tab Sơ đồ riêng không còn."""
@@ -55,9 +54,8 @@ class TestMap(Base):
     def test_the_numbers_are_one_line_under_the_map(self):
         body = self.fn("renderNetStats")
         self.assertNotIn("kpi(", body)
-        for text in ("Thiết bị hoạt động", "Kết nối hoạt động", "Kết nối gặp sự cố", "VLAN bị ảnh hưởng", "Luồng thông"):
+        for text in ("Kết nối hoạt động", "VLAN bị ảnh hưởng", "Đường đi suy ra từ sơ đồ"):      # thiết bị và luồng đã có ở hàng thẻ phía trên
             self.assertIn(text, body)
-
 
 class TestCharts(Base):
     def test_the_new_incident_count_chart_is_gone_because_the_timeline_shows_the_same_thing(self):
@@ -79,7 +77,7 @@ class TestMeasure(Base):
 
     def test_cards_use_plain_names(self):
         body = self.fn("renderMeasure")
-        for text in ("Phát hiện lỗi sau", "Tự sửa xong sau", "Tự sửa thành công"):
+        for text in ("Phát hiện đúng lỗi đã gây", "Phát hiện sau (trung vị)", "Tự sửa thành công", "Mạng khỏe lại sau (trung vị)"):
             self.assertIn(text, body)
 
     def test_each_fault_card_leads_with_the_description_and_keeps_the_code_name_small(self):
@@ -106,7 +104,7 @@ class TestFixes(Base):
         body = self.fn("renderFixTable")
         headers = re.search(r"\[(\"Lúc\"[^\]]*)\]", body).group(1)
         self.assertEqual(re.findall(r'"([^"]*)"', headers),
-                         ["Lúc", "Thiết bị", "Lỗi", "Kết quả", "Mất bao lâu", ""])
+                         ["Lúc", "Thiết bị", "Lỗi", "Kết quả", "Nguồn", "Mất bao lâu", ""])
 
     def test_outcomes_and_checks_are_in_vietnamese(self):
         self.assertRegex(self.html, r'var OUTCOME_VN = \{[^}]*fixed: "Đã sửa"')
@@ -118,9 +116,8 @@ class TestFixes(Base):
         pane = self.panel("fixes", "measure")
         self.assertIn('id="fx-summary"', pane)
         self.assertNotIn("Cầu chì bình thường", self.html)
-        body = self.fn("refreshFixes")
-        self.assertIn("fx-summary", body)
-        self.assertRegex(body, r"breaker-state\"\)\.hidden|b\.hidden = !d\.breaker_open")      # chỉ hiện khi cầu chì ngắt
+        self.assertIn("fx-summary", self.fn("renderFixes"))
+        self.assertIn('$("breaker-state").hidden = !x[0].breaker_open', self.fn("refreshFixes"))      # chỉ hiện khi cầu chì ngắt
 
     def test_technical_details_appear_only_when_a_row_is_opened(self):
         body = self.fn("renderFixTable") + self.fn("fixDetail")

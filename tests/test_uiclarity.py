@@ -41,15 +41,16 @@ class TestScoreTooltip(Base):
 
 class TestFixState(Base):
     def test_the_four_states_asked_for(self):
-        body = self.fn("fixState")
-        for text in ("Chưa phát sinh sự cố", "Đang xử lý", "Thành công", "Thất bại"):
+        body = self.html[self.html.index("var STATUS = {"):self.html.index("function statusOf")]
+        for text in ("Đang khắc phục", "Đã tự sửa và kiểm chứng", "Khắc phục thất bại", "Không thực hiện sửa"):
             self.assertIn('"' + text + '"', body)
 
     def test_success_comes_after_the_running_and_checking_steps(self):
-        body = self.fn("fixState")
-        self.assertLess(body.index('step === "check"'), body.index('"Thành công"'))
-        self.assertIn('r.outcome === "fixed" ? ["Thành công"', body)
-
+        body = self.fn("statusOf")
+        self.assertLess(body.index("!f.finished_at"), body.index('"fixed"'))
+        flow = self.fn("flowResult")                                  # thay đổi mạng: chỉ "Đạt" khi máy chủ trả ok
+        self.assertIn('if (d.ok) return setFlow(mode, 5, "ok", "Đạt"', flow)
+        self.assertIn("d.partial", flow)
 
 class TestHowAnIncidentEnded(Base):
     def test_three_ways_and_an_honest_unknown(self):

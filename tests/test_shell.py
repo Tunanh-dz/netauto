@@ -9,10 +9,11 @@ from pathlib import Path
 
 PAGE = Path(__file__).resolve().parent.parent / "src" / "netauto" / "static" / "index.html"
 
-GROUPS = [("Giám sát", ["overview", "charts", "incidents"]),
-          ("Vận hành", ["actions", "fixes", "config"]),
-          ("Đánh giá", ["measure", "audit"]),
-          ("Quản trị", ["users"])]
+GROUPS = [("Quản lý cấu hình", ["actions", "config"]),
+          ("Giám sát mạng", ["charts", "dhcp"]),
+          ("Quản lý sự cố", ["incidents", "fixes"]),
+          ("Thực nghiệm và đánh giá", ["measure"]),
+          ("Quản trị", ["audit", "users"])]
 
 
 class TestSidebar(unittest.TestCase):
@@ -47,7 +48,7 @@ class TestSidebar(unittest.TestCase):
             self.assertEqual(self.side.count(f'data-tab="{tab}"'), 1, tab)
 
     def test_admin_group_is_hidden_until_the_role_is_known(self):
-        self.assertRegex(self.side, r'<div class="navgroup" id="nav-admin" hidden>')
+        self.assertRegex(self.side, r'<a[^>]*id="nav-admin"[^>]*hidden')
         self.assertIn('$("nav-admin").hidden = ME.role !== "admin"', self.fn("applyRole"))
 
     def test_incident_counter_stays_on_the_incidents_entry(self):
@@ -69,16 +70,16 @@ class TestTopbar(unittest.TestCase):
         return re.search(r"function " + name + r"\(.*?\n\}", self.html, re.S).group(0)
 
     def test_breadcrumb_follows_the_open_tab(self):
-        self.assertIn('id="crumb"', self.header)
+        self.assertIn('id="page-title"', self.header)
         body = self.fn("showTab")
-        self.assertIn('"crumb"', body)
-        self.assertIn("TAB_TITLE", body)
+        self.assertIn('"page-title"', body)
+        self.assertIn("PAGE", body)
 
     def test_every_tab_has_a_group_and_a_title(self):
-        titles = re.search(r"var TAB_TITLE = \{(.*?)\};", self.html, re.S).group(1)
+        titles = re.search(r"var PAGE = \{(.*?)\n\};", self.html, re.S).group(1)
         for name, tabs in GROUPS:
             for tab in tabs:
-                self.assertRegex(titles, rf'{tab}: \["{name}", "[^"]+"\]')
+                self.assertRegex(titles, rf'{tab}: \["[^"]+", "[^"]*"\]')
 
     def test_page_title_names_the_open_tab(self):
         self.assertIn("BASE_TITLE", self.fn("showTab"))

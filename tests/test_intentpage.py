@@ -10,9 +10,13 @@ class TestIntentPane(unittest.TestCase):
         self.html = PAGE.read_text(encoding="utf-8")
 
     def test_has_its_own_place_in_change_network(self):
-        # Ngày 39: "Nạp intent" là một trong hai cách của việc "Thay đổi mạng" (cạnh Thêm phòng ban)
         self.assertIn('data-mode="intent"', self.html)
-        self.assertIn("Nạp tệp intent", self.html)
+        self.assertIn("Sửa mạng đang vận hành", self.html)
+
+    def test_only_one_version_is_marked_in_use(self):
+        # lỗi 64: hai phiên bản cùng nội dung thì chỉ bản mới nhất là "Đang dùng"; thêm hoặc xóa phòng xong phải đọc lại
+        self.assertIn("if (live === null && v.sha === d.sha) live = v.id", self.html)
+        self.assertRegex(self.html, r"function deptDone\(d\)[\s\S]{0,700}refreshIntentVersions\(\)")
 
     def test_file_picker_and_editor(self):
         self.assertIn('id="in-file"', self.html)

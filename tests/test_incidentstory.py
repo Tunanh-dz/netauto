@@ -21,7 +21,7 @@ class Base(unittest.TestCase):
 class TestFourSteps(Base):
     def test_the_four_steps_in_order(self):
         body = self.fn("storySteps")
-        at = [body.index('"' + name + '"') for name in ("Phát hiện", "Phân tích nguyên nhân", "Khắc phục", "Kiểm chứng")]
+        at = [body.index('name: "' + name + '"') for name in ("Phát hiện", "Phân tích", "Khắc phục", "Kiểm chứng")]
         self.assertEqual(at, sorted(at))
 
     def test_a_run_without_result_is_never_shown_as_passed(self):
@@ -31,14 +31,17 @@ class TestFourSteps(Base):
         self.assertNotIn('"Đạt"', running)
 
     def test_passed_needs_every_flow_to_be_up(self):
-        self.assertIn('full ? "Đạt" : "Đúng cấu hình, luồng chưa thông hết"', self.fn("storySteps"))
+        self.assertIn('ver.state = full ? "Đạt"', self.fn("storySteps"))
+        self.assertIn(': "Đúng cấu hình, luồng chưa thông hết"', self.fn("storySteps"))
+        self.assertNotIn('ver.tone = "ok"', self.fn("storySteps"))              # không có phép đo sau khi sửa thì không tô xanh
 
     def test_time_between_steps_is_measured_or_said_not_measured(self):
         self.assertIn("e.fix.started_at", self.fn("storySteps"))
-        self.assertIn('x.gap || "không đo"', self.fn("storyPanel"))
+        self.assertIn("if (x.gap)", self.fn("storyPanel"))                      # không đo được thì không ghi số nào
 
     def test_rolled_back_run_does_not_look_like_a_repair(self):
-        self.assertIn("sau khi hoàn tác", self.fn("storyPanel"))
+        self.assertIn("sau khi hoàn tác", self.fn("storySteps"))
+        self.assertIn('/HOÀN TÁC CHƯA TRỌN/.test(rec.detail || "") ? "partial" : "undone"', self.fn("statusOf"))
 
     def test_cause_tree_and_terminal(self):
         self.assertIn("hitNodes(e)", self.fn("causeTree"))
@@ -84,16 +87,15 @@ class TestFindingIncidents(Base):
 
 class TestCards(Base):
     def test_no_arrow_without_something_to_compare(self):
-        self.assertIn("chưa so được", self.fn("trendBadge"))
+        self.assertRegex(self.fn("trendBadge"), r"diff === null\) \{[^}]*none\.hidden = true")
         self.assertIn("covered", self.fn("renderHistoryKpis"))
 
     def test_each_card_explains_itself(self):
         self.assertIn('infoTip("Giải thích: " + label, help)', self.fn("renderHistoryKpis"))
 
     def test_breakdown_of_how_incidents_ended(self):
-        for text in ("Tự sửa", "Không ghi nhận thao tác", "Can thiệp tay", "Chưa rõ"):
+        for text in ("tự sửa", "thủ công", "không rõ nhờ đâu"):
             self.assertIn(text, self.fn("renderHistoryKpis"))
-
 
 class TestListAtAGlance(Base):
     def test_only_the_two_severities_that_exist(self):
@@ -103,13 +105,15 @@ class TestListAtAGlance(Base):
 
     def test_resolved_only_when_closed_and_the_run_has_finished(self):
         body = self.fn("statusOf")
-        self.assertLess(body.index("!e.fix.finished_at"), body.index('return "resolved"'))
-        self.assertIn('e.open ? "fixing" : "checking"', body)
+        self.assertLess(body.index("!f.finished_at"), body.index('"fixed"'))
+        self.assertIn('f.outcome === "fixed") return e.open ? "open" : "fixed"', body)
+        self.assertLess(body.index('"fixed"'), body.index('return "held"'))
 
     def test_columns_can_be_sorted_and_say_so(self):
-        body = self.fn("sortHeads")
-        self.assertIn("aria-sort", body)
-        self.assertIn("data-sort", body)
+        body = self.fn("renderHistoryRows")
+        for text in ("Mới nhất", "Kéo dài nhất", "Nghiêm trọng trước", "Tên thiết bị"):
+            self.assertIn(text, body)
+        self.assertIn('"aria-label", "Xếp theo"', body)
 
     def test_loading_error_and_empty_are_all_said(self):
         self.assertIn("Không tải được danh sách sự cố", self.fn("refreshIncidents"))
@@ -120,8 +124,25 @@ class TestListAtAGlance(Base):
 
 class TestSystemAndAiAreApart(Base):
     def test_ai_is_labelled_as_reference_only(self):
-        self.assertIn("Ý kiến AI, chỉ để tham khảo", self.fn("storyPanel"))
-        self.assertIn("Kết luận của hệ thống", self.fn("storySteps"))
+        # 28/12, lỗi 62: Random Forest có quyền hoãn nên không ghi "chỉ để tham khảo"; mỗi bên một ô, đúng vai trò
+        body = self.fn("whoDecides")
+        for text in ("Luật bốn tầng", "Random Forest", "Chính sách tự khắc phục", "Lưu lúc", "Không tính lại cho sự cố đã đóng."):
+            self.assertIn(text, body)
+        self.assertIn("Bộ thực thi", self.fn("storyPanel"))
+        self.assertNotIn("chỉ để tham khảo\"", self.html)
+
+    def test_a_flow_only_incident_never_claims_a_root_device(self):
+        # lỗi 63: sự cố chỉ thấy ở luồng đo thì chưa biết thiết bị gốc
+        body = self.fn("storySteps")
+        self.assertIn('onlyFlow = e.category === "flow"', body)
+        self.assertIn('onlyFlow ? "Chưa xác định thiết bị gốc"', body)
+        self.assertNotIn("Đã tìm ra gốc", self.html)
+
+    def test_confidence_is_rounded_in_one_place(self):
+        # lỗi 61: 99.5% chỗ này, 100% chỗ kia
+        self.assertNotIn("Math.round(a.confidence * 100)", self.html)
+        for name in ("aiSentence", "whoDecides", "timeCard"):
+            self.assertIn("pct1(", self.fn(name))
 
     def test_command_result_and_service_recovery_are_separate_rows(self):
         body = self.fn("storySteps")

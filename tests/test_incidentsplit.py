@@ -188,9 +188,12 @@ class TestPage(unittest.TestCase):
         self.assertNotIn("Chỉ sự kiện đang mở", self.html)
 
     def test_history_is_a_table(self):
-        body = self.fn("renderHistoryRows")                         # Ngày 64: giờ đóng xem ở bước Kiểm chứng
-        for col in ("Mở lúc", "Thiết bị", "Sự cố", "Mức", "Kéo dài", "Trạng thái", "Kiểm toán"):
+        body = self.fn("listAndStory")
+        for col in ("e.node", "e.message", "stamp(e.opened_at)", "statusOf(e)", "e.symptoms.length"):
             self.assertIn(col, body)
+        head = self.fn("storyPanel")
+        for text in ("sevPill(e)", "Lỗi tồn tại", "Thời gian xử lý", "Kiểm chứng xong", "Kiểm toán #"):
+            self.assertIn(text, head)
         for text in ("Tự động khắc phục", "Xử lý thủ công", "không ghi nhận thao tác khắc phục"):         # Ngày 63b: tách ba cách đóng
             self.assertIn(text, self.html)
 
@@ -201,25 +204,26 @@ class TestPage(unittest.TestCase):
         body = self.fn("renderEvents")
         self.assertIn("evState.view", body)
         self.assertIn("renderDiagnosis(", body)
-        self.assertIn("eventCard(", self.fn("renderEventsOpen"))
+        self.assertIn("listAndStory(", self.fn("renderEventsOpen"))
+        self.assertIn('evState.view === "open") detail.appendChild(howToFix(cur))', self.fn("listAndStory"))
 
     def test_statistics_and_legend_are_wrapped_so_each_view_can_hide_what_it_does_not_need(self):
-        self.assertIn('id="ev-stats"', self.html)
-        self.assertIn('id="ev-legendbox"', self.html)
+        self.assertIn('<details class="tableview" id="ev-stats">', self.html)
         for element_id in ("ev-kpis", "ev-filters", "ev-list", "ev-by-category", "ev-by-node"):
             self.assertIn(element_id, self.html)
 
     def test_history_and_the_calm_state_use_the_full_width(self):
-        body = self.fn("renderEvents")
-        self.assertIn('classList.toggle("wide"', body)       # bảng nhiều cột không được che bởi cột thống kê
-        self.assertIn("!d.events.length", body)
-        self.assertIn(".evcols.wide", self.html)
+        body = self.fn("listAndStory")                                # danh sách bên trái, một sự cố bên phải; màn hẹp thì xếp dọc
+        self.assertIn("ixlist", body); self.assertIn("ixdetail", body)
+        self.assertRegex(self.html, r"@media \(max-width: 1080px\) \{ \.ixcols \{ grid-template-columns: minmax\(0, 1fr\)")
 
     def test_legend_only_lists_colours_the_open_view_uses(self):
-        legend = re.search(r'id="ev-legendbox".*?</ul>', self.html, re.S).group(0)
-        self.assertIn("Đỏ: đang mở", legend)
-        self.assertIn("Vàng: đang mở", legend)
-        self.assertNotIn("đã đóng", legend)
+        # 28/12: không còn bảng quy ước màu; mỗi trạng thái có chữ và lời giải thích đi kèm màu
+        names = re.search(r"var STATUS = \{(.*?)\n\};", self.html, re.S).group(1)
+        for text in ("Đang xảy ra", "Đang phân tích", "Đang khắc phục", "Đã tự sửa và kiểm chứng", "Đã hoãn tự sửa", "Đã hết lỗi, không xác định nguyên nhân",
+                     "Khắc phục thất bại", "Hoàn tác chưa trọn", "Chưa có dữ liệu kiểm chứng"):
+            self.assertIn('"' + text + '"', names)
+        self.assertIn("b.title = x[2]", self.fn("statusPill"))
 
     def test_hash_can_name_the_view(self):
         self.assertIn('split("/")', self.fn("currentTab"))
@@ -236,8 +240,9 @@ class TestPage(unittest.TestCase):
     def test_overview_recent_events_are_links_open_to_now_closed_to_history(self):
         body = self.fn("renderRecent")
         self.assertIn('el("a"', body)
-        self.assertIn("#incidents/history", body)
-        self.assertIn("#incidents", body)
+        self.assertIn('"#incidents/" + e.id', body)
+        view = self.fn("applyHashView")                               # số sự cố trong địa chỉ: tìm ở Lịch sử, không có thì ở Đang diễn ra
+        self.assertIn("evState.missed", view); self.assertIn('evSetView("open")', self.fn("refreshIncidents"))
 
     def test_no_raw_html_from_the_network(self):
         self.assertNotIn("innerHTML", self.html)

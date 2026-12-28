@@ -41,9 +41,9 @@ class TestOneStatusLine(Base):
 
     def test_facts_still_cover_the_same_things(self):
         body = self.fn("renderFacts")
-        for word in ("Giám sát", "Bộ tự sửa", "Bảo trì", "Intent đang dùng", "Thay đổi gần nhất"):
+        for word in ("Giám sát", "Cầu chì tự sửa", "Bảo trì", "Intent đang dùng", "Thay đổi gần nhất"):
             self.assertIn(word, body)
-
+        self.assertIn("!w.closed_at", body)                           # cửa sổ đã đóng, đang ân hạn thì không ghi là đang mở
 
 class TestOnlyDevicesThatNeedAttention(Base):
     def test_device_list_starts_hidden_behind_a_toggle(self):

@@ -27,9 +27,10 @@ class TestUserMenu(unittest.TestCase):
 
     def test_everything_that_used_to_clutter_the_bar_is_inside_the_popover(self):
         pop = self.header.index('id="user-pop"')
-        for element_id in ("whoami", "btn-theme", "btn-logout", "updated"):
+        for element_id in ("whoami", "btn-theme", "btn-logout"):
             at = self.header.index('id="%s"' % element_id)
             self.assertGreater(at, pop, element_id)
+        self.assertIn('id="updated"', self.header)                    # 28/12: giờ cập nhật luôn thấy được
 
     def test_it_is_a_plain_disclosure_not_a_half_built_aria_menu(self):
         self.assertNotIn('role="menu"', self.html)     # role=menu đòi điều hướng bằng phím mũi tên, ta không làm

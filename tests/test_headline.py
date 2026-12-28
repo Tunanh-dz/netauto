@@ -140,7 +140,7 @@ class TestOverviewPage(unittest.TestCase):
 
     def test_there_is_one_status_banner_at_the_top(self):
         self.assertRegex(self.overview, r'^[^<]*<div id="hero"[^>]*role="status"')
-        self.assertLess(self.overview.index('id="hero"'), self.overview.index('id="kpis"'))
+        self.assertLess(self.overview.index('id="hero"'), self.overview.index('id="ov-kpis"'))
 
     def test_the_banner_is_redrawn_from_the_headline_with_every_refresh(self):
         self.assertIn("renderHero(status.headline)", self.fn("refreshOverview"))
@@ -160,7 +160,7 @@ class TestOverviewPage(unittest.TestCase):
         self.assertNotIn("innerHTML", self.fn("renderHero"))
 
     def test_the_overview_keeps_only_what_answers_a_question_of_its_own(self):
-        for element_id in ("score", "spark", "ring-uptime", "ring-fix", "ov-recent"):
+        for element_id in ("ov-kpis", "net", "score", "spark", "spark-axis", "ov-uptime", "net-flows", "ov-recent"):
             self.assertIn('id="%s"' % element_id, self.overview)
 
     def test_blocks_that_repeat_another_tab_are_gone(self):
@@ -170,8 +170,8 @@ class TestOverviewPage(unittest.TestCase):
         self.assertNotIn("Tự sửa gần nhất", self.overview)
 
     def test_the_dead_code_of_those_blocks_is_gone_too(self):
-        for name in ("renderTree", "renderHealthDonut", "renderIncidents", "renderFixes", "renderOverviewDiag", "showNodeCard"):
-            self.assertNotIn("function " + name, self.html, name)
+        for name in ("renderTree", "renderHealthDonut", "renderIncidents", "renderOverviewDiag", "showNodeCard", "fixState", "renderFixState"):
+            self.assertNotIn("function " + name + "(", self.html, name)
 
     def test_the_overview_no_longer_asks_the_server_for_what_it_does_not_show(self):
         body = self.fn("refreshOverview")
@@ -181,8 +181,8 @@ class TestOverviewPage(unittest.TestCase):
             self.assertIn(path, body)
 
     def test_recent_events_still_lead_to_the_incident_tab(self):
-        body = self.fn("renderRecent")
-        self.assertIn("#incidents/history", body)
+        self.assertIn('"#incidents/" + e.id', self.fn("renderRecent"))          # mở thẳng đúng sự cố
+        self.assertIn('href="#incidents/history"', self.html)
 
     def test_accounts_entry_is_for_admins_only(self):
         # Ngày 38: nhóm "Quản trị" trên thanh bên chỉ hiện với quản trị; lối tắt trong menu người dùng vẫn còn

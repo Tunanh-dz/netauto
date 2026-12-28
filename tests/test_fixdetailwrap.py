@@ -30,9 +30,7 @@ class TestFixDetailFitsTheScreen(unittest.TestCase):
         self.assertRegex(css, r"white-space:\s*pre-wrap")
         self.assertRegex(css, r"overflow-wrap:\s*anywhere")
         self.assertRegex(css, r"max-height:")
-        body = self.fn("fixDetail")
-        self.assertIn('el("pre", "fxout")', body)
-        self.assertIn("out.textContent = r.detail", body)              # textContent, không innerHTML
+        self.assertIn('el("pre", "fxout", r.detail)', self.fn("fixDetail"))              # el() gán textContent, không innerHTML
 
     def test_the_old_single_line_note_is_gone(self):
         self.assertNotIn('"Ghi chú: "', self.fn("fixDetail"))

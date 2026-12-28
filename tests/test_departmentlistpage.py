@@ -16,10 +16,9 @@ class TestDepartmentList(unittest.TestCase):
             self.assertIn('id="%s"' % element_id, self.html)
 
     def test_uses_endpoints(self):
-        self.assertIn("/api/departments", self.js)
-        self.assertIn("/api/department/remove/preview", self.js)
-        self.assertIn("/api/department/remove\"", self.js)
-        self.assertIn("confirm: true", self.js)
+        self.assertIn("/api/departments", self.html)
+        self.assertIn("/api/department/remove/preview", self.html)
+        self.assertRegex(self.html, r'confirm: true\}\);[\s\S]{0,900}postJSON\("/api/department/remove", body\)')
 
     def test_protected_rows_have_no_delete_button(self):
         self.assertIn("deletable", self.js)
@@ -30,9 +29,9 @@ class TestDepartmentList(unittest.TestCase):
         self.assertIn("refreshDepartments()", self.html[self.html.index("function initDepartment"):])
 
     def test_folded_until_needed_with_the_count_in_sight(self):
-        # Ngày 67d: bảng, phần xem trước và nút xóa nằm chung một khung, đóng sẵn
-        start = self.html.index('<details class="inedit" id="dp-box">')
-        box = self.html[start:self.html.index("</details>", start)]
+        # 28/12: danh sách phòng nằm cạnh sơ đồ tác động, chỉ hiện ở mục Thêm, xóa phòng ban
+        start = self.html.index('<aside class="chgside">')
+        box = self.html[self.html.index('data-mode="add"', start):self.html.index("</aside>", start)]
         for element_id in ("dp-count", "dp-list", "dr-result", "btn-dr-confirm"):
             self.assertIn('id="%s"' % element_id, box)
         self.assertIn('$("dp-count").textContent', self.js)

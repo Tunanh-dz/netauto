@@ -53,7 +53,7 @@ class TestIncidentsTab(unittest.TestCase):
         self.assertIn("Object.keys(CATEGORY_NAME)", self.html)
 
     def test_colour_legend(self):
-        self.assertIn("Quy ước màu", self.html)
+        self.assertIn("var STATUS = {", self.html)                    # mỗi màu trạng thái luôn đi kèm chữ, không cần bảng quy ước riêng
 
     def test_no_raw_html_from_the_network(self):
         self.assertNotIn("innerHTML", self.html)

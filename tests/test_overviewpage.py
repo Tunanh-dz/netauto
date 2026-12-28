@@ -10,8 +10,9 @@ class TestWidgets(unittest.TestCase):
         self.html = PAGE.read_text(encoding="utf-8")
 
     def test_overview_widgets_exist(self):
-        for widget_id in ("ring-uptime", "ring-fix"):     # 33J: cây thiết bị và biểu đồ tròn đã bỏ (trùng Sơ đồ, trùng dải trạng thái)
-            self.assertIn(widget_id, self.html)
+        for text in ("Cấu hình thiết bị", "Thiết bị giám sát", "Luồng đo", "Sự cố đang mở", "Lần tự sửa gần nhất"):
+            self.assertIn('label: "%s"' % text, self.html)
+        self.assertIn("Mỗi vạch là", self.html)                       # vạch dưới thẻ đếm từng đối tượng, không phải trang trí
 
     def test_overview_uses_history_only_for_the_rings(self):         # 33L: bảng luồng đã bỏ nên không cần /api/topology
         start = self.html.index("function refreshOverview")
@@ -54,7 +55,7 @@ class TestRecentActivity(unittest.TestCase):
 
     def test_has_a_recent_activity_widget(self):
         self.assertIn("ov-recent", self.html)
-        self.assertIn("Diễn biến gần đây", self.html)
+        self.assertIn("<h2>Sự cố gần nhất</h2>", self.html)
 
     def test_loads_events_and_a_failure_does_not_break_the_page(self):
         self.assertIn("/api/events", self.refresh)
@@ -62,16 +63,15 @@ class TestRecentActivity(unittest.TestCase):
 
     def test_each_row_says_what_happened_and_how_it_ended(self):
         body = self.html[self.html.index("function recentEnd"):self.html.index("function refreshOverview")]
-        for text in ("đang mở", "Tự động khắc phục", "không ghi nhận thao tác khắc phục", "stamp("):
+        for text in ("STATUS[st][0]", "lỗi tồn tại", "hết lỗi sau", "không ghi nhận thao tác khắc phục", "stamp("):
             self.assertIn(text, body)
 
     def test_empty_state_is_explained(self):
         self.assertIn("Chưa có sự cố nào", self.html[self.html.index("function renderRecent"):])
 
     def test_availability_caption_is_readable(self):
-        self.assertIn("điểm sức khỏe từ 90 trở lên", self.html)
+        self.assertIn("lần quét có điểm từ 90 trở lên", self.html)
         self.assertNotIn("điểm khỏe từ 90", self.html)
-
 
 class TestRingHonesty(unittest.TestCase):
     """98,8% và 100% không được trông giống nhau: màu khác và phần thiếu hiện thành cung riêng."""
@@ -89,9 +89,8 @@ class TestRingHonesty(unittest.TestCase):
         self.assertIn(".lossarc", self.html)
 
     def test_availability_ring_uses_the_stricter_tone(self):
-        i = self.html.index('ring($("ring-uptime")')
-        self.assertIn("uptimeTone", self.html[i:i + 400])
-
+        # 28/12: độ sẵn sàng là một câu chữ có mẫu số, không còn vòng tròn
+        self.assertIn('num(av, 1) + "% (" + sum.samples', self.html)
 
 if __name__ == "__main__":
     unittest.main()

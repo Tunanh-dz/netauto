@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, lan, maintenance, netdesign, risk, webauth, webdata
+from netauto import actions, aireport, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, lan, maintenance, netdesign, risk, webauth, webdata
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -278,6 +278,10 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
     @app.get("/api/injections")
     def injection_list(limit: int | None = None):
         return query(webdata.injection_list, limit)
+
+    @app.get("/api/ai-evaluation")
+    def ai_evaluation():
+        return aireport.load(db_path)
 
     @app.get("/api/maintenance")
     def maintenance_list(limit: int | None = None):
