@@ -16,7 +16,7 @@ class TestIntentPane(unittest.TestCase):
     def test_only_one_version_is_marked_in_use(self):
         # lỗi 64: hai phiên bản cùng nội dung thì chỉ bản mới nhất là "Đang dùng"; thêm hoặc xóa phòng xong phải đọc lại
         self.assertIn("if (live === null && v.sha === d.sha) live = v.id", self.html)
-        self.assertRegex(self.html, r"function deptDone\(d\)[\s\S]{0,700}refreshIntentVersions\(\)")
+        self.assertRegex(self.html, r"function impactDone\(mode, d, okText\)[\s\S]{0,700}refreshIntentVersions\(\)")
 
     def test_file_picker_and_editor(self):
         self.assertIn('id="in-file"', self.html)
@@ -50,7 +50,7 @@ class TestIntentPane(unittest.TestCase):
 
     def test_the_whole_file_is_folded_away_by_default(self):
         pane = self.pane()
-        folded = pane[pane.index('<details class="inedit" id="in-edit">'):pane.index("</details>")]
+        folded = pane[pane.index('<details class="inedit" id="in-edit"'):pane.index("</details>")]
         for element_id in ("in-file", "btn-in-current", "in-text", "btn-in-preview"):
             self.assertIn(f'id="{element_id}"', folded)
         for element_id in ("in-result", "in-confirm", "in-note", "in-prune"):

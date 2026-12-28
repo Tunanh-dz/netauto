@@ -17,11 +17,12 @@ class TestDepartmentList(unittest.TestCase):
 
     def test_removal_preview_is_never_below_the_fold(self):
         # sinh viên thấy 28/12: bấm Xóa ở bảng mà phần xem trước nằm khuất bên dưới
-        at = [self.html.index(x) for x in ('id="chg-flow"', 'id="dr-result"', 'id="btn-dr-confirm"', 'id="btn-dr-cancel"', '<div class="chgcols">')]
-        self.assertEqual(at, sorted(at))                    # ngay dưới các bước, trên hai cột
+        at = [self.html.index(x) for x in ('id="chg-flow"', 'id="dr-list"', 'id="dr-result"', 'id="btn-dr-confirm"', 'id="btn-dr-cancel"')]
+        self.assertEqual(at, sorted(at))
         show = self.html[self.html.index("function drShow("):self.html.index("function refreshDepartments")]
         self.assertIn('reveal($("chg-flow"))', show)
-        self.assertIn("function drClose() { drReset(); clear(", self.html)
+        self.assertIn('$("dr-list").hidden = true', show)    # gói 1: phần xem trước thay chỗ danh sách, không nằm dưới nó
+        self.assertIn("function drClose() { drReset(); drPanelDone = false; clear(", self.html)
 
     def test_removal_impact_uses_the_fields_the_server_sends(self):
         body = self.html[self.html.index("function impactOfDept("):self.html.index("function impactOfIntent(")]
@@ -30,7 +31,7 @@ class TestDepartmentList(unittest.TestCase):
     def test_uses_endpoints(self):
         self.assertIn("/api/departments", self.html)
         self.assertIn("/api/department/remove/preview", self.html)
-        self.assertRegex(self.html, r'confirm: true\}\);[\s\S]{0,900}postJSON\("/api/department/remove", body\)')
+        self.assertRegex(self.html, r'plan_sha: drPlanned\.plan_sha, confirm: true\}[\s\S]{0,900}runChange\("remove", "/api/department/remove", body\)')
 
     def test_protected_rows_have_no_delete_button(self):
         self.assertIn("deletable", self.js)
@@ -41,9 +42,10 @@ class TestDepartmentList(unittest.TestCase):
         self.assertIn("refreshDepartments()", self.html[self.html.index("function initDepartment"):])
 
     def test_folded_until_needed_with_the_count_in_sight(self):
-        # 28/12: danh sách phòng nằm cạnh sơ đồ tác động, chỉ hiện ở mục Thêm, xóa phòng ban
-        start = self.html.index('<aside class="chgside">')
-        box = self.html[self.html.index('data-mode="add"', start):self.html.index("</aside>", start)]
+        # gói 1: danh sách phòng chỉ hiện ở mục Xóa phòng
+        start = self.html.index('<div class="modepane" data-mode="remove"')
+        box = self.html[start:self.html.index("<!-- /mode -->", start)]
+        self.assertNotIn('id="dp-name"', box)
         for element_id in ("dp-count", "dp-list"):
             self.assertIn('id="%s"' % element_id, box)
         self.assertIn('$("dp-count").textContent', self.js)

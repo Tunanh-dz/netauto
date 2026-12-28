@@ -339,7 +339,7 @@ class TestPage(unittest.TestCase):
 
     def test_the_ai_code_cannot_load_an_intent(self):
         js = PAGE[PAGE.index("function iiForget"):PAGE.index("function initIntent()")]
-        self.assertEqual(re.findall(r'postJSON\("([^"]+)"', js), ["/api/assistant/intent"])
+        self.assertEqual(re.findall(r'(?:postJSON\(|runChange\(|path: )"([^"]+)"', js), ["/api/assistant/intent"])
         self.assertIn('$("btn-in-preview").click()', js)               # chỉ xem trước
         self.assertNotIn("btn-in-load", js)
 

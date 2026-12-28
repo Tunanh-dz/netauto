@@ -31,8 +31,10 @@ class TestDepartmentForm(unittest.TestCase):
         self.assertIn("initDepartment()", self.html[self.html.index("initActions()"):])
 
     def test_shows_steps_and_advice_after_create(self):
-        self.assertIn("advice", self.js)
-        self.assertIn("steps", self.js)
+        js = self.html[self.html.index("function resultLines("):self.html.index("function resultTitle(")]
+        self.assertIn("d.advice", js)
+        self.assertIn("d.steps", js)
+        self.assertIn("resultLines(d)", self.html[self.html.index("function dpFinish("):self.html.index("function initDepartment()")])
 
     def test_a_refusal_clears_what_the_ai_filled_before(self):
         js = self.html[self.html.index("function aiResult"):]

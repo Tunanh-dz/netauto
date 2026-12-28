@@ -809,6 +809,10 @@
   input[type="file"]::file-selector-button { min-height: 36px; margin-right: 10px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--idle-bg); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
   .lastclosed { margin: 22px 0 12px; font-size: 18px; } .evempty { border-left-width: 1px; border-color: var(--line); background: var(--card); } .evempty .etitle { color: var(--ok); }
   html { color-scheme: dark; } html[data-theme="light"] { color-scheme: light; } #ev-old { margin-bottom: 16px; } .oldinc .cardhead .grow { flex: 1; }
+  .opbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-left-width: 5px; border-radius: 10px; background: var(--card); } .opbar[hidden] { display: none; }
+  .opbar.run { border-left-color: var(--accent); } .opbar.ok { border-left-color: var(--ok); } .opbar.warn { border-left-color: var(--warn); } .opbar.bad { border-left-color: var(--bad); } .opbar .grow { flex: 1 1 320px; min-width: 0; } .opbar .grow > * { display: block; }
+  [data-oplock].locked { opacity: .5; } #dept-switch { margin: 4px 0 16px; } #dept-switch[hidden] { display: none; } #dept-switch button { min-width: 118px; } #ai-box { margin-bottom: 14px; } #ai-box .aiask { margin-top: 10px; } #dr-panel .toolbar, #dp-actions { margin-top: 12px; } #dp-actions { scroll-margin-bottom: 20px; }
+  .chgflow.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } @media (max-width: 700px) { .chgflow.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } } .dplist li.done, .dplist li.fail { list-style: none; margin-left: -18px; } .aiwait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
   #chg-flow, #dr-panel, #dp-result, #in-result, #net-detail { scroll-margin-top: 84px; scroll-margin-bottom: 20px; } #dr-panel { margin-bottom: 18px; } #dr-panel:focus { outline: none; } #dr-panel .toolbar { margin-top: 12px; }
 </style>
 </head>
@@ -870,6 +874,7 @@
 <main id="app">
   <p class="pagesub" id="page-sub"></p>
   <div id="banner">Mất kết nối tới API. Đang thử lại...</div>
+  <section id="op-bar" class="opbar" role="status" aria-live="polite" hidden></section>
 
   <div id="tab-overview" class="panel">
   <div id="hero" class="hero" role="status" aria-live="polite"><span class="htext"><span class="htitle">Đang tải trạng thái...</span></span></div>
@@ -1152,7 +1157,7 @@
       <div class="stmain">
         <span class="led" id="act-led"></span>
         <span id="act-fleet-sum">Đang tải...</span>
-        <button type="button" class="linkbtn" id="btn-act-devices" aria-expanded="false" aria-controls="act-fleet">Xem từng thiết bị</button>
+        <button type="button" class="linkbtn" id="btn-act-devices" aria-expanded="false" aria-controls="act-fleet">Chi tiết</button>
       </div>
       <dl class="stfacts" id="act-facts"></dl>
       <div class="fleet-groups" id="act-fleet" hidden></div>
@@ -1165,7 +1170,7 @@
 
     <section class="card hubcard jobs">
     <div class="subnav" id="act-subnav" role="tablist" aria-label="Việc cần làm">
-      <button class="subbtn" role="tab" data-sub="dept" data-mode="add" aria-selected="true"><b>Thêm, xóa phòng ban</b><span>phòng mới và VLAN</span></button>
+      <button class="subbtn" role="tab" data-sub="dept" data-mode="add" aria-selected="true"><b>Quản lý phòng ban</b><span>thêm hoặc xóa phòng, VLAN</span></button>
       <button class="subbtn" role="tab" data-sub="dept" data-mode="intent" aria-selected="false"><b>Sửa mạng đang vận hành</b><span>tên phòng, DHCP, tệp intent</span></button>
       <button class="subbtn" role="tab" data-sub="dept" data-mode="design" aria-selected="false"><b>Thiết kế mạng mới</b><span>từ mô tả tới bản thiết kế</span></button>
       <button class="subbtn" role="tab" data-sub="plan" aria-selected="false"><b>Đồng bộ thiết bị</b><span>đưa thiết bị về đúng intent</span></button>
@@ -1173,17 +1178,19 @@
     </div>
 
     <div class="subpane" data-sub="dept">
+      <div class="modeswitch" id="dept-switch" role="tablist" aria-label="Việc với phòng ban">
+        <button type="button" role="tab" data-dept="add" aria-selected="true">Thêm phòng</button>
+        <button type="button" role="tab" data-dept="remove" aria-selected="false">Xóa phòng</button>
+      </div>
       <ol class="chgflow" id="chg-flow" aria-label="Các bước của thay đổi này"></ol>
-      <div class="modepane" data-mode="add"><section id="dr-panel" tabindex="-1" aria-label="Xóa phòng ban" hidden>
-        <div id="dr-result" aria-live="polite"></div>
-        <div class="toolbar"><button class="btn danger" id="btn-dr-confirm" type="button" hidden>Xác nhận xóa</button><button class="btn" id="btn-dr-cancel" type="button">Hủy</button></div>
-      </section></div>
       <div class="chgcols">
         <div class="chgmain">
           <div class="modepane" data-mode="add">
-      <div class="aibox" id="ai-box">
-        <div class="dptitle">Nhờ trợ lý soạn nháp</div>
-        <div class="muted">Viết yêu cầu thêm hoặc xóa một phòng. Trợ lý chỉ điền sẵn, bạn xem trước rồi xác nhận.</div>
+      <div id="dp-form" data-oplock>
+      <h3 class="chgsec">Phòng mới</h3>
+      <div class="muted" style="margin-bottom:10px">Hệ thống tự chọn địa chỉ mạng, gateway, cổng switch, dải DHCP và luồng đo. <span id="dp-used"></span></div>
+      <details class="inedit" id="ai-box">
+        <summary>Nhờ trợ lý điền giúp <span class="muted">viết một câu thay vì điền tay</span></summary>
         <textarea id="ai-text" class="aiask" maxlength="300" autocomplete="off" aria-label="Yêu cầu cho trợ lý AI" placeholder="vd. tạo phòng Kế toán vlan 40 ở r1"></textarea>
         <div class="toolbar" style="margin-top:10px">
           <label>Mô hình <select id="ai-backend">
@@ -1192,20 +1199,31 @@
           </select></label>
           <button class="btn" id="btn-ai-draft" type="button">Soạn nháp</button>
         </div>
-        <div id="ai-result"></div>
-      </div>
-      <h3 class="chgsec">Phòng mới</h3>
-      <div class="muted" style="margin-bottom:10px">Điền tay hoặc sửa bản nháp. Hệ thống tự chọn địa chỉ mạng, gateway, cổng switch, dải DHCP và luồng đo.</div>
+        <div id="ai-result" aria-live="polite"></div>
+      </details>
       <div class="fields">
-        <label class="field">Tên phòng ban <input type="text" id="dp-name" maxlength="30" placeholder="vd. Tài chính"></label>
-        <label class="field">VLAN <input type="number" id="dp-vlan" min="2" max="254" placeholder="40"></label>
+        <label class="field">Tên phòng ban <input type="text" id="dp-name" maxlength="30" autocomplete="off" placeholder="vd. Tài chính"></label>
+        <label class="field">VLAN <input type="number" id="dp-vlan" min="2" max="254" autocomplete="off" placeholder="40"></label>
         <label class="field">Router <select id="dp-router"></select></label>
       </div>
       <div class="toolbar">
         <button class="btn primary" id="btn-dp-preview">Xem trước</button>
-        <button class="btn danger" id="btn-dp-create" hidden>Xác nhận tạo</button>
+      </div>
       </div>
       <div id="dp-result" aria-live="polite"></div>
+      <div class="toolbar" id="dp-actions" data-oplock><button class="btn danger" id="btn-dp-create" hidden>Xác nhận tạo</button><button class="btn" id="btn-dp-again" type="button" hidden>Thêm phòng khác</button></div>
+          </div><!-- /mode -->
+          <div class="modepane" data-mode="remove" hidden>
+      <div id="dr-list" data-oplock>
+        <h3 class="chgsec">Chọn phòng cần xóa <span class="muted" id="dp-count"></span></h3>
+        <div id="dr-empty" class="muted" hidden>Chưa có phòng nào xóa được. Phòng bạn thêm ở mục Thêm phòng sẽ hiện ở đây.</div>
+        <div class="tablewrap" id="dp-list-box"><table id="dp-list"></table></div>
+        <details class="inedit" style="margin-top:12px"><summary>Phòng của mạng gốc, không xóa được từ web <span class="muted" id="dr-base-count"></span></summary><div class="tablewrap" style="margin-top:10px"><table id="dr-base"></table></div></details>
+      </div>
+      <section id="dr-panel" tabindex="-1" aria-label="Xóa phòng ban" hidden>
+        <div id="dr-result" aria-live="polite"></div>
+        <div class="toolbar" data-oplock><button class="btn danger" id="btn-dr-confirm" type="button" hidden>Xác nhận xóa</button><button class="btn" id="btn-dr-cancel" type="button">Hủy</button></div>
+      </section>
           </div><!-- /mode -->
           <div class="modepane" data-mode="design" hidden>
       <div class="aibox" id="nd-box">
@@ -1224,7 +1242,7 @@
       <div id="nd-result" aria-live="polite"></div>
           </div><!-- /mode -->
           <div class="modepane" data-mode="intent" hidden>
-      <div class="aibox" id="ii-box">
+      <div class="aibox" id="ii-box" data-oplock>
         <div class="dptitle">Bạn muốn sửa gì?</div>
         <div class="muted">Đổi tên phòng, dải DHCP, giữ chỗ địa chỉ, thời gian thuê. Viết được nhiều ý một lần. Ý nào thiếu hoặc nằm ngoài phạm vi thì hệ thống hỏi lại, không tự đoán.</div>
         <textarea id="ii-text" class="aiask" maxlength="600" aria-label="Yêu cầu thay đổi intent bằng lời"
@@ -1238,7 +1256,7 @@
           <button class="btn" id="btn-ii-undo" type="button" hidden>Bỏ phần AI vừa sửa</button>
         </div>
       </div>
-      <details class="inedit" id="in-edit">
+      <details class="inedit" id="in-edit" data-oplock>
         <summary>Tự sửa tệp intent <span class="muted" id="in-edit-state">chọn tệp có sẵn hoặc sửa tay</span></summary>
         <div class="toolbar" style="margin-top:10px">
           <label>Tệp intent <input type="file" id="in-file" accept=".yml,.yaml,text/yaml,text/plain"></label>
@@ -1252,7 +1270,7 @@
       </details>
       <div id="ii-result" aria-live="polite"></div>
       <div id="in-result" aria-live="polite"></div>
-      <div id="in-confirm" class="confirmbar" hidden>
+      <div id="in-confirm" class="confirmbar" data-oplock hidden>
         <span id="in-confirm-text"></span>
         <label>Ghi chú <input type="text" id="in-note" maxlength="200" autocomplete="off" placeholder="vd. thêm VLAN Marketing" size="28"></label>
         <label><input type="checkbox" id="in-prune" autocomplete="off"> Gỡ cả phần thừa (--prune)</label>
@@ -1263,12 +1281,7 @@
         </div>
         <aside class="chgside">
           <section class="impact" id="chg-impact" aria-live="polite"></section>
-          <section class="modepane" data-mode="add">
-            <h3 class="chgsec">Phòng ban hiện có <span class="muted" id="dp-count"></span></h3>
-      <div class="tablewrap"><table id="dp-list"></table></div>
-      <div class="muted" style="margin-top:8px">Bốn phòng của mạng gốc bị khóa. Chỉ xóa được phòng đã thêm ở trang này.</div>
-          </section>
-          <section class="modepane" data-mode="intent" hidden>
+          <section class="modepane" data-mode="intent" data-oplock hidden>
             <h3 class="chgsec">Các phiên bản intent</h3>
       <div class="vlist" id="in-versions"></div>
           </section>
@@ -1277,14 +1290,14 @@
     </div><!-- /subpane -->
 
     <div class="subpane" data-sub="plan" hidden>
-      <div class="toolbar plantools">
+      <div class="toolbar plantools" data-oplock>
         <label>Thiết bị <select id="act-node"></select></label>
         <button class="btn primary" id="btn-plan">Xem trước</button>
         <span class="muted" id="act-stamp">Chưa xem trước. Xem trước chỉ đọc thiết bị, không thay đổi gì.</span>
       </div>
       <div id="act-verdict"></div>
       <div id="act-plan"></div>
-      <div id="act-applybar" class="applybar" hidden>
+      <div id="act-applybar" class="applybar" data-oplock hidden>
         <span id="act-applytext"></span>
         <span id="act-applydevs" class="applydevs"></span>
         <button class="btn danger" id="btn-apply">Áp dụng...</button>
@@ -1295,7 +1308,7 @@
     </div><!-- /subpane -->
 
     <div class="subpane" data-sub="maint" hidden>
-      <div class="toolbar">
+      <div class="toolbar" data-oplock>
         <label>Thiết bị <select id="mt-node"></select></label>
         <label>Lý do <input type="text" id="mt-reason" maxlength="200" placeholder="vd. thay cáp r1" size="28"></label>
         <label>Giây <input type="number" id="mt-ttl" value="300" min="30" max="3600" style="width:80px"></label>
@@ -1688,7 +1701,7 @@ function refreshOverview() {
     loadHands()
   ]).then(function (r) {
     var status = r[0], hist = r[1];
-    lastStatus = status;
+    lastStatus = status; takeOperation(status.operation, status.generated_at); if (opLocked()) opPoll();
     renderHero(status.headline);
     renderWidgets(r[2]);
     renderRecent(r[3]);
@@ -3372,18 +3385,144 @@ function refreshAudit() {
 }
 
 
-function postJSON(path, body) {
+function postJSON(path, body, signal) {
   return fetch(path, {method: "POST",
     headers: {"Content-Type": "application/json", "X-NetAuto-Token": TOKEN},
-    body: JSON.stringify(body)
+    body: JSON.stringify(body), signal: signal
   }).then(function (r) {
     if (r.status === 401) { location.reload(); throw new Error("Hết phiên đăng nhập"); }
     return r.json().catch(function () { return {}; }).then(function (data) {
-      if (!r.ok) throw new Error(data.detail ? String(data.detail) : "Lỗi " + r.status);
+      if (!r.ok) { var e = new Error(data.detail ? String(data.detail) : "Lỗi " + r.status); e.status = r.status; throw e; }      // status: máy chủ có trả lời, khác với mất liên lạc
       return data;
     });
   });
 }
+
+// ---- 28/12: số thứ tự của từng loại yêu cầu. Người dùng sửa, hủy hoặc hỏi lại thì số tăng; câu trả lời mang số cũ bị bỏ.
+var seq = {dp: 0, dr: 0, "in": 0, plan: 0, ai: 0, ii: 0, nd: 0};
+// ---- Việc đang đổi mạng, đọc từ máy chủ (/api/status), nên mọi trang và mọi phiên đăng nhập thấy như nhau.
+// mine: yêu cầu do chính trang này gửi, chưa có trả lời. lost: mất liên lạc sau khi gửi, phải hỏi lại máy chủ mới biết kết quả.
+var op = {running: null, last: null, mine: null, seen: null, known: {}, skew: 0, polling: false};
+var OP_MODE = {add: "add", remove: "remove", intent: "intent", sync: "plan"};
+var OP_END = {ok: ["ok", "Đã xong và kiểm chứng đạt"], partial: ["warn", "Đã áp dụng, chưa kiểm chứng đủ"], failed: ["bad", "Không thành công"], unknown: ["warn", "Chưa rõ kết quả"]};
+function opLocked() { return !!(op.running || op.mine); }
+function opHidden(id) { try { return localStorage.getItem("netauto-op") === String(id); } catch (e) { return op.hid === id; } }
+function opHide(id) { op.hid = id; try { localStorage.setItem("netauto-op", String(id)); } catch (e) { /* chỉ không nhớ được qua lần tải sau */ } drawOpBar(); }
+function opOpen(kind) { location.hash = "#actions"; actChoose(OP_MODE[kind] === "plan" ? "plan" : OP_MODE[kind]); }
+function opWho(x) { return x.actor.replace(/^web:/, ""); }
+function applyOpLock() {
+  var on = opLocked();
+  Array.prototype.forEach.call(document.querySelectorAll("[data-oplock]"), function (e) { e.classList.toggle("locked", on); if (on) e.setAttribute("inert", ""); else e.removeAttribute("inert"); });
+}
+function drawOpBar() {
+  var box = $("op-bar"), now = op.running, l = op.last, say = el("div", "grow"), here = currentTab() === "actions"; clear(box); box.hidden = true;
+  if (now || op.mine) {
+    box.className = "opbar " + (op.mine && op.mine.lost ? "warn" : "run"); box.hidden = false;
+    say.appendChild(el("b", "", op.mine && op.mine.lost ? "Mất liên lạc với máy chủ, chưa rõ kết quả" : now ? "Đang chạy: " + now.title : "Máy chủ đang đối chiếu với bản xem trước"));
+    say.appendChild(el("span", "muted", (now ? opWho(now) + " bắt đầu lúc " + stamp(now.started_at) + ", đã " + fmtAge(Math.max(0, (Date.now() - op.skew - Date.parse(now.started_at)) / 1000)) + ". " : "")
+      + "Chưa có kết quả cho tới khi kiểm chứng xong. Các thao tác đổi mạng khác tạm khóa."));
+    box.appendChild(say);
+    if (now && !here) { var go = el("button", "btn sm", "Xem tiến trình"); go.type = "button"; go.addEventListener("click", function () { opOpen(now.kind); }); box.appendChild(go); }
+    return;
+  }
+  // Việc đã xong chỉ nhắc khi còn mới; chưa rõ kết quả thì nhắc tới khi người dùng đóng.
+  if (!l || opHidden(l.id) || (l.state !== "unknown" && Date.now() - op.skew - Date.parse(l.finished_at) > 600000)) return;
+  var x = OP_END[l.state] || OP_END.unknown; box.className = "opbar " + x[0]; box.hidden = false;
+  say.appendChild(el("b", "", x[1] + ": " + l.title)); say.appendChild(el("span", "muted", opWho(l) + ", " + (l.finished_at ? "xong lúc " + stamp(l.finished_at) : "bắt đầu lúc " + stamp(l.started_at)) + ". " + (l.state === "ok" ? "" : l.message)));
+  box.appendChild(say);
+  var see = el("button", "btn sm", l.state === "unknown" ? "Đọc lại thiết bị" : "Xem kết quả"), off = el("button", "btn sm", "Đóng"); see.type = off.type = "button";
+  see.addEventListener("click", function () { if (l.state === "unknown") opOpen("sync"); else { opOpen(l.kind); opShow(l.id); } }); off.addEventListener("click", function () { opHide(l.id); }); box.appendChild(see); box.appendChild(off);
+}
+// Bản xem trước lập trước một thay đổi khác thì không còn đúng. Máy chủ cũng từ chối, ở đây nói sớm cho người dùng biết.
+function dropPreviews(l) {
+  var why = l.title + " (" + opWho(l) + ") chạy sau lúc bạn xem trước, nên mạng có thể đã khác. Hãy xem trước lại.";
+  if (dpPlanned || dpWaiting) { dpReset(); setImpact("add", null); dpShow("Bản xem trước không còn hiệu lực", "warn", [why]); setFlow("add", null); setFlow("add", 1, "warn", "Cần xem trước lại"); }
+  if (drPlanned) { drClose(); setImpact("remove", null); setFlow("remove", 0, "warn", "Cần chọn và xem trước lại"); }
+  if (inPlanned !== null || inWaiting) { inReset(); setImpact("intent", null); clear($("in-result")); inBox("Bản xem trước không còn hiệu lực", "warn").appendChild(el("div", "muted", why)); setFlow("intent", 1, "warn", "Cần xem trước lại"); }
+  if (planState.plan) { planReset(); verdictBox("Bản xem trước không còn hiệu lực", "warn", null, why); }
+}
+function takeOperation(o, now) {
+  if (!o) return;
+  op.skew = Date.now() - Date.parse(now); var was = op.running, m = op.mine; op.running = o.running; op.last = o.last;
+  if (o.running) {
+    var mode = OP_MODE[o.running.kind];
+    if (!m && !(was && was.id === o.running.id)) { op.follow = drafting(mode) ? 0 : o.running.id; if (op.follow) opFollow(mode, o.running); }            // việc của phiên khác, hoặc của chính mình trước khi tải lại trang
+  } else if (m && m.lost) {
+    if (o.last && o.last.id > m.after) { op.mine = null; opShow(o.last.id); }
+    else if (Date.now() - m.lost > 15000) { op.mine = null; opEnd(m.mode, {ok: false, stage: "chưa chạy", message: "Máy chủ không ghi nhận yêu cầu này, nên chưa có gì thay đổi. Hãy xem trước lại rồi xác nhận.", steps: []}); }
+  }
+  if (!op.mine && o.last && o.last.id !== op.seen) {
+    if (op.seen !== null && !op.known[o.last.id]) { dropPreviews(o.last); if (op.follow === o.last.id) opShow(o.last.id); refreshDepartments(); net.stale = true; }
+    op.seen = o.last.id;
+  }
+  if (op.seen === null) op.seen = o.last ? o.last.id : 0;
+  applyOpLock(); drawOpBar();
+}
+function drafting(mode) {                      // người dùng đang soạn dở ở mục đó: không lấy việc của người khác đè lên, thanh trên cùng đã báo
+  if (mode === "add") return !!(dpPlanned || dpWaiting || aiJob.ai || $("dp-name").value.trim() || $("dp-vlan").value);
+  if (mode === "remove") return !!drPlanned;
+  if (mode === "intent") return !!(inPlanned !== null || inWaiting || aiJob.ii || iiBefore !== null || $("ii-text").value.trim());
+  return !!planState.plan;
+}
+function opFollow(mode, x) {                   // vẽ tiến trình của một việc mà trang này không tự gửi
+  var say = "Chưa có kết quả cho tới khi kiểm chứng xong.";
+  if (mode === "plan") { planReset(); verdictBox("Đang chạy: " + x.title, "info", null, say); }
+  else {
+    setImpact(mode, null); setFlow(mode, null); setFlow(mode, 4, "now", "Đang chạy, rồi kiểm chứng", {1: "", 2: "Đã xem trước", 3: opWho(x)});
+    if (mode === "add") { dpReset(); dpStage("run"); dpShow("Đang chạy: " + x.title, "info", [say]); }
+    if (mode === "remove") { drReset(); drShow("Đang chạy: " + x.title, "info", [say]); $("btn-dr-cancel").hidden = true; }
+    if (mode === "intent") { inReset(); clear($("in-result")); inBox("Đang chạy: " + x.title + ". " + say, "info"); }
+  }
+  if (currentTab() === "actions" && !op.opened) actChoose(mode); op.opened = true;
+}
+function opShow(id) {                          // kết quả do máy chủ ghi lại, không phải trang nhớ
+  return getJSON("/api/operations/" + id).then(function (d) {
+    var res = d.result || {ok: false, unknown: true, message: d.message, steps: []}; if (d.state === "unknown") res.unknown = true;
+    op.known[id] = true; opEnd(OP_MODE[d.kind], res);
+  }).catch(function () { /* thanh trên cùng vẫn nói kết quả */ });
+}
+function opEnd(mode, res) {
+  if (mode === "add") dpFinish(res); else if (mode === "remove") drFinish(res); else if (mode === "intent") inFinish(res); else planFinish(res);
+  if (currentTab() === "actions" && op.last && !op.running && !res.unknown) opHide(op.last.id);
+}
+// Gửi một thay đổi đã xác nhận. Từ lúc gửi tới lúc có kết quả, mọi thao tác đổi mạng khác bị khóa.
+function runChange(mode, path, body) {
+  if (opLocked()) return;
+  op.mine = {mode: mode, after: Math.max(op.last ? op.last.id : 0, op.seen || 0), lost: 0}; op.opened = true; applyOpLock(); drawOpBar(); opPoll();
+  return postJSON(path, body).then(function (d) {
+    if (!op.mine) return; op.mine = null; op.running = null; if (d.op_id) op.known[d.op_id] = true; opEnd(mode, d); if (d.op_id && currentTab() === "actions") opHide(d.op_id);
+  }, function (e) {
+    if (!op.mine) return;
+    if (e.status && e.status < 500) { op.mine = null; opEnd(mode, {ok: false, stage: "kế hoạch", refused: true, message: e.message, steps: []}); return; }
+    op.mine.lost = Date.now();                 // không biết máy chủ đã làm tới đâu: không nói thất bại, hỏi lại máy chủ
+    if (mode !== "plan") setFlow(mode, 4, "warn", "Mất liên lạc, đang hỏi lại máy chủ");
+  }).then(function () { applyOpLock(); drawOpBar(); refresh(); });
+}
+function opPoll() {                            // đang chạy thì hỏi dày hơn nhịp chung
+  if (op.polling) return; op.polling = true;
+  (function again() {
+    if (!opLocked()) { op.polling = false; return; }
+    setTimeout(function () { getJSON("/api/status").then(function (s) { takeOperation(s.operation, s.generated_at); }).catch(function () {}).then(again); }, 1500);
+  })();
+}
+window.addEventListener("beforeunload", function (e) { if (op.mine && !op.mine.lost) { e.preventDefault(); e.returnValue = ""; } });
+setInterval(function () { if (opLocked()) drawOpBar(); }, 1000);
+
+// ---- Chờ trợ lý AI: đếm giây, có giới hạn, hủy được. Câu trả lời đến sau khi hủy bị bỏ.
+var AI_LIMIT = {ollama: 180, gemini: 60}, AI_NAME = {ollama: "Llama 3.2 trong máy", gemini: "Gemini"}, aiJob = {};
+function aiAsk(key, o) {                       // o: box, btn, backend, path, body, manual, done, fail
+  var mine = ++seq[key], limit = AI_LIMIT[o.backend] || 180, from = Date.now(), ctl = window.AbortController ? new AbortController() : null, clockEl = el("span");
+  function say() { clockEl.textContent = "Đã chờ " + Math.round((Date.now() - from) / 1000) + " giây, tối đa " + limit + " giây."; }
+  function close() { clearInterval(timer); if (aiJob[key] === job) aiJob[key] = null; o.btn.disabled = false; }
+  var job = {stop: function (title, why) { if (seq[key] === mine) seq[key]++; close(); if (ctl) ctl.abort(); clear(o.box); o.fail(title, why); }};
+  var timer = setInterval(function () { say(); if (Date.now() - from > (limit + 5) * 1000) job.stop("Trợ lý không trả lời", "Đã dừng chờ sau " + limit + " giây. " + o.manual); }, 1000);
+  aiJob[key] = job; o.btn.disabled = true; clear(o.box); say();
+  var c = el("div", "dpbox dp-info"), row = el("div", "aiwait"), off = el("button", "btn sm", "Hủy chờ"); off.type = "button"; off.addEventListener("click", function () { job.stop("Đã hủy chờ trợ lý", o.manual); });
+  c.appendChild(el("div", "dptitle", "Đang chờ " + (AI_NAME[o.backend] || o.backend))); row.appendChild(clockEl); row.appendChild(off); c.appendChild(row); c.appendChild(el("div", "muted", (o.backend === "ollama" ? "Llama chạy bằng CPU, thường 5 đến 30 giây. " : "") + o.manual)); o.box.appendChild(c);
+  return postJSON(o.path, o.body, ctl ? ctl.signal : undefined).then(function (r) { if (seq[key] !== mine) return; close(); clear(o.box); o.done(r); },
+    function (e) { if (seq[key] !== mine) return; close(); clear(o.box); o.fail("Không gọi được trợ lý", e.message); });
+}
+function aiStop(key, why) { if (aiJob[key]) aiJob[key].stop("Đã dừng chờ trợ lý", why); }
 
 function fillNodes(select, allText) {
   while (select.firstChild) select.removeChild(select.firstChild);
@@ -3415,6 +3554,7 @@ function verdictBox(title, tone, counts, note) {
   v.appendChild(box);
 }
 function planReset() {
+  seq.plan++; busy(ACT_BUTTONS, false);
   planState = {plan: null, risk: null, node: null, at: null, prune: false};
   clear($("act-verdict")); clear($("act-plan"));
   $("act-applybar").hidden = true;
@@ -3521,14 +3661,15 @@ function renderPlan(r) {
 }
 function runPlan() {
   var node = $("act-node").value || null;
-  planReset(); busy(ACT_BUTTONS, true);
+  planReset(); busy(ACT_BUTTONS, true); var mine = seq.plan;
   verdictBox("Đang đọc " + scopeText(node) + " và lập kế hoạch...", "info");
   return postJSON("/api/plan", {node: node, structured: true}).then(function (r) {
-    planState = {plan: r.plan, risk: r.risk, node: node, at: new Date(), prune: false};
+    if (mine !== seq.plan) return;             // đã đổi thiết bị hoặc xem trước lại trong lúc chờ
+    planState = {plan: r.plan, risk: r.risk, node: node, at: new Date(), prune: false, sha: r.plan_sha || ""};
     $("act-stamp").textContent = "Xem trước lúc " + stampMs(planState.at.getTime()) + " · đọc trực tiếp từ thiết bị";
     renderPlan(r);
-  }).catch(function (e) { verdictBox("Không xem trước được", "bad", null, e.message); })
-    .then(function () { busy(ACT_BUTTONS, false); });
+  }).catch(function (e) { if (mine === seq.plan) verdictBox("Không xem trước được", "bad", null, e.message); })
+    .then(function () { if (mine === seq.plan) busy(ACT_BUTTONS, false); });
 }
 function goPlan(node) {
   actChoose("plan");
@@ -3577,14 +3718,14 @@ function closeRiskDialog() {
 function confirmApply() {
   var node = planState.node, prune = planState.prune, typed = $("risk-confirm-input").value;
   closeRiskDialog(); $("act-applybar").hidden = true;
-  busy(ACT_BUTTONS, true); verdictBox((prune ? "Đang duyệt và áp dụng lên " : "Đang áp dụng lên ") + scopeText(node) + ", có thể mất vài chục giây...", "info");
-  postJSON("/api/apply", {node: node, confirm: true, prune: prune, confirm_text: typed}).then(function (r) {
-    $("act-out").textContent = r.output || "(không có đầu ra)";
-    verdictBox(r.exit_code === 0 ? "Đã áp dụng xong" : "Áp dụng chưa thành công", r.exit_code === 0 ? "ok" : "bad", null,
-               "Mã thoát " + r.exit_code + ": " + r.meaning + " Đang xem trước lại để kiểm tra...");
-    busy(ACT_BUTTONS, false);
-    setTimeout(runPlan, 1200); refresh();
-  }).catch(function (e) { verdictBox("Không áp dụng được", "bad", null, e.message); busy(ACT_BUTTONS, false); });
+  verdictBox((prune ? "Đang duyệt và áp dụng lên " : "Đang áp dụng lên ") + scopeText(node) + ", có thể mất vài chục giây", "info", null, "Chưa có kết quả cho tới khi kiểm chứng xong.");
+  runChange("plan", "/api/apply", {node: node, confirm: true, prune: prune, confirm_text: typed, plan_sha: planState.sha});
+}
+function planFinish(r) {                       // mã thoát 0 đã gồm kiểm chứng của apply; vẫn đọc lại thiết bị rồi mới kết luận
+  if (r.unknown || r.refused || r.exit_code === undefined) { planReset(); verdictBox(r.unknown ? "Chưa rõ kết quả" : "Chưa áp dụng", r.unknown ? "warn" : "bad", null, r.message); return; }
+  $("act-out").textContent = r.output || "(không có đầu ra)";
+  if (r.exit_code !== 0) { planReset(); $("act-out").textContent = r.output || ""; verdictBox("Áp dụng chưa thành công", "bad", null, "Mã thoát " + r.exit_code + ": " + r.meaning + ". Xem trước lại để biết thiết bị đang ở đâu."); return; }
+  verdictBox("Lệnh đã chạy, đang đọc lại thiết bị để kết luận", "info", null, "Mã thoát 0: " + r.meaning); setTimeout(runPlan, 1200);
 }
 
 function initActions() {
@@ -3969,10 +4110,17 @@ function refreshUsers() {
 // ---- 33A: thanh công cụ trong trang Thay đổi mạng
 var actChoose = function () {};
 var chgMode = "add";
+function leaveMode(mode) {                      // rời một việc: dừng chờ trợ lý, bỏ kết quả đã xong để không hiện lẫn sang việc sau
+  if (mode === "add") { aiStop("ai", "Bạn đã chuyển sang việc khác."); if (dpStage.now === "done") dpAgain(); }
+  if (mode === "remove" && drPanelDone) drBack();
+  if (mode === "intent") { aiStop("ii", "Bạn đã chuyển sang việc khác."); if (inDone) { inDone = false; clear($("in-result")); setFlow("intent", null); setImpact("intent", null); } }
+}
 function chooseMode(mode) {
-  chgMode = mode;
+  if (mode !== chgMode) leaveMode(chgMode);
+  chgMode = mode; $("dept-switch").hidden = mode !== "add" && mode !== "remove";
+  Array.prototype.forEach.call(document.querySelectorAll("#dept-switch button"), function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-dept") === mode)); });
   Array.prototype.forEach.call(document.querySelectorAll("#act-subnav .subbtn[data-mode]"), function (b) {
-    b.setAttribute("aria-selected", b.getAttribute("data-mode") === mode ? "true" : "false");
+    b.setAttribute("aria-selected", b.getAttribute("data-mode") === (mode === "remove" ? "add" : mode) ? "true" : "false");
   });
   Array.prototype.forEach.call(document.querySelectorAll("#tab-actions .modepane"), function (p) {
     p.hidden = p.getAttribute("data-mode") !== mode;
@@ -3982,24 +4130,29 @@ function chooseMode(mode) {
 }
 // ---- Tiến trình của một thay đổi. Chỉ đổi khi có sự kiện thật: máy chủ trả bản nháp, kế hoạch hoặc kết quả kiểm chứng.
 var FLOW_STEPS = ["Yêu cầu", "Soạn nháp", "Xem trước", "Xác nhận", "Áp dụng", "Kiểm chứng"];
-var chgFlow = {add: null, intent: null, design: null};
+var FLOW_REMOVE = ["Chọn phòng", null, "Xem trước", "Xác nhận", "Gỡ khỏi mạng", "Kiểm chứng"];
+var chgFlow = {add: null, remove: null, intent: null, design: null};
 function setFlow(mode, at, tone, note, notes) { chgFlow[mode] = at === null ? null : {at: at, tone: tone || "now", note: note || "", notes: Object.assign({}, (chgFlow[mode] || {}).notes, notes)}; if (mode === chgMode) drawFlow(); }
 function drawFlow() {
-  var ol = $("chg-flow"), f = chgFlow[chgMode] || {at: 0, tone: "now", note: "", notes: {}}, plain = chgMode === "design" ? ["Mô tả bằng lời", "", "", "Bạn đọc bản thiết kế", "Chạy trong terminal", "Khi triển khai xong"] : ["Viết hoặc điền tay", "", "", "Bạn quyết định", "", ""]; clear(ol);
-  FLOW_STEPS.forEach(function (name, i) {
+  var ol = $("chg-flow"), f = chgFlow[chgMode] || {at: 0, tone: "now", note: "", notes: {}}, names = chgMode === "remove" ? FLOW_REMOVE : FLOW_STEPS, no = 0, plain = chgMode === "remove" ? ["Phòng đã thêm từ web", "", "", "Bạn quyết định", "", ""] : chgMode === "design" ? ["Mô tả bằng lời", "", "", "Bạn đọc bản thiết kế", "Chạy trong terminal", "Khi triển khai xong"] : ["Viết hoặc điền tay", "", "", "Bạn quyết định", "", ""]; clear(ol);
+  ol.classList.toggle("five", chgMode === "remove");
+  names.forEach(function (name, i) {
+    if (name === null) return; no++;
     var done = i < f.at || (f.at === 5 && f.tone === "ok"), st = done ? "ok" : i === f.at ? f.tone : "", li = el("li", st), rail = el("span", "srail"), dot = el("span", "sdot");
-    if (st === "ok" || st === "bad") dot.appendChild(iconSvg(st === "ok" ? STATUS_ICON.ok : STATUS_ICON.bad)); else dot.textContent = String(i + 1);
+    if (st === "ok" || st === "bad") dot.appendChild(iconSvg(st === "ok" ? STATUS_ICON.ok : STATUS_ICON.bad)); else dot.textContent = String(no);
     if (i === f.at) li.setAttribute("aria-current", "step"); rail.appendChild(dot); if (i < 5) rail.appendChild(el("span", "swire" + (i < f.at ? " ok" : ""))); li.appendChild(rail);
     li.appendChild(el("b", "", name)); li.appendChild(el("span", "", (i === f.at && f.note) || f.notes[i] || (i < f.at ? "Xong" : plain[i]))); ol.appendChild(li);
   });
 }
 function flowResult(mode, d, proof) {          // kết quả thật của lần áp dụng: máy chủ nói hỏng ở khâu nào
+  if (d.unknown) return setFlow(mode, 4, "warn", "Chưa rõ kết quả");
+  if (d.refused || d.stage === "chưa chạy") return setFlow(mode, 3, "bad", "Chưa chạy gì");
   if (d.ok) return setFlow(mode, 5, "ok", proof || "Đạt", {4: "Đã áp dụng"});
   if (d.partial) return setFlow(mode, 5, "warn", "Chưa đạt đủ, xem bên dưới", {4: "Đã áp dụng"});
   setFlow(mode, d.stage === "kế hoạch" ? 2 : 4, "bad", "Không thành công");
 }
 // ---- Thay đổi này đụng tới đâu, vẽ trên sơ đồ mạng hiện tại
-var chgImpact = {add: null, intent: null, design: null};
+var chgImpact = {add: null, remove: null, intent: null, design: null};
 function setImpact(mode, x) { chgImpact[mode] = x; if (mode === chgMode) drawImpact(); }
 function impactOfDept(spec, kind) {
   var x = {title: kind === "gone" ? "Sẽ gỡ" : "Sẽ thay đổi", direct: [spec.router, spec.switch].filter(Boolean), hurt: [], edge: {a: spec.router, b: spec.switch}, text: [], state: "plan"};
@@ -4052,22 +4205,23 @@ function drawImpact() {
   box.appendChild(dl); if (x.note) box.appendChild(el("p", "flownote", x.note));
 }
 function initActionNav() {
-  $("btn-act-devices").addEventListener("click", function () { hub.showAll = !hub.showAll; renderFleet(); });
+  $("btn-act-devices").addEventListener("click", function () { hub.showAll = !hub.showAll; renderFleet(); renderFacts(); });
   var buttons = Array.prototype.slice.call(document.querySelectorAll("#act-subnav .subbtn"));
-  function choose(name) {                                             // "dept", "intent", "design", "plan", "maint"
-    var mode = name === "intent" || name === "design" ? name : name === "dept" ? "add" : null, pane = mode ? "dept" : name;
-    buttons.forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-sub") === pane && (!mode || b.getAttribute("data-mode") === mode) ? "true" : "false"); });
+  function choose(name) {                                             // "dept" (hoặc "add"), "remove", "intent", "design", "plan", "maint"
+    var mode = ["intent", "design", "remove", "add"].indexOf(name) >= 0 ? name : name === "dept" ? "add" : null, pane = mode ? "dept" : name;
+    buttons.forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-sub") === pane && (!mode || b.getAttribute("data-mode") === (mode === "remove" ? "add" : mode)) ? "true" : "false"); });
     Array.prototype.forEach.call(document.querySelectorAll("#tab-actions .subpane"), function (p) {
       p.hidden = (p.getAttribute("data-sub") !== pane);
     });
-    if (mode) chooseMode(mode);
+    if (mode) chooseMode(mode); else leaveMode(chgMode);
     try { sessionStorage.setItem("actSub", name); } catch (e) { /* bị chặn thì thôi, chỉ không nhớ mục đã chọn */ }
   }
   actChoose = choose;
-  buttons.forEach(function (b) { b.addEventListener("click", function () { var m = b.getAttribute("data-mode"); choose(!m ? b.getAttribute("data-sub") : m === "add" ? "dept" : m); }); });
+  buttons.forEach(function (b) { b.addEventListener("click", function () { var m = b.getAttribute("data-mode"); choose(!m ? b.getAttribute("data-sub") : m === "add" ? (chgMode === "remove" ? "remove" : "dept") : m); }); });
+  Array.prototype.forEach.call(document.querySelectorAll("#dept-switch button"), function (b) { b.addEventListener("click", function () { choose(b.getAttribute("data-dept")); }); });
   var saved = null;
   try { saved = sessionStorage.getItem("actSub"); } catch (e) { saved = null; }
-  choose(["dept", "intent", "design", "plan", "maint"].indexOf(saved) >= 0 ? saved : "dept");
+  choose(["dept", "add", "remove", "intent", "design", "plan", "maint"].indexOf(saved) >= 0 ? saved : "dept");
 }
 
 // ---- Ngày 39: phần trên của Trung tâm Thao tác (tự làm mới; KHÔNG đụng vào các ô đang nhập)
@@ -4087,7 +4241,7 @@ function refreshActionsHub() {
     renderFleet(); renderSuggestions(); renderFacts(); fillPlanNodes(); renderMaintList();
     if (!hub.entered) {                                 // Ngày 43: vừa vào tab mà có việc cần duyệt thì mở thẳng Đồng bộ thiết bị
       hub.entered = true;
-      if (needsSync()) actChoose("plan");
+      if (needsSync() && !opLocked() && !(op.last && op.last.id !== op.seen)) actChoose("plan");
     }
   });
 }
@@ -4129,8 +4283,8 @@ function renderFleet() {
   });
   box.hidden = shown === 0;
   var off = total - okCount, btn = $("btn-act-devices");
-  btn.textContent = hub.showAll ? "Chỉ xem thiết bị lệch" : (off ? "Xem cả " + total + " thiết bị" : "Xem từng thiết bị");
-  btn.setAttribute("aria-expanded", String(!box.hidden));
+  btn.textContent = hub.showAll ? "Thu gọn" : "Chi tiết";
+  btn.setAttribute("aria-expanded", String(hub.showAll));
   var blind = !fresh && lastStatus && lastStatus.headline && lastStatus.headline.monitor !== "alive"; if (blind) worst = "warn";      // giám sát dừng thì không biết thiết bị có khớp không
   $("act-led").className = "led " + worst;
   var sum = $("act-fleet-sum"); clear(sum);
@@ -4164,7 +4318,7 @@ function buildSuggestions(events, maintenance, status) {
     if (e.label === "auto" && e.fix && e.fix.ok === false) s.why = "Bộ tự sửa đã thử nhưng chưa thành công: cần người xem.";
     out.push(s);
   });
-  ((maintenance && maintenance.active) || []).filter(function (w) { return !w.closed_at; }).forEach(function (w) {
+  ((maintenance && maintenance.active) || []).filter(function (w) { return !w.closed_at && !opLocked(); }).forEach(function (w) {
     out.push({tone: "warn", what: "Đang bảo trì: " + (w.nodes === "*" ? "mọi thiết bị" : w.nodes) + (w.reason ? " (" + w.reason + ")" : ""),
               why: "Bộ tự sửa không can thiệp và lỗi trong phạm vi này bị giữ lại. Cửa sổ hết hạn lúc " + stamp(w.expires_at) + ".",
               button: ["Mục Bảo trì", function () { actChoose("maint"); }, false]});
@@ -4207,6 +4361,7 @@ function renderFacts() {
   var acts = (hub.audit && hub.audit.items) || [], last = acts.filter(function (x) { return x.result.indexOf("TRỢ LÝ AI") !== 0; })[0];   // nhờ AI soạn không phải thay đổi mạng
   factRow(dl, "Thay đổi gần nhất", last ? (last.result.charAt(0) + last.result.slice(1).toLowerCase()) + " " + stamp(last.at) : acts.length ? "Không có trong " + acts.length + " thao tác gần nhất" : "Chưa có");
   factRow(dl, "Intent đang dùng", intentVersionText());
+  dl.hidden = !hub.showAll && mon === "alive" && !st.breaker_open && (!live || opLocked());      // bình thường thì chỉ một dòng; có điều bất thường thì tự hiện
 }
 function fillPlanNodes() {
   var sel = $("act-node"), keep = sel.value, count = {};
@@ -4232,7 +4387,8 @@ function renderMaintList() {
 // ---- Ngày 37: nạp intent (xem trước bắt buộc; sửa nội dung sau khi xem trước thì phải xem trước lại)
 var inPlanned = null, inBaseSha = "", inTouchesDhcp = false;
 var IN_SIGN = {add: "+ ", remove: "− ", change: "~ "};
-function inReset() { inPlanned = null; $("in-confirm").hidden = true; }
+var inWaiting = false, inDone = false;         // inWaiting: đang chờ bản xem trước; inDone: ô kết quả đang là kết quả của lần nạp đã xong
+function inReset() { seq["in"]++; inWaiting = inDone = false; inPlanned = null; $("in-confirm").hidden = true; busy(["btn-in-preview", "btn-in-load", "btn-in-current"], false); }
 function inBox(title, tone) {
   var c = el("div", "dpbox dp-" + tone);
   c.appendChild(el("div", "dptitle", title));
@@ -4259,7 +4415,7 @@ function renderIntentPreview(p) {
   if (p.gaps.length) {
     var g = inBox("Lab chưa có đủ máy hoặc cổng: apply sẽ bị chặn, nên chưa cho nạp", "bad");
     inList(g, p.gaps);
-    g.appendChild(el("div", "muted", "Thêm máy và dây nối vào lab/topology.clab.yml rồi dựng lại lab, hoặc dùng mục Thêm, xóa phòng ban (tự tạo máy trạm)."));
+    g.appendChild(el("div", "muted", "Thêm máy và dây nối vào lab/topology.clab.yml rồi dựng lại lab, hoặc dùng mục Thêm phòng (tự tạo máy trạm)."));
   }
   var c = inBox(p.changes.length + " thay đổi so với intent đang dùng", p.gaps.length ? "info" : "ok");
   inList(c, p.changes.map(function (x) { return el("li", x.kind, (IN_SIGN[x.kind] || "") + x.text); }), "inchg");
@@ -4282,11 +4438,16 @@ function renderIntentPreview(p) {
 }
 function renderIntentLoad(r) {
   clear($("in-result"));
-  var b = inBox(r.message, r.ok ? "ok" : r.partial ? "warn" : "bad");
-  inList(b, (r.steps || []).map(function (s) { return (s.ok ? "✓ " : "✗ ") + s.label; }));
+  var b = inBox(r.message, r.ok ? "ok" : r.partial || r.unknown ? "warn" : "bad");
+  inList(b, (r.steps || []).map(stepRow));
   if (r.advice) b.appendChild(el("div", "muted", r.advice));
   if (r.ok || r.partial) { clear($("ii-result")); iiForget(); inEditState(""); refreshDepartments(); }   // hết "chưa nạp"; tên phòng ở bảng bên cạnh cũng mới
 }
+function impactDone(mode, d, okText) {
+  var x = chgImpact[mode]; if (x) { x.title = d.ok ? okText : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : d.unknown ? "Chưa rõ kết quả" : d.refused || d.stage === "chưa chạy" ? "Chưa thay đổi gì" : "Thay đổi không thành công"; x.state = d.ok ? "done" : "plan"; }
+  net.stale = true; refreshActionsHub(); drawImpact(); refreshIntentVersions().catch(function () {});       // tệp intent đã khác: đọc lại sơ đồ và phiên bản (lỗi 64)
+}
+function inFinish(d) { inReset(); renderIntentLoad(d); inDone = true; reveal($("chg-flow")); flowResult("intent", d); impactDone("intent", d, "Đã thay đổi"); }
 function refreshIntentVersions() {
   return getJSON("/api/intent").then(function (d) {
     var box = $("in-versions"), live = null; clear(box);
@@ -4299,7 +4460,9 @@ function refreshIntentVersions() {
       if (mine) { tr.appendChild(el("span", "stpill ok", "Đang dùng")); box.appendChild(tr); return; }
       var b = el("button", "btn sm", "Dùng lại"); b.type = "button"; b.disabled = same; b.title = same ? "Nội dung giống bản đang dùng" : "Xem trước việc quay lại phiên bản này; chưa nạp gì";
       b.addEventListener("click", function () {
+        inReset(); var mine = seq["in"];
         getJSON("/api/intent/versions/" + v.id).then(function (x) {
+          if (mine !== seq["in"]) return;
           $("in-text").value = x.text; inReset(); iiForget(); clear($("ii-result"));
           inEditState("đang chứa phiên bản #" + v.id); $("in-note").value = "quay lại phiên bản #" + v.id;
           setFlow("intent", 1, "now", "Lấy từ phiên bản #" + v.id); $("btn-in-preview").click();
@@ -4365,12 +4528,10 @@ function initIntentAi() {
     if (!text) { iiShow("Chưa có yêu cầu", "bad", ["Viết điều bạn muốn đổi, vd. đổi tên phòng Guest thành Khách."]); return; }
     if (iiBefore !== null) iiUndo();   // sửa câu rồi nhờ lại: soạn lại từ đầu, không chồng lên lần trước
     sent = $("in-text").value;
-    btn.disabled = true; inReset(); clear($("in-result")); setFlow("intent", 1, "now", "Đang soạn");
-    iiShow("Đang hỏi AI...", "info", [$("ii-backend").value === "ollama" ? "Llama chạy bằng CPU, câu nhiều ý có thể lâu hơn." : "Đang gọi Gemini."]);
-    postJSON("/api/assistant/intent", {text: text, base: sent, backend: $("ii-backend").value})
-      .then(function (r) { iiResult(r, sent); })
-      .catch(function (e) { iiShow("Không gọi được trợ lý", "bad", [e.message]); setFlow("intent", 1, "bad", "Không gọi được trợ lý"); })
-      .then(function () { btn.disabled = false; });
+    inReset(); clear($("in-result")); setFlow("intent", 1, "now", "Đang soạn");
+    aiAsk("ii", {box: $("ii-result"), btn: btn, backend: $("ii-backend").value, path: "/api/assistant/intent", body: {text: text, base: sent, backend: $("ii-backend").value},
+      manual: "Bạn có thể tự sửa tệp intent ở ô bên trên.", done: function (r) { iiResult(r, sent); },
+      fail: function (title, why) { iiShow(title, "warn", [why]); setFlow("intent", 0, "warn", title); }});
   });
   $("btn-ii-undo").addEventListener("click", function () {
     if (iiBefore === null) return;
@@ -4383,7 +4544,7 @@ function initIntent() {
   $("in-text").value = ""; $("in-note").value = ""; $("in-prune").checked = false;
   initIntentAi(); initDesign();
   var buttons = ["btn-in-preview", "btn-in-load", "btn-in-current"];
-  $("in-text").addEventListener("input", function () { setFlow("intent", 1, "now", "Đang sửa tay"); setImpact("intent", null); inReset(); iiForget(); inEditState("đã sửa tay, bấm Kiểm tra và xem trước"); });
+  $("in-text").addEventListener("input", function () { aiStop("ii", "Bạn đang tự sửa tệp intent."); clear($("in-result")); setFlow("intent", 1, "now", "Đang sửa tay"); setImpact("intent", null); inReset(); iiForget(); inEditState("đã sửa tay, bấm Kiểm tra và xem trước"); });
   $("in-prune").addEventListener("change", inConfirmText);
   $("in-file").addEventListener("change", function () {
     var f = $("in-file").files[0]; if (!f) return;
@@ -4393,26 +4554,26 @@ function initIntent() {
     reader.readAsText(f);
   });
   $("btn-in-current").addEventListener("click", function () {
-    refreshIntentVersions().then(function (d) { $("in-text").value = d.text; inReset(); iiForget(); inEditState("đang chứa intent đang dùng"); clear($("in-result")); clear($("ii-result")); setFlow("intent", null); setImpact("intent", null); });
+    var mine = seq["in"], had = $("in-text").value;
+    refreshIntentVersions().then(function (d) { if (mine !== seq["in"] || had !== $("in-text").value) return; $("in-text").value = d.text; inReset(); iiForget(); inEditState("đang chứa intent đang dùng"); clear($("in-result")); clear($("ii-result")); setFlow("intent", null); setImpact("intent", null); });
   });
   $("btn-in-preview").addEventListener("click", function () {
     var text = $("in-text").value;
-    inReset(); busy(buttons, true); clear($("in-result")); setFlow("intent", 2, "now", "Đang lập kế hoạch"); setImpact("intent", null); inBox("Đang kiểm tra và lập kế hoạch...", "info");
+    inReset(); inWaiting = true; busy(buttons, true); var mine = seq["in"]; clear($("in-result")); setFlow("intent", 2, "now", "Đang lập kế hoạch"); setImpact("intent", null); inBox("Đang kiểm tra và lập kế hoạch...", "info");
     postJSON("/api/intent/preview", {text: text}).then(function (p) {
+      if (mine !== seq["in"]) return;            // ô intent đã đổi trong lúc chờ: kế hoạch này không phải của nội dung đang thấy
       renderIntentPreview(p); reveal($("in-result")); if (p.unchanged) setFlow("intent", null); else if (p.ok) { setFlow("intent", 3, "now", "Chờ bạn xác nhận", {2: p.changes.length + " thay đổi"}); setImpact("intent", impactOfIntent(p)); } else setFlow("intent", 2, "bad", "Chưa nạp được");
       if (p.ok && !p.unchanged) { inPlanned = text; inBaseSha = p.current_sha; }
-    }).catch(function (e) { clear($("in-result")); inBox("Không xem trước được: " + e.message, "bad"); setFlow("intent", 2, "bad", "Không xem trước được"); })
-      .then(function () { busy(buttons, false); });
+    }).catch(function (e) { if (mine !== seq["in"]) return; clear($("in-result")); inBox("Không xem trước được: " + e.message, "bad"); setFlow("intent", 2, "bad", "Không xem trước được"); })
+      .then(function () { if (mine === seq["in"]) { inWaiting = false; busy(buttons, false); } });
   });
   $("btn-in-cancel").addEventListener("click", function () { inReset(); clear($("in-result")); setFlow("intent", null); setImpact("intent", null); });
   $("btn-in-load").addEventListener("click", function () {
-    if (inPlanned === null) return;
-    var text = inPlanned;
-    busy(buttons, true); $("in-confirm").hidden = true; clear($("in-result")); inBox("Đang nạp và áp dụng, có thể mất một phút. Chưa có kết quả cho tới khi kiểm chứng xong.", "info"); setFlow("intent", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.intent) { chgImpact.intent.title = "Đang thay đổi"; drawImpact(); }
-    postJSON("/api/intent/load", {text: text, confirm: true, prune: $("in-prune").checked, note: $("in-note").value, base_sha: inBaseSha})
-      .then(function (d) { renderIntentLoad(d); reveal($("chg-flow")); flowResult("intent", d); if (chgImpact.intent) { chgImpact.intent.title = d.ok ? "Đã thay đổi" : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : "Thay đổi không thành công"; chgImpact.intent.state = d.ok ? "done" : "plan"; } net.stale = true; drawImpact(); })
-      .catch(function (e) { clear($("in-result")); inBox("Không nạp được: " + e.message, "bad"); setFlow("intent", 4, "bad", "Không nạp được"); })
-      .then(function () { inReset(); busy(buttons, false); refreshIntentVersions().catch(function () {}); refreshActionsHub(); });
+    if (inPlanned === null || opLocked()) return;
+    if ($("in-text").value !== inPlanned) { inReset(); clear($("in-result")); inBox("Nội dung trong ô khác bản đã xem trước. Hãy xem trước lại.", "warn"); return; }
+    var body = {text: inPlanned, confirm: true, prune: $("in-prune").checked, note: $("in-note").value, base_sha: inBaseSha};
+    inReset(); clear($("in-result")); inBox("Đang nạp và áp dụng, có thể mất một phút. Chưa có kết quả cho tới khi kiểm chứng xong.", "info"); setFlow("intent", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.intent) { chgImpact.intent.title = "Đang thay đổi"; drawImpact(); }
+    runChange("intent", "/api/intent/load", body);
   });
   refreshIntentVersions().catch(function () { /* chưa có quyền hoặc lỗi mạng: bảng để trống */ });
 }
@@ -4456,33 +4617,43 @@ function initDesign() {
     var btn = $("btn-nd-draft"), text = $("nd-text").value.trim();
     clear($("nd-result"));
     if (!text) { ndBox("Chưa có mô tả công ty", "bad"); return; }
-    btn.disabled = true; setFlow("design", 1, "now", "Đang thiết kế"); ndBox("Đang nhờ AI thiết kế...", "info");
-    postJSON("/api/assistant/design", {text: text, backend: $("nd-backend").value}).then(function (d) {
-      renderDesign(d); if (d.ok) setFlow("design", 3, "now", "Chờ bạn đọc và quyết định", {1: "Bản thiết kế " + d.code, 2: "Đạt luật kiểm tra intent"}); else setFlow("design", d.rooms.length ? 2 : 1, "bad", d.rooms.length ? "Chưa đạt luật kiểm tra" : "Chưa thiết kế được"); })
-      .catch(function (e) { clear($("nd-result")); inList(ndBox("Không gọi được trợ lý", "bad"), [e.message]); setFlow("design", 1, "bad", "Không gọi được trợ lý"); })
-      .then(function () { btn.disabled = false; });
+    setFlow("design", 1, "now", "Đang thiết kế");
+    aiAsk("nd", {box: $("nd-result"), btn: btn, backend: $("nd-backend").value, path: "/api/assistant/design", body: {text: text, backend: $("nd-backend").value}, manual: "Bước này chỉ soạn bản thiết kế, không đụng tới mạng.",
+      done: function (d) { renderDesign(d); if (d.ok) setFlow("design", 3, "now", "Chờ bạn đọc và quyết định", {1: "Bản thiết kế " + d.code, 2: "Đạt luật kiểm tra intent"}); else setFlow("design", d.rooms.length ? 2 : 1, "bad", d.rooms.length ? "Chưa đạt luật kiểm tra" : "Chưa thiết kế được"); },
+      fail: function (title, why) { inList(ndBox(title, "warn"), [why]); setFlow("design", 0, "warn", title); }});
   });
 }
 
 // ---- 32C: thêm phòng ban
-var dpPlanned = null;
+var dpPlanned = null, dpWaiting = false;
 function dpValues() {
   var v = parseInt($("dp-vlan").value, 10);
   return {name: $("dp-name").value, vlan: isNaN(v) ? null : v, router: $("dp-router").value};
 }
-function dpReset() { dpPlanned = null; $("btn-dp-create").hidden = true; }
-function deptDone(d) {                   // sau khi thêm hoặc xóa: đọc lại sơ đồ và phiên bản intent, vì tệp intent đã khác (lỗi 64)
-  flowResult("add", d, chgImpact.add && chgImpact.add.gone ? "Đã gỡ, đọc lại khớp intent" : "Phòng mới đã thông"); if (chgImpact.add) { chgImpact.add.title = d.ok ? (chgImpact.add.gone ? "Đã gỡ" : "Đã thay đổi") : d.partial ? "Đã thay đổi, chưa kiểm chứng đủ" : "Thay đổi không thành công"; chgImpact.add.state = d.ok ? "done" : "plan"; }
-  net.stale = true; refreshActionsHub(); drawImpact(); refreshIntentVersions().catch(function () {});
+function dpReset() { seq.dp++; dpPlanned = null; dpWaiting = false; $("btn-dp-create").hidden = true; $("btn-dp-preview").disabled = false; }
+// edit: đang điền hoặc đang xem trước; run: máy chủ đang chạy; done: đã có kết quả, form được cất đi
+function dpStage(name) { dpStage.now = name; $("dp-form").hidden = name !== "edit"; $("btn-dp-again").hidden = name !== "done"; }
+dpStage.now = "edit";
+function dpAgain(keep) {
+  dpReset(); clear($("dp-result")); clear($("ai-result")); setFlow("add", null); setImpact("add", null); dpStage("edit");
+  if (!keep) { $("dp-name").value = ""; $("dp-vlan").value = ""; $("ai-text").value = ""; aiFilled = null; }
 }
-function dpShow(title, tone, lines, cmds) {
-  var box = $("dp-result"); clear(box);
-  var c = el("div", "dpbox dp-" + tone);
-  c.appendChild(el("div", "dptitle", title));
-  var ul = el("ul", "dplist");
-  lines.forEach(function (t) { ul.appendChild(el("li", "", t)); });
-  c.appendChild(ul); if (cmds && cmds.length) c.appendChild(inMore("Lệnh sẽ chạy để tạo máy trạm (" + cmds.length + ")", el("pre", "out", cmds.join("\n"))));
-  box.appendChild(c);
+function stepRow(x) { var li = el("li", x.ok ? "done" : "fail"); li.textContent = (x.ok ? "✓ " : "✕ ") + x.label + (x.ok || !x.output ? "" : ": " + x.output); return li; }
+function resultLines(d) { return (d.steps || []).map(stepRow).concat(d.advice ? ["Cần làm thêm: " + d.advice] : []); }
+function resultTitle(d) { return d.ok || d.partial || d.unknown || d.refused ? (d.refused ? "Chưa chạy gì. " : "") + d.message : "Không thành công (" + d.stage + "): " + d.message; }
+function resultTone(d) { return d.ok ? "ok" : d.partial || d.unknown ? "warn" : "bad"; }
+function fillBox(box, title, tone, lines, more) {
+  clear(box); var c = el("div", "dpbox dp-" + tone); c.appendChild(el("div", "dptitle", title));
+  if (lines && lines.length) inList(c, lines);
+  if (more) c.appendChild(more); box.appendChild(c);
+}
+function cmdMore(label, cmds) { return cmds && cmds.length ? inMore(label + " (" + cmds.length + ")", el("pre", "out", cmds.join("\n"))) : null; }
+function dpShow(title, tone, lines, cmds) { fillBox($("dp-result"), title, tone, lines, cmdMore("Lệnh sẽ chạy để tạo máy trạm", cmds)); }
+function dpFinish(d) {
+  dpReset(); dpStage("done"); dpShow(resultTitle(d), resultTone(d), resultLines(d));
+  $("btn-dp-again").textContent = d.ok || d.partial ? "Thêm phòng khác" : "Quay lại form";
+  dpFinish.keep = !(d.ok || d.partial);        // chưa tạo được thì giữ chữ đã điền để sửa
+  flowResult("add", d, "Phòng mới đã thông"); impactDone("add", d, "Đã thay đổi"); refreshDepartments(); reveal($("dp-result"), "nearest");
 }
 function initDepartment() {
   getJSON("/api/topology").then(function (d) {
@@ -4492,97 +4663,90 @@ function initDepartment() {
     });
   });
   ["dp-name", "dp-vlan", "dp-router"].forEach(function (id) {
-    $(id).addEventListener("input", function () { dpReset(); setFlow("add", 1, "now", "Đang điền"); setImpact("add", null); });
+    $(id).addEventListener("input", function () { aiStop("ai", "Bạn đang điền tay."); dpReset(); clear($("dp-result")); setFlow("add", 1, "now", "Đang điền"); setImpact("add", null); });
   });
   $("btn-dp-preview").addEventListener("click", function () {
-    dpReset(); drClose(); setFlow("add", 2, "now", "Đang lập kế hoạch", {1: aiFilled ? "Trợ lý điền sẵn" : "Điền tay"}); setImpact("add", null);
-    $("btn-dp-preview").disabled = true;
-    postJSON("/api/department/preview", dpValues()).then(function (d) {
+    if (opLocked()) return;
+    aiStop("ai", "Bạn đã xem trước bằng nội dung trong form."); dpReset(); setFlow("add", 2, "now", "Đang lập kế hoạch", {1: aiFilled ? "Trợ lý điền sẵn" : "Điền tay"}); setImpact("add", null);
+    var mine = seq.dp, asked = dpValues(); dpWaiting = true; $("btn-dp-preview").disabled = true;
+    postJSON("/api/department/preview", asked).then(function (d) {
+      if (mine !== seq.dp) return;               // form đã đổi trong lúc chờ: kế hoạch này không phải của nội dung đang thấy
       if (!d.ok) { dpShow("Chưa thể tạo", "bad", d.errors); setFlow("add", 2, "bad", "Chưa tạo được"); return; }
-      dpPlanned = dpValues();
+      dpPlanned = {name: asked.name, vlan: asked.vlan, router: asked.router, plan_sha: d.plan_sha};
       dpShow("Hệ thống sẽ làm (chưa thay đổi gì)", "info", d.summary, d.commands);
       setFlow("add", 3, "now", "Chờ bạn xác nhận", {2: "Đã có kế hoạch"}); setImpact("add", impactOfDept(d.spec, "new"));
-      $("btn-dp-create").hidden = false; reveal($("dp-result"), "nearest");
-    }).catch(function (e) { dpShow("Không xem trước được", "bad", [e.message]); setFlow("add", 2, "bad", "Không xem trước được"); })
-      .then(function () { $("btn-dp-preview").disabled = false; });
+      $("btn-dp-create").hidden = false; reveal($("dp-actions"), "end");      // nút xác nhận phải nằm trong màn hình
+    }).catch(function (e) { if (mine !== seq.dp) return; dpShow("Không xem trước được", "bad", [e.message]); setFlow("add", 2, "bad", "Không xem trước được"); })
+      .then(function () { if (mine === seq.dp) { dpWaiting = false; $("btn-dp-preview").disabled = false; } });
   });
   $("btn-dp-create").addEventListener("click", function () {
-    if (!dpPlanned) return;
+    if (!dpPlanned || opLocked()) return;
     var body = Object.assign({}, dpPlanned, {confirm: true});
-    $("btn-dp-create").hidden = true; $("btn-dp-preview").disabled = true;
-    dpShow("Đang tạo phòng ban, có thể mất 30 đến 60 giây", "info", ["Chưa có kết quả cho tới khi kiểm chứng xong. Không đóng trang này."]); setFlow("add", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.add) { chgImpact.add.title = "Đang thay đổi"; drawImpact(); }
-    postJSON("/api/department", body).then(function (d) {
-      var lines = d.steps.map(function (s) { return (s.ok ? "✓ " : "✕ ") + s.label + (s.ok || !s.output ? "" : ": " + s.output); });
-      if (d.advice) lines.push("Cần làm thêm: " + d.advice);
-      dpShow(d.ok || d.partial ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : d.partial ? "warn" : "bad", lines);
-      deptDone(d); refresh(); refreshDepartments(); reveal($("dp-result"), "nearest");
-      if (d.ok) { $("dp-name").value = ""; $("dp-vlan").value = ""; aiFilled = null; }
-    }).catch(function (e) { dpShow("Không tạo được", "bad", [e.message]); setFlow("add", 4, "bad", "Không tạo được"); })
-      .then(function () { $("btn-dp-preview").disabled = false; dpPlanned = null; });
+    dpReset(); dpStage("run");
+    dpShow("Đang tạo phòng " + body.name + " (VLAN " + body.vlan + "), có thể mất 30 đến 60 giây", "info", ["Chưa có kết quả cho tới khi kiểm chứng xong."]); setFlow("add", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.add) { chgImpact.add.title = "Đang thay đổi"; drawImpact(); }
+    runChange("add", "/api/department", body);
   });
+  $("btn-dp-again").addEventListener("click", function () { dpAgain(dpFinish.keep); $("dp-name").focus(); });
 }
 
-// ---- 32F: danh sách phòng ban và xóa
-var drPlanned = null;
-function drReset() { drPlanned = null; $("btn-dr-confirm").hidden = true; }
-function drClose() { drReset(); clear($("dr-result")); $("dr-panel").hidden = true; }
+// ---- 32F: xóa phòng ban, một việc riêng: chọn phòng, xem trước, xác nhận, kết quả
+var drPlanned = null, drPanelDone = false;
+function drReset() { seq.dr++; drPlanned = null; $("btn-dr-confirm").hidden = true; }
+function drClose() { drReset(); drPanelDone = false; clear($("dr-result")); $("dr-panel").hidden = true; $("dr-list").hidden = false; }
+function drBack() { drClose(); setFlow("remove", null); setImpact("remove", null); }
 // Đưa phần vừa đổi vào tầm mắt nếu đang nằm ngoài màn hình; đang thấy rồi thì không cuộn
 function reveal(e, block) {
   var q = e.getBoundingClientRect(), calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!q.height) return;                       // đang ở trang hoặc mục khác
   if (q.top < 70 || q.bottom > window.innerHeight) e.scrollIntoView({block: block || "start", behavior: calm ? "auto" : "smooth"});
 }
-function drShow(title, tone, lines, cmds) {
-  var box = $("dr-result"); clear(box);
-  var c = el("div", "dpbox dp-" + tone);
-  c.appendChild(el("div", "dptitle", title));
-  var ul = el("ul", "dplist");
-  lines.forEach(function (t) { ul.appendChild(el("li", "", t)); });
-  c.appendChild(ul); if (cmds && cmds.length) c.appendChild(inMore("Lệnh sẽ chạy để gỡ máy trạm (" + cmds.length + ")", el("pre", "out", cmds.join("\n"))));
-  box.appendChild(c); $("dr-panel").hidden = false; $("btn-dr-cancel").hidden = false; $("btn-dr-cancel").textContent = tone === "info" ? "Hủy" : "Đóng";
-  reveal($("chg-flow")); $("dr-panel").focus({preventScroll: true});
+function drShow(title, tone, lines, cmds) {    // phần xem trước thay chỗ danh sách phòng, nên không nằm khuất (lỗi 72)
+  fillBox($("dr-result"), title, tone, lines, cmdMore("Lệnh sẽ chạy để gỡ máy trạm", cmds));
+  $("dr-list").hidden = true; $("dr-panel").hidden = false; $("btn-dr-cancel").hidden = false; $("btn-dr-cancel").textContent = tone === "info" ? "Hủy" : "Quay lại danh sách";
+  if (chgMode === "remove") { reveal($("chg-flow")); $("dr-panel").focus({preventScroll: true}); }
+}
+function drFinish(d) {
+  drReset(); drPanelDone = true; drShow(resultTitle(d), d.ok ? "ok" : resultTone(d), resultLines(d));
+  flowResult("remove", d, "Đã gỡ, đọc lại khớp intent"); impactDone("remove", d, "Đã gỡ"); refreshDepartments();
 }
 function refreshDepartments() {
   return getJSON("/api/departments").then(function (d) {
-    var t = $("dp-list"); clear(t); $("dp-count").textContent = d.items.length + " phòng";
-    var head = el("tr", "");
-    ["VLAN", "Tên", "Router", "Subnet", "Máy trạm", ""].forEach(function (h) { head.appendChild(el("th", "", h)); });
-    t.appendChild(head);
-    d.items.forEach(function (r) {
-      var tr = el("tr", "");
-      [String(r.vlan), r.name, r.router, r.subnet, r.hosts.join(", ") || "-"].forEach(function (v) { tr.appendChild(el("td", "", v)); });
-      var td = el("td", "");
-      if (r.deletable) {
-        var b = el("button", "btn", "Xóa...");
-        b.addEventListener("click", function () { previewRemoval(r.vlan); });
-        td.appendChild(b);
-      } else {
-        td.appendChild(el("span", "muted", "Mạng gốc"));
-      }
-      tr.appendChild(td);
-      t.appendChild(tr);
+    var free = d.items.filter(function (r) { return r.deletable; }), base = d.items.filter(function (r) { return !r.deletable; });
+    $("dp-count").textContent = free.length ? free.length + " phòng xóa được" : ""; $("dr-base-count").textContent = base.length + " phòng"; $("dr-empty").hidden = !!free.length; $("dp-list-box").hidden = !free.length;
+    $("dp-used").textContent = d.items.length ? "VLAN đang dùng: " + d.items.map(function (r) { return r.vlan; }).join(", ") + "." : "";
+    [[$("dp-list"), free], [$("dr-base"), base]].forEach(function (x) {
+      var t = x[0], head = el("tr", ""); clear(t);
+      ["VLAN", "Tên", "Router", "Subnet"].concat(x[1] === free ? [""] : ["Máy trạm"]).forEach(function (h) { head.appendChild(el("th", "", h)); });
+      t.appendChild(head);
+      x[1].forEach(function (r) {
+        var tr = el("tr", "");
+        [String(r.vlan), r.name, r.router, r.subnet].concat(r.deletable ? [] : [r.hosts.join(", ") || "-"]).forEach(function (v) { tr.appendChild(el("td", "", v)); });
+        if (r.deletable) {
+          var td = el("td", ""), b = el("button", "btn", "Xóa..."); b.type = "button";
+          b.addEventListener("click", function () { previewRemoval(r.vlan); });
+          td.appendChild(b); tr.appendChild(td);
+        }
+        t.appendChild(tr);
+      });
     });
   });
 }
 function previewRemoval(vlan) {
-  drReset(); dpReset(); clear($("dp-result")); setFlow("add", 2, "now", "Đang lập kế hoạch", {1: "Xóa VLAN " + vlan}); setImpact("add", null);
+  if (opLocked()) return;
+  if (chgMode !== "remove") actChoose("remove");
+  drClose(); setFlow("remove", null); setFlow("remove", 2, "now", "Đang lập kế hoạch", {0: "VLAN " + vlan}); setImpact("remove", null);
+  var mine = seq.dr;
   postJSON("/api/department/remove/preview", {vlan: vlan}).then(function (d) {
-    if (!d.ok) { drShow("Không thể xóa", "bad", d.errors); setFlow("add", 2, "bad", "Không xóa được"); return; }
-    drPlanned = {vlan: vlan};
+    if (mine !== seq.dr) return;
+    if (!d.ok) { drShow("Không thể xóa", "bad", d.errors); setFlow("remove", 2, "bad", "Không xóa được"); return; }
+    drPlanned = {vlan: vlan, name: d.spec.name, plan_sha: d.plan_sha};
     drShow("Xóa phòng " + d.spec.name + " (VLAN " + d.spec.vlan + "): hệ thống sẽ làm, chưa thay đổi gì", "info", d.summary, d.commands);
-    setFlow("add", 3, "now", "Chờ bạn xác nhận", {2: "Đã có kế hoạch"}); setImpact("add", impactOfDept(d.spec, "gone"));
+    setFlow("remove", 3, "now", "Chờ bạn xác nhận", {0: d.spec.name + ", VLAN " + d.spec.vlan, 2: "Đã có kế hoạch"}); setImpact("remove", impactOfDept(d.spec, "gone"));
     $("btn-dr-confirm").hidden = false;
-  }).catch(function (e) { drShow("Không xem trước được", "bad", [e.message]); });
+  }).catch(function (e) { if (mine !== seq.dr) return; drShow("Không xem trước được", "bad", [e.message]); setFlow("remove", 2, "bad", "Không xem trước được"); });
 }
 // Ngày 61: trợ lý AI soạn nháp. Chỉ điền form / mở xem trước; không gọi API thay đổi mạng nào.
-function aiShow(title, tone, lines) {
-  var box = $("ai-result"); clear(box);
-  var c = el("div", "dpbox dp-" + tone);
-  c.appendChild(el("div", "dptitle", title));
-  var ul = el("ul", "dplist");
-  lines.forEach(function (t) { if (t) ul.appendChild(el("li", "", t)); });
-  c.appendChild(ul);
-  box.appendChild(c);
-}
+function aiShow(title, tone, lines) { fillBox($("ai-result"), title, tone, lines.filter(Boolean)); }
 var aiFilled = null;                     // giá trị AI điền lần gần nhất; ô nào người dùng đã sửa tay thì giữ
 function aiUnfill() {                    // AI từ chối hoặc hỏi lại: không để kết quả của câu trước nằm lại trong form
   if (!aiFilled) return;
@@ -4614,8 +4778,9 @@ function aiResult(r) {
   }
   if (d.action === "remove_department" && (r.stage === "ready" || r.stage === "plan")) {
     if (r.stage === "plan") { setFlow("add", 1, "bad", "Vi phạm luật mạng"); return aiShow("Không xóa được VLAN " + d.vlan, "bad", [r.error, meta]); }
-    previewRemoval(d.vlan);
-    return aiShow("AI đề xuất xóa VLAN " + d.vlan, "ok", ["Phần xem trước nằm ngay dưới các bước. Kiểm tra rồi bấm Xác nhận xóa.", meta]);
+    setFlow("add", null); $("ai-text").value = "";
+    previewRemoval(d.vlan);                    // sang mục Xóa phòng, mở xem trước, chờ người dùng xác nhận
+    return;
   }
   var lines = [r.error, meta];
   if (r.stage === "llm" && r.backend.indexOf("gemini") === 0) lines.push("Gợi ý: chọn Llama 3.2 trong máy rồi thử lại (không cần mạng).");
@@ -4623,33 +4788,27 @@ function aiResult(r) {
 }
 function initAssistant() {
   function go() {
-    var text = $("ai-text").value.trim();
+    var text = $("ai-text").value.trim(), backend = $("ai-backend").value;
     if (!text) { aiShow("Chưa có yêu cầu", "bad", ["Gõ một câu, vd. tạo phòng Kế toán vlan 40 ở r1."]); return; }
-    var btn = $("btn-ai-draft"); btn.disabled = true;
-    setFlow("add", 1, "now", "Đang soạn"); setImpact("add", null); aiShow("Đang hỏi AI...", "info", [$("ai-backend").value === "ollama" ? "Llama chạy bằng CPU, có thể mất 5-30 giây." : "Đang gọi Gemini."]);
-    postJSON("/api/assistant/draft", {text: text, backend: $("ai-backend").value})
-      .then(aiResult)
-      .catch(function (e) { aiShow("Không gọi được trợ lý", "bad", [e.message]); setFlow("add", 1, "bad", "Không gọi được trợ lý"); })
-      .then(function () { btn.disabled = false; });
+    if ($("btn-ai-draft").disabled || opLocked()) return;
+    dpReset(); clear($("dp-result")); setFlow("add", 1, "now", "Đang soạn"); setImpact("add", null);      // hỏi câu mới thì bản xem trước cũ hết hiệu lực
+    aiAsk("ai", {box: $("ai-result"), btn: $("btn-ai-draft"), backend: backend, path: "/api/assistant/draft", body: {text: text, backend: backend},
+      manual: "Không cần chờ: bạn có thể điền tay ngay bên dưới.", done: aiResult,
+      fail: function (title, why) { aiShow(title, "warn", [why]); setFlow("add", 0, "warn", title); }});
   }
   $("btn-ai-draft").addEventListener("click", go);
+  $("ai-text").addEventListener("input", function () { aiStop("ai", "Bạn đang sửa câu yêu cầu."); });
   $("ai-text").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } });
 }
 function initDepartmentList() {
   refreshDepartments();
-  $("btn-dr-cancel").addEventListener("click", function () { drClose(); setFlow("add", null); setImpact("add", null); });
+  $("btn-dr-cancel").addEventListener("click", drBack);
   $("btn-dr-confirm").addEventListener("click", function () {
-    if (!drPlanned) return;
-    var body = Object.assign({}, drPlanned, {confirm: true});
+    if (!drPlanned || opLocked()) return;
+    var body = {vlan: drPlanned.vlan, plan_sha: drPlanned.plan_sha, confirm: true}, name = drPlanned.name;
     drReset();
-    drShow("Đang xóa phòng ban, có thể mất 30 đến 60 giây", "info", ["Chưa có kết quả cho tới khi kiểm chứng xong. Không đóng trang này."]); $("btn-dr-cancel").hidden = true; setFlow("add", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.add) { chgImpact.add.title = "Đang gỡ"; drawImpact(); }
-    postJSON("/api/department/remove", body).then(function (d) {
-      var lines = d.steps.map(function (s) { return (s.ok ? "✓ " : "✕ ") + s.label + (s.ok || !s.output ? "" : ": " + s.output); });
-      if (d.advice) lines.push("Cần làm thêm: " + d.advice);
-      drShow(d.ok || d.partial ? d.message : "Không thành công (" + d.stage + "): " + d.message, d.ok ? "ok" : d.partial ? "warn" : "bad", lines);
-      deptDone(d); refresh();
-    }).catch(function (e) { drShow("Không xóa được", "bad", [e.message]); setFlow("add", 4, "bad", "Không xóa được"); })
-      .then(function () { refreshDepartments(); });
+    drShow("Đang xóa phòng " + name + " (VLAN " + body.vlan + "), có thể mất 30 đến 60 giây", "info", ["Chưa có kết quả cho tới khi kiểm chứng xong."]); $("btn-dr-cancel").hidden = true; setFlow("remove", 4, "now", "Đang chạy, rồi kiểm chứng"); if (chgImpact.remove) { chgImpact.remove.title = "Đang gỡ"; drawImpact(); }
+    runChange("remove", "/api/department/remove", body);
   });
 }
 
@@ -5356,7 +5515,7 @@ function showTab() {
   $("page-title").textContent = PAGE[name][0]; $("page-sub").textContent = PAGE[name][1]; $("page-sub").hidden = !PAGE[name][1];
   BASE_TITLE = "NetAuto - " + PAGE[name][0];
   if (showTab.last !== name) { showTab.last = name; window.scrollTo(0, 0); }
-  if (name !== "actions") hub.entered = false;         // lần sau vào trang Thay đổi mạng lại xét xem có việc cần mở sẵn không   // đổi tab thì lên đầu trang (thanh trên dính)
+  drawOpBar(); if (name !== "actions") hub.entered = false;         // lần sau vào trang Thay đổi mạng lại xét xem có việc cần mở sẵn không   // đổi tab thì lên đầu trang (thanh trên dính)
   document.title = (alertState.count ? "(" + alertState.count + ") " : "") + BASE_TITLE;
 }
 

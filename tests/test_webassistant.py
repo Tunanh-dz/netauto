@@ -88,13 +88,13 @@ class TestWebDraft(unittest.TestCase):
 class TestPage(unittest.TestCase):
     def test_the_box_is_on_the_add_department_pane(self):
         for s in ('id="ai-text"', 'id="ai-backend"', 'id="btn-ai-draft"', 'id="ai-result"', "initAssistant();",
-                  'postJSON("/api/assistant/draft"'):
+                  'path: "/api/assistant/draft"'):
             self.assertIn(s, PAGE)
         self.assertLess(PAGE.index('id="ai-box"'), PAGE.index('id="dp-name"'))
 
     def test_the_assistant_code_never_changes_the_network(self):
         js = PAGE[PAGE.index("function aiShow"):PAGE.index("function initDepartmentList")]
-        self.assertEqual(re.findall(r'postJSON\("([^"]+)"', js), ["/api/assistant/draft"])
+        self.assertEqual(re.findall(r'(?:postJSON\(|runChange\(|path: )"([^"]+)"', js), ["/api/assistant/draft"])
         self.assertIn("previewRemoval(d.vlan)", js)                   # chỉ mở xem trước, chưa xóa
         self.assertNotIn("btn-dp-create", js)
         self.assertNotIn("btn-dr-confirm", js)

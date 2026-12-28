@@ -351,7 +351,7 @@ class TestPage(unittest.TestCase):
 
     def test_the_page_only_drafts_and_shows_how_to_deploy(self):
         js = PAGE[PAGE.index("function ndTable"):PAGE.index("initDesign() {") + 1200]
-        self.assertEqual(re.findall(r'postJSON\("([^"]+)"', js), ["/api/assistant/design"])
+        self.assertEqual(re.findall(r'(?:postJSON\(|runChange\(|path: )"([^"]+)"', js), ["/api/assistant/design"])
         for cmd in ("scripts/lab.sh design ", "netauto.bringup --yes", "scripts/lab.sh restore"):
             self.assertIn(cmd, js)
         self.assertNotIn("innerHTML", js)

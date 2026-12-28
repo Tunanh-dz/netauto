@@ -91,7 +91,9 @@ class TestIntentApi(unittest.TestCase):
 
     def test_load_writes_and_lists_the_version(self):
         new = BASE.replace("vlans: [10, 30]", "vlans: [10, 30, 99]")
-        r = self.client.post("/api/intent/load", json={"text": new, "confirm": True, "note": "thử"}, headers=self.h)
+        self.assertEqual(self.client.post("/api/intent/load", json={"text": new, "confirm": True}, headers=self.h).status_code, 409)
+        base = self.client.post("/api/intent/preview", json={"text": new}, headers=self.h).json()["current_sha"]
+        r = self.client.post("/api/intent/load", json={"text": new, "confirm": True, "note": "thử", "base_sha": base}, headers=self.h)
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()["ok"])
         self.assertEqual(Path(self.intent_path).read_text(encoding="utf-8"), new)

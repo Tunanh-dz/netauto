@@ -57,7 +57,7 @@ class TestOnlyDevicesThatNeedAttention(Base):
         self.assertIn("hub.showAll", body)
         self.assertRegex(body, r'tone === "ok" && !hub\.showAll')
         self.assertIn("box.hidden", body)
-        self.assertIn("Xem cả", body)
+        self.assertIn("Chi tiết", body)
         self.assertIn("aria-expanded", body)
 
 

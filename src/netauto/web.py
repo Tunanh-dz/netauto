@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from netauto import actions, aireport, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, lan, maintenance, netdesign, risk, webauth, webdata
+from netauto import actions, aireport, assistant, auth, configview, db, department, deptexec, intentai, intentload, labjobs, lan, maintenance, netdesign, risk, webauth, webdata, webops
 from netauto import intent as intent_mod
 from netauto.intent import INTENT_PATH
 
@@ -47,6 +47,7 @@ class ApplyBody(BaseModel):
     confirm: bool = False
     prune: bool = False               # Ngày 40: duyệt gỡ phần thừa (chỉ cho một thiết bị)
     confirm_text: str = ""            # Ngày 40: rủi ro cao thì phải là đúng tên thiết bị
+    plan_sha: str = ""                # 28/12: mã của bản xem trước; có gửi thì kế hoạch lập lại phải giống hệt
 
 
 class OpenBody(BaseModel):
@@ -60,6 +61,7 @@ class DepartmentBody(BaseModel):
     vlan: int | None = None
     router: str = ""
     confirm: bool = False
+    plan_sha: str = ""                # 28/12: mã của bản xem trước, bắt buộc khi xác nhận
 
 
 class AssistantBody(BaseModel):
@@ -81,6 +83,7 @@ class DesignBody(BaseModel):
 class RemoveBody(BaseModel):
     vlan: int | None = None
     confirm: bool = False
+    plan_sha: str = ""
 
 
 class IntentBody(BaseModel):
@@ -163,6 +166,30 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
                   dependencies=[Depends(authz)])
     token = token or secrets.token_urlsafe(16)
     apply_gate = threading.Lock()                 # tối đa một lần áp dụng từ web cùng lúc
+    tracker = webops.Tracker(lambda: db.connect(db_path), secrets.token_hex(8))      # 28/12: việc đang chạy, ai cũng thấy
+
+    def busy_text() -> str:
+        now = tracker.now
+        return (f"{now['title']} đang chạy ({now['actor'].removeprefix('web:')} bắt đầu lúc {now['started_at'][11:19]}). "
+                "Chờ xong rồi làm tiếp." if now else "Đang có một thao tác thay đổi mạng khác chạy.")
+
+    def tracked(kind: str, title: str, fn, outcome):
+        """Chạy fn và ghi lại kết quả THẬT. outcome(kết quả) -> (trạng thái, câu tóm tắt)."""
+        op_id = tracker.begin(kind, title, actions.current_actor.get())
+        try:
+            res = fn()
+        except HTTPException as exc:                 # quá thời gian: có thể còn dở dang, không nói là chưa chạy
+            tracker.end("unknown" if exc.status_code == 504 else "failed", str(exc.detail))
+            raise
+        except BaseException as exc:
+            tracker.end("unknown", f"Lỗi ngoài dự kiến khi đang chạy: {exc}")
+            raise
+        state, text = outcome(res)
+        tracker.end(state, text, res)
+        return {**res, "op_id": op_id}
+
+    def dept_outcome(res: dict):
+        return webops.state_of(res), res.get("message") or ""
 
     def query(fn, *args, **kwargs):
         # mỗi yêu cầu mở kết nối riêng: SQLite không cho dùng chung kết nối giữa các luồng
@@ -226,7 +253,15 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
 
     @app.get("/api/status")
     def status():
-        return query(webdata.overview, db_path=db_path, intent_path=intent_path)
+        return {**query(webdata.overview, db_path=db_path, intent_path=intent_path), "operation": query(tracker.view)}
+
+    @app.get("/api/operations/{op_id}")
+    def operation(op_id: int):
+        """28/12: kết quả đầy đủ của một thay đổi chạy từ web, để trang mở lại vẫn xem được."""
+        got = query(webops.get, op_id, tracker.boot)
+        if got is None:
+            raise HTTPException(404, "không có thao tác này")
+        return got
 
     @app.get("/api/nodes")
     def nodes():
@@ -313,9 +348,22 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         result = shown("plan", code, text)
         if body.structured:
             result["plan"] = parse_plan_json(text)
+            result["plan_sha"] = webops.sync_fingerprint(result["plan"]) if result["plan"] else ""
             result["risk"] = (risk.assess_plan(result["plan"], intent_mod.load_intent(intent_path), node)
                               if result["plan"] else None)
         return result
+
+    def check_plan(node, sent: str) -> None:
+        """28/12: thiết bị hoặc intent có thể đã đổi từ lúc xem trước. Lập lại kế hoạch, khác một mục là không chạy."""
+        try:
+            _, text = runner.run_plan_json(node)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(409, "Lập lại kế hoạch để đối chiếu quá lâu nên đã dừng; chưa áp dụng gì.") from None
+        plan = parse_plan_json(text)
+        if plan is None:
+            raise HTTPException(502, "Không lập lại được kế hoạch để đối chiếu; chưa áp dụng gì.")
+        if webops.sync_fingerprint(plan) != sent:
+            raise HTTPException(409, webops.STALE)
 
     def check_prune(node, typed: str) -> None:
         """Ngày 40: gỡ phần thừa chỉ cho một thiết bị; máy chủ tự lập kế hoạch và tính rủi ro, rủi ro cao thì
@@ -340,7 +388,7 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             raise HTTPException(400, "Áp dụng thật phải gửi confirm=true.")
         node = checked_node(body.node)
         if not apply_gate.acquire(blocking=False):
-            raise HTTPException(409, "Đang có một lần áp dụng khác chạy.")
+            raise HTTPException(409, busy_text())
         try:
             try:
                 query(actions.check_apply_allowed, maintenance.now())
@@ -348,19 +396,27 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
                 raise HTTPException(409, str(exc)) from None
             if body.prune:
                 check_prune(node, body.confirm_text)
-            try:
-                code, text = (runner.run_apply(node, db_path, prune=True) if body.prune
-                              else runner.run_apply(node, db_path))
-            except subprocess.TimeoutExpired:
-                raise HTTPException(504, "apply chạy quá lâu nên đã bị dừng (có thể còn dở dang). "
-                                         "Xem tab Kiểm toán.") from None
+            if body.plan_sha:
+                check_plan(node, body.plan_sha)
+
+            def run():
+                try:
+                    code, text = (runner.run_apply(node, db_path, prune=True) if body.prune
+                                  else runner.run_apply(node, db_path))
+                except subprocess.TimeoutExpired:
+                    raise HTTPException(504, "apply chạy quá lâu nên đã bị dừng (có thể còn dở dang). "
+                                             "Xem tab Kiểm toán.") from None
+                return shown("apply", code, text)
+            return tracked("sync", "Đồng bộ " + (node or "toàn mạng"), run,
+                           lambda r: ("ok" if r["exit_code"] == 0 else "failed", f"Mã thoát {r['exit_code']}: {r['meaning']}"))
         finally:
             apply_gate.release()
-        return shown("apply", code, text)
 
     @app.post("/api/maintenance/open", dependencies=[Depends(guard)])
     def maintenance_open(body: OpenBody, request: Request):
         acting(request)
+        if apply_gate.locked():
+            raise HTTPException(409, busy_text())
         try:
             wid = query(actions.open_maintenance, body.nodes, body.reason, body.ttl_s,
                         webdata.node_names(), db_path)
@@ -371,6 +427,8 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
     @app.post("/api/maintenance/close", dependencies=[Depends(guard)])
     def maintenance_close(body: CloseBody, request: Request):
         acting(request)
+        if apply_gate.locked():                      # đóng mọi cửa sổ sẽ đóng cả cửa sổ của việc đang chạy
+            raise HTTPException(409, busy_text())
         return {"closed": query(actions.close_maintenance, body.id, db_path)}
 
     # ------------------------------------------------------------ thêm phòng ban (32B)
@@ -389,7 +447,7 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         plan = dept_plan(body)
         if not plan["ok"]:
             return {"ok": False, "errors": plan["errors"]}
-        return {"ok": True, "errors": [], "spec": plan["spec"], "summary": plan["summary"],
+        return {"ok": True, "errors": [], "spec": plan["spec"], "summary": plan["summary"], "plan_sha": webops.dept_fingerprint(plan),
                 "commands": [" ".join(s["argv"][:6]) + " ..." if len(s["argv"]) > 6 else " ".join(s["argv"])
                              for s in plan["steps"]]}
 
@@ -399,11 +457,13 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         if not body.confirm:
             raise HTTPException(400, "Tạo phòng ban thật phải gửi confirm=true.")
         if not apply_gate.acquire(blocking=False):
-            raise HTTPException(409, "Đang có một thao tác thay đổi mạng khác chạy.")
+            raise HTTPException(409, busy_text())
         try:
             plan = dept_plan(body)                     # lập lại kế hoạch: không tin bản xem trước cũ
             if not plan["ok"]:
                 raise HTTPException(400, "; ".join(plan["errors"]))
+            if body.plan_sha != webops.dept_fingerprint(plan):       # 28/12: chỉ chạy đúng thứ người dùng đã xem trước
+                raise HTTPException(409, webops.STALE if body.plan_sha else webops.MISSING)
             try:
                 query(actions.check_apply_allowed, maintenance.now())
             except actions.Busy as exc:
@@ -411,8 +471,9 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             conn = db.connect(db_path)
             try:
                 maintenance.ensure_schema(conn)
-                return dept.create_department(plan, conn=conn, db_path=db_path, intent_path=intent_path,
-                                              lab_path=lab_path, run_apply=runner.run_apply)
+                return tracked("add", f"Thêm phòng {plan['spec']['name']} (VLAN {plan['spec']['vlan']})",
+                               lambda: dept.create_department(plan, conn=conn, db_path=db_path, intent_path=intent_path,
+                                                              lab_path=lab_path, run_apply=runner.run_apply), dept_outcome)
             finally:
                 conn.close()
         finally:
@@ -454,8 +515,10 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         acting(request)
         if not body.confirm:
             raise HTTPException(400, "Nạp intent phải gửi confirm=true.")
+        if not body.base_sha:
+            raise HTTPException(409, webops.MISSING)
         if not apply_gate.acquire(blocking=False):
-            raise HTTPException(409, "Đang có một lần áp dụng khác chạy.")
+            raise HTTPException(409, busy_text())
         try:
             try:
                 query(actions.check_apply_allowed, maintenance.now())
@@ -464,9 +527,11 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             conn = db.connect(db_path)
             try:
                 webdata.ensure_all(conn)
-                return intentload.load(body.text, conn=conn, db_path=db_path, intent_path=intent_path,
-                                       lab_path=lab_path, prune=body.prune, note=body.note,
-                                       run_apply=runner.run_apply, base_sha=body.base_sha)
+                note = " ".join(body.note.split())[:80]
+                return tracked("intent", "Nạp intent" + (f" ({note})" if note else ""),
+                               lambda: intentload.load(body.text, conn=conn, db_path=db_path, intent_path=intent_path,
+                                                       lab_path=lab_path, prune=body.prune, note=body.note,
+                                                       run_apply=runner.run_apply, base_sha=body.base_sha), dept_outcome)
             finally:
                 conn.close()
         finally:
@@ -515,7 +580,7 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         plan = department.plan_removal(*read_texts(), body.vlan)
         if not plan["ok"]:
             return {"ok": False, "errors": plan["errors"]}
-        return {"ok": True, "errors": [], "spec": plan["spec"], "summary": plan["summary"],
+        return {"ok": True, "errors": [], "spec": plan["spec"], "summary": plan["summary"], "plan_sha": webops.dept_fingerprint(plan),
                 "commands": [" ".join(c) for c in plan["steps"]]}
 
     @app.post("/api/department/remove", dependencies=[Depends(guard)])
@@ -524,11 +589,13 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         if not body.confirm:
             raise HTTPException(400, "Xóa phòng ban thật phải gửi confirm=true.")
         if not apply_gate.acquire(blocking=False):
-            raise HTTPException(409, "Đang có một thao tác thay đổi mạng khác chạy.")
+            raise HTTPException(409, busy_text())
         try:
             plan = department.plan_removal(*read_texts(), body.vlan)   # lập lại, không tin bản xem trước cũ
             if not plan["ok"]:
                 raise HTTPException(400, "; ".join(plan["errors"]))
+            if body.plan_sha != webops.dept_fingerprint(plan):       # 28/12: chỉ chạy đúng thứ người dùng đã xem trước
+                raise HTTPException(409, webops.STALE if body.plan_sha else webops.MISSING)
             try:
                 query(actions.check_apply_allowed, maintenance.now())
             except actions.Busy as exc:
@@ -536,8 +603,9 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
             conn = db.connect(db_path)
             try:
                 maintenance.ensure_schema(conn)
-                return dept.remove_department(plan, conn=conn, db_path=db_path, intent_path=intent_path,
-                                              lab_path=lab_path, run_apply=runner.run_apply)
+                return tracked("remove", f"Xóa phòng {plan['spec']['name']} (VLAN {plan['spec']['vlan']})",
+                               lambda: dept.remove_department(plan, conn=conn, db_path=db_path, intent_path=intent_path,
+                                                              lab_path=lab_path, run_apply=runner.run_apply), dept_outcome)
             finally:
                 conn.close()
         finally:
@@ -583,6 +651,8 @@ def create_app(db_path: str = db.DB_PATH, *, token: str | None = None, runner=ac
         def lab_start(body: LabStartBody, request: Request):
             if not body.confirm:
                 raise HTTPException(400, "Gây lỗi thật phải gửi confirm=true.")
+            if apply_gate.locked():
+                raise HTTPException(409, busy_text())
             acting(request)
             conn = lab_conn()
             try:

@@ -90,8 +90,12 @@ class TestDeptApi(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(self.dept.calls, [])
 
+    def sha(self, client=None, **over):
+        r = (client or self.client).post("/api/department/preview", json={**self.body, **over}, headers=self.h)
+        return r.json()["plan_sha"]
+
     def test_create_replans_and_runs(self):
-        r = self.client.post("/api/department", json={**self.body, "confirm": True}, headers=self.h)
+        r = self.client.post("/api/department", json={**self.body, "confirm": True, "plan_sha": self.sha()}, headers=self.h)
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["ok"])
         self.assertEqual(self.dept.calls, [(40, self.ip, self.lp)])
@@ -114,13 +118,35 @@ class TestDeptApi(unittest.TestCase):
         app = web.create_app(self.db, token=self.TOKEN, runner=FakeRunner(), dept=Slow(),
                              intent_path=self.ip, lab_path=self.lp)
         c = TestClient(app, base_url="http://127.0.0.1:8000")
-        t = threading.Thread(target=lambda: c.post("/api/department", json={**self.body, "confirm": True}, headers=self.h))
+        sha = self.sha(c)
+        t = threading.Thread(target=lambda: c.post("/api/department", json={**self.body, "confirm": True, "plan_sha": sha}, headers=self.h))
         t.start()
         self.assertTrue(started.wait(5))
         r = c.post("/api/department", json={**self.body, "vlan": 41, "confirm": True}, headers=self.h)
         self.assertEqual(r.status_code, 409)
+        self.assertIn("Thêm phòng Tài chính (VLAN 40) đang chạy", r.json()["detail"])
+        now = c.get("/api/status").json()["operation"]                     # mọi trang, mọi phiên đều thấy
+        self.assertEqual((now["running"]["kind"], now["running"]["state"]), ("add", "running"))
+        for path, body in (("/api/maintenance/close", {}), ("/api/maintenance/open", {"reason": "x"})):
+            self.assertEqual(c.post(path, json=body, headers=self.h).status_code, 409)
         release.set()
         t.join()
+        op = c.get("/api/status").json()["operation"]
+        self.assertIsNone(op["running"])
+        self.assertEqual(op["last"]["state"], "ok")
+        self.assertTrue(c.get(f"/api/operations/{op['last']['id']}").json()["result"]["ok"])
+
+    def test_only_the_previewed_plan_can_run(self):
+        sha = self.sha()
+        for over in ({"vlan": 41}, {"name": "Kho"}, {"router": "r2"}):
+            r = self.client.post("/api/department", json={**self.body, **over, "confirm": True, "plan_sha": sha}, headers=self.h)
+            self.assertEqual(r.status_code, 409, over)
+        self.assertEqual(self.client.post("/api/department", json={**self.body, "confirm": True}, headers=self.h).status_code, 409)
+        Path(self.ip).write_text(INTENT + "# phiên khác vừa sửa\n", encoding="utf-8")
+        r = self.client.post("/api/department", json={**self.body, "confirm": True, "plan_sha": sha}, headers=self.h)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Bản xem trước không còn đúng", r.json()["detail"])
+        self.assertEqual(self.dept.calls, [])
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ class TestThreeJobs(Base):
     def test_three_jobs_named_for_what_people_want_to_do(self):
         nav = self.subnav()
         self.assertEqual(re.findall(r'data-sub="(\w+)"', nav), ["dept", "dept", "dept", "plan", "maint"])
-        for name in ("Thêm, xóa phòng ban", "Sửa mạng đang vận hành", "Thiết kế mạng mới", "Đồng bộ thiết bị", "Bảo trì"):
+        for name in ("Quản lý phòng ban", "Sửa mạng đang vận hành", "Thiết kế mạng mới", "Đồng bộ thiết bị", "Bảo trì"):
             self.assertIn(name, nav)
 
     def test_change_network_offers_two_ways(self):

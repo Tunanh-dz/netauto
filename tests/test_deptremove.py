@@ -218,6 +218,9 @@ class TestApi(unittest.TestCase):
 
     def test_remove_runs(self):
         r = self.client.post("/api/department/remove", json={"vlan": 40, "confirm": True}, headers=self.h)
+        self.assertEqual((r.status_code, self.dept.calls), (409, []))         # không có mã xem trước thì không xóa
+        sha = self.client.post("/api/department/remove/preview", json={"vlan": 40}, headers=self.h).json()["plan_sha"]
+        r = self.client.post("/api/department/remove", json={"vlan": 40, "confirm": True, "plan_sha": sha}, headers=self.h)
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.dept.calls, [40])
 
