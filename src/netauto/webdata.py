@@ -178,7 +178,8 @@ def health_history(conn, limit=None) -> dict:
 def remediation_list(conn, limit=None, now: str | None = None) -> dict:
     now = now or runs.now()
     history = remediation.list_history(conn, MAX_LIMIT)
-    return {"items": history[-clamp_limit(limit):],
+    total = conn.execute("SELECT COUNT(*) FROM remediations WHERE outcome IS NOT 'reset'").fetchone()[0]
+    return {"items": history[-clamp_limit(limit):], "total": total,      # total: để trang biết danh sách có bị cắt không
             "breaker_open": remediation.breaker_open(history, now)}
 
 

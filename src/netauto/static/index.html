@@ -1768,12 +1768,12 @@ function refreshOverview() {
     loadHands(), loadFixes()
   ]).then(function (r) {
     var status = r[0], hist = r[1];
-    lastStatus = status; net.okAt = Date.now(); net.lost = false; net.spark = hist.items; takeOperation(status.operation, status.generated_at); if (opLocked()) opPoll();
+    var first = !lastStatus; lastStatus = status; net.okAt = Date.now(); net.lost = false; net.spark = hist.items; takeOperation(status.operation, status.generated_at); if (opLocked()) opPoll();
     renderHero(status.headline);
     renderWidgets(r[2]);
     renderRecent(r[3]);
     renderMonitor(status.monitor);
-    renderHealth(status.health, hist.items); renderOverviewKpis();
+    renderHealth(status.health, hist.items); renderOverviewKpis(); if (first && net.data) { drawNet(net.data); renderNetFlows(net.data); }
     $("maint").hidden = !status.maintenance_active;
     $("breaker").hidden = !status.breaker_open;
     LAST_STATUS = status; renderServicePills();
@@ -2061,6 +2061,8 @@ function renderEvents() {
 }
 var RANGE_S = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}, EVENTS_MAX = 300;      // 300: giới hạn của /api/events
 function plain(t) { return String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d"); }
+// Gõ không dấu thì tìm không dấu; gõ có dấu thì phải đúng dấu, để "hoãn" không ra "hoàn tác"
+function foundIn(text, q) { q = String(q).trim().normalize("NFC").toLowerCase(); return plain(q) === q ? plain(text).indexOf(q) >= 0 : String(text).normalize("NFC").toLowerCase().indexOf(q) >= 0; }
 // Tìm theo mã (#5695), thiết bị (kể cả máy bị kéo theo), cổng (eth1.10) hoặc "VLAN 10" (đúng số VLAN, không lẫn với 100)
 function searchHit(e, q) {
   var text = plain(q).trim(), vlan = /^vlan\s*(\d+)$/.exec(text), id = /^#(\d+)$/.exec(text);
@@ -2584,7 +2586,6 @@ function fixReason(r) {
 }
 
 // Mỗi lần xử lý thuộc đúng một nhóm. "Hoãn" lấy từ nhật ký kiểm toán (chính sách không cho sửa), còn lại lấy từ bảng các lần sửa.
-var FIX_MAX = 500;                        // giới hạn của /api/remediations
 var FIX_GROUPS = [["all", "Tất cả"], ["ok", "Đạt trọn"], ["part", "Chưa thông hết"], ["held", "Hoãn"], ["refused", "Từ chối"], ["failed", "Thất bại"], ["undone", "Hoàn tác"]];
 var FIX_GROUP = {fixed: "ok", refused: "refused", failed: "failed", ineffective: "failed", rolled_back: "undone"};
 var fxView = {group: "all", source: "all", q: "", page: 0, size: 25, items: [], held: []};
@@ -2613,21 +2614,29 @@ function fixDetail(r) {
   if (r.detail) { var raw = inMore("Đầu ra gốc của lệnh áp dụng", el("pre", "fxout", r.detail)); raw.className += " full"; d.appendChild(raw); }
   return d;
 }
+function fixCut() { return fxView.items.length > 0 && fxView.total > fxView.items.length; }
+function fixScope(all) {                      // KPI chỉ tính trên phần đã tải, nên phạm vi phải nói đúng phần đó
+  if (!all.length) return "Chưa có lần xử lý nào.";
+  var n = fxView.items.length, miss = fxView.heldMissing && (fxView.heldMissing === "?" || !fixCut() || Date.parse(fxView.heldMissing) > Date.parse(fxView.items[0].started_at));
+  return (fixCut() ? n + " lần tự sửa gần nhất trong tổng số " + fxView.total + " lần đã ghi" : "Mọi lần xử lý đã ghi") + ", từ " + stamp(all[all.length - 1].started_at) + " tới " + stamp(all[0].started_at) + "."
+    + (fixCut() ? " Các chỉ số và danh sách bên dưới chỉ tính phần này, không phải toàn bộ lịch sử." : "")
+    + (miss ? " Số lần hoãn chưa đủ: còn lần cũ hơn không tải được." : "") + " Gồm cả các lần cố ý gây lỗi để đo, nên không phải số liệu vận hành thuần.";
+}
 function renderFixes() {
   var all = fxView.items.concat(fxView.held).sort(function (a, b) { return Date.parse(b.started_at) - Date.parse(a.started_at) || (a.held ? 1 : -1); });
   function group(r) { return r.held ? "held" : r.outcome === "fixed" ? (fixedKind(r.detail) === "fixed" ? "ok" : "part") : FIX_GROUP[r.outcome] || ""; }
   var count = {all: all.length}; all.forEach(function (r) { var g = group(r); count[g] = (count[g] || 0) + 1; });
   var tried = all.filter(function (r) { return ["ok", "part", "failed", "undone"].indexOf(group(r)) >= 0; }), ok = count.ok || 0, part = count.part || 0, times = all.filter(function (r) { return r.outcome === "fixed" && r.finished_at; }).map(function (r) { return secondsBetween(r.started_at, r.finished_at); }).sort(function (a, b) { return a - b; });
-  var k = $("fx-kpis"), cutList = fxView.items.length >= FIX_MAX; clear(k);
-  $("fx-scope").textContent = !all.length ? "Chưa có lần xử lý nào." : "Lịch sử " + (cutList ? FIX_MAX + " lần xử lý gần nhất" : "mọi lần xử lý đã ghi") + ", từ " + stamp(all[all.length - 1].started_at) + " tới " + stamp(all[0].started_at) + ". Gồm cả các lần cố ý gây lỗi để đo, nên không phải số liệu vận hành thuần.";
-  k.appendChild(kpiCard({icon: "fix", label: "Kiểm chứng đạt trọn", value: ok + "/" + tried.length, sub: "Lần chạy lệnh sửa, mọi luồng đo đều thông", bar: tried.length ? 100 * ok / tried.length : null, barText: ok + " đạt trọn trong " + tried.length + " lần chạy lệnh"}));
+  var k = $("fx-kpis"), near = fixCut() ? " (trong " + fxView.items.length + " lần gần nhất)" : ""; clear(k);
+  $("fx-scope").textContent = fixScope(all);
+  k.appendChild(kpiCard({icon: "fix", label: "Kiểm chứng đạt trọn", value: ok + "/" + tried.length, sub: "Lần chạy lệnh sửa, mọi luồng đo đều thông" + near, bar: tried.length ? 100 * ok / tried.length : null, barText: ok + " đạt trọn trong " + tried.length + " lần chạy lệnh"}));
   k.appendChild(kpiCard({icon: "flow", label: "Chưa thông hết", value: String(part), tone: part ? "warn" : "", sub: "Lúc kiểm chứng. Cấu hình đã đúng, lỗi gốc đã hết, không phải thất bại", tip: "Phép đo ngay sau khi sửa còn luồng chưa thông, có thể vì định tuyến đang hội tụ hoặc còn lỗi khác. Mạng về sau có thông hay không phải xem các lần quét tiếp theo."}));
   k.appendChild(kpiCard({icon: "alert", label: "Thất bại, hoàn tác", value: String((count.failed || 0) + (count.undone || 0)), sub: (count.failed || 0) + " thất bại, " + (count.undone || 0) + " hoàn tác", tone: (count.failed || 0) + (count.undone || 0) ? "warn" : ""}));
   k.appendChild(kpiCard({icon: "shield", label: "Không chạy lệnh", value: String((count.held || 0) + (count.refused || 0)), sub: (count.held || 0) + " hoãn theo Random Forest, " + (count.refused || 0) + " bị từ chối"}));
-  k.appendChild(kpiCard({icon: "time", label: "Thời gian sửa", value: times.length ? fmtAge((times[Math.floor((times.length - 1) / 2)] + times[Math.ceil((times.length - 1) / 2)]) / 2) : "-", sub: "Trung vị " + times.length + " lần, từ lúc chạy lệnh tới lúc đo lại xong"}));
+  k.appendChild(kpiCard({icon: "time", label: "Thời gian sửa", value: times.length ? fmtAge((times[Math.floor((times.length - 1) / 2)] + times[Math.ceil((times.length - 1) / 2)]) / 2) : "-", sub: "Trung vị " + times.length + " lần, từ lúc chạy lệnh tới lúc đo lại xong" + near}));
   var seg = $("fx-filter"); keepFocus(seg, function () { clear(seg); FIX_GROUPS.forEach(function (g) { var b = el("button", "", g[1] + " " + (count[g[0]] || 0)); b.type = "button"; b.setAttribute("data-k", g[0]); b.setAttribute("aria-pressed", String(fxView.group === g[0])); b.addEventListener("click", function () { fxView.group = g[0]; fxView.page = 0; renderFixes(); }); seg.appendChild(b); }); });
   var q = plain(fxView.q).trim(), shown = all.filter(function (r) { return (fxView.group === "all" || group(r) === fxView.group) && (fxView.source === "all" || fixSource(r) === fxView.source)
-    && (!q || (/^#\d+$/.test(q) ? q === "#" + r.incident_id : plain([r.node, CHECK_VN[r.check_code] || "", r.check_code, "#" + r.incident_id].join(" ")).indexOf(q) >= 0)); });
+    && (!q || (/^#\d+$/.test(q) ? q === "#" + r.incident_id : foundIn([r.node, CHECK_VN[r.check_code] || "", r.check_code, "#" + r.incident_id].join(" "), fxView.q))); });
   $("fx-source").title = "So giờ với các lần đo đã ghi ở trang Đo lường. \"Ngoài các lần đo\" có thể gồm cả lỗi gây bằng công cụ kiểm thử riêng, vì công cụ đó không ghi vào bảng đo.";
   var pages = Math.max(1, Math.ceil(shown.length / fxView.size)); fxView.page = Math.min(fxView.page, pages - 1); var from = fxView.page * fxView.size, pg = $("fx-pager");
   $("fx-summary").textContent = shown.length + " lần khớp";
@@ -2745,11 +2754,14 @@ function renderDhcpTables() {
 function refreshFixes() {
   return Promise.all([getJSON("/api/remediations?limit=500"), getJSON("/api/audit?category=action&limit=500"), loadHands()]).then(function (x) {
     $("breaker-state").hidden = !x[0].breaker_open;                       // bình thường không hiện gì; chỉ hiện khi tự sửa bị chặn
-    fxView.items = x[0].items; story.fixes = x[0].items; story.at = Date.now();
+    fxView.items = x[0].items.filter(function (r) { return r.outcome !== "reset"; }); fxView.total = x[0].total; story.fixes = x[0].items; story.at = Date.now();   // mở lại cầu chì không phải một lần xử lý
+    fxView.heldTotal = (x[1].summary.by_result || {})["AI HOÃN TỰ SỬA"] || 0;
     var ids = x[1].items.filter(function (a) { return a.result === "AI HOÃN TỰ SỬA"; }).map(function (a) { return a.id; });
     return Promise.all(ids.slice(0, 60).map(function (id) { return auState.detail[id] ? auState.detail[id] : getJSON("/api/audit/" + id).then(function (e) { auState.detail[id] = e; return e; }).catch(function () { return null; }); }));
   }).then(function (rows) {
     fxView.held = rows.filter(Boolean).map(function (e) { return {held: e.detail || {}, incident_id: e.detail.incident, node: e.nodes, check_code: e.detail.check, started_at: e.at, finished_at: null, outcome: null, audit_id: e.id, detail: ""}; });
+    fxView.heldMissing = fxView.heldTotal > fxView.held.length ? (fxView.held.length ? fxView.held[fxView.held.length - 1].started_at : "?") : null;
+    if (fixCut()) { var since = Date.parse(fxView.items[0].started_at); fxView.held = fxView.held.filter(function (h) { return Date.parse(h.started_at) >= since; }); }      // hai nguồn phải cùng một khoảng thời gian
     renderFixes();
   });
 
@@ -3233,7 +3245,8 @@ function initLab() {
 }
 
 var ACTOR_NAME = {auto: "Máy tự sửa", web: "Giao diện web", manual: "Dòng lệnh"};
-var auState = {data: null, view: "action", result: "all", actor: "all", account: "all", expanded: {}, detail: {}};
+var auState = {data: null, view: "action", result: "all", actor: "all", account: "all", expanded: {}, detail: {}, page: 0, size: 25};
+var AU_MAX = 500;                         // giới hạn của /api/audit; tìm và lọc chỉ chạy trên phần đã tải
 var LOGIN_RESULTS = ["ĐĂNG NHẬP", "ĐĂNG NHẬP SAI", "ĐĂNG NHẬP BỊ KHÓA"];
 
 function stepStatusClass(st) { return st === "XONG" ? "done" : st === "LỖI" ? "failed" : "exists"; }
@@ -3400,10 +3413,10 @@ function renderAudit() {
     line = cat.action + " thao tác: " + (br["THÀNH CÔNG"] || 0) + " thành công, " + attention + " cần chú ý (lỗi, chưa hoàn tất, hoàn tác, chưa hội tụ, từ chối). " +
       (sm.by_actor_kind.auto || 0) + " thao tác do máy tự sửa.";
   }
-  $("au-summary").textContent = line + (d.items.length < cat[auState.view] ? " Bảng dưới là " + d.items.length + " bản ghi gần nhất." : "");
+  $("au-summary").textContent = line + (d.items.length < cat[auState.view] ? " Bảng, ô tìm và bộ lọc chỉ gồm " + d.items.length + " bản ghi gần nhất." : "");
   if (document.activeElement && document.activeElement.id === "au-q") { $("au-filters").setAttribute("data-typing", document.activeElement.selectionStart); }
   var f = $("au-filters"); clear(f);
-  var box = el("label", "evsearch"), q = el("input"); q.type = "text"; q.id = "au-q"; q.maxLength = 60; q.placeholder = login ? "Tìm tài khoản" : "Tìm thiết bị, thao tác, số bản ghi"; q.setAttribute("aria-label", "Tìm trong nhật ký"); q.value = auState.q || ""; q.addEventListener("input", function () { auState.q = q.value; renderAudit(); }); box.appendChild(iconSvg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.5 16.5 21 21")); box.appendChild(q); f.appendChild(box);
+  var box = el("label", "evsearch"), q = el("input"); q.type = "text"; q.id = "au-q"; q.maxLength = 60; q.placeholder = login ? "Tìm tài khoản" : "Tìm thiết bị, thao tác, số bản ghi"; q.setAttribute("aria-label", "Tìm trong nhật ký"); q.value = auState.q || ""; q.addEventListener("input", function () { auState.q = q.value; auState.page = 0; renderAudit(); }); box.appendChild(iconSvg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.5 16.5 21 21")); box.appendChild(q); f.appendChild(box);
   if (f.hasAttribute("data-typing")) { var at = Number(f.getAttribute("data-typing")); f.removeAttribute("data-typing"); q.focus(); try { q.setSelectionRange(at, at); } catch (e) { /* trình duyệt không cho thì thôi */ } }
   var results = login ? LOGIN_RESULTS : Object.keys(br).filter(function (k) { return LOGIN_RESULTS.indexOf(k) < 0; }).sort();
   var filters = [["Kết quả", "result", results, null]];
@@ -3416,19 +3429,23 @@ function renderAudit() {
       var opt = el("option", "", o[1]); opt.value = o[0]; sel.appendChild(opt);
     });
     sel.value = auState[c[1]];
-    sel.addEventListener("change", function () { auState[c[1]] = sel.value; renderAudit(); });
+    sel.addEventListener("change", function () { auState[c[1]] = sel.value; auState.page = 0; renderAudit(); });
     wrap.appendChild(sel); f.appendChild(wrap);
   });
   var list = $("au-list"); clear(list);
   var shown = d.items.filter(function (r) {
     return (auState.result === "all" || r.result === auState.result) && (auState.actor === "all" || r.actor_kind === auState.actor)
       && (auState.account === "all" || r.account === auState.account)
-      && (!auState.q || plain("#" + r.id + " " + auditTitle(r) + " " + r.result + " " + (r.account || "") + " " + r.nodes).indexOf(plain(auState.q)) >= 0);
+      && (!auState.q || foundIn("#" + r.id + " " + auditTitle(r) + " " + r.result + " " + (r.account || "") + " " + r.nodes, auState.q));
   });
+  if (auState.focus && !auState.shown) shown.forEach(function (r, i) { if (r.id === auState.focus) auState.page = Math.floor(i / auState.size); });
+  var pages = Math.max(1, Math.ceil(shown.length / auState.size)); auState.page = Math.min(auState.page, pages - 1);
+  var from = auState.page * auState.size, all = shown.length; shown = shown.slice(from, from + auState.size);
   var none = d.items.length ? "Không có bản ghi nào khớp bộ lọc." : (login ? "Chưa có lần đăng nhập nào." : "Chưa có thao tác nào.");
   if (!shown.length) list.appendChild(el("div", "muted", none));
   else if (login) renderLoginTable(list, shown);
   else shown.forEach(function (r) { list.appendChild(auditCard(r)); });
+  if (all > 10) list.appendChild(pager(all, from, shown.length, pages, auState, renderAudit));
 }
 function renderLoginTable(box, rows) {
   var wrap = el("div", "tablewrap"), t = el("table"), head = el("tr");
@@ -3446,7 +3463,7 @@ function renderLoginTable(box, rows) {
   t.appendChild(tb); wrap.appendChild(t); box.appendChild(wrap);
 }
 function auChooseView(view) {
-  auState.view = view; auState.result = "all"; auState.actor = "all"; auState.account = "all"; auState.q = ""; auState.data = null;
+  auState.view = view; auState.result = "all"; auState.actor = "all"; auState.account = "all"; auState.q = ""; auState.page = 0; auState.data = null;
   Array.prototype.forEach.call(document.querySelectorAll("#au-subnav .subbtn"), function (b) {
     b.setAttribute("aria-selected", b.getAttribute("data-view") === view ? "true" : "false");
   });
@@ -3455,7 +3472,7 @@ function auChooseView(view) {
 }
 function refreshAudit() {
   var view = auState.view;
-  return getJSON("/api/audit?limit=" + (auState.focus ? 500 : 100) + "&category=" + view).then(function (d) {
+  return getJSON("/api/audit?limit=" + AU_MAX + "&category=" + view).then(function (d) {
     if (view !== auState.view) return;               // người dùng đã chuyển sang phần khác trong lúc chờ
     auState.data = d; if (!story.fixes) getJSON("/api/remediations?limit=500").then(function (x) { story.fixes = x.items; }).catch(function () {}); renderAudit();
     var card = auState.focus && !auState.shown ? document.querySelector("#au-list [data-id='" + auState.focus + "']") : null;
@@ -5226,7 +5243,7 @@ function refreshNet() {
       notice.textContent = "Không đọc được lab/topology.clab.yml (" + d.links_source + "): chỉ vẽ thiết bị, chưa có đường nối. " +
         "Hãy chạy máy chủ web từ thư mục gốc của dự án.";
     }
-    drawNet(d); renderNetFlows(d); renderOverviewKpis();
+    if (lastStatus) { drawNet(d); renderNetFlows(d); renderOverviewKpis(); }      // chưa biết giám sát có chạy không thì chưa tô màu; refresh() sẽ vẽ
   });
 }
 function initNet() {

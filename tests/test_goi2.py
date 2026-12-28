@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from netauto import db, service, webdata
+from netauto import db, remediation, service, webdata
 
 PAGE = (Path(__file__).resolve().parent.parent / "src" / "netauto" / "static" / "index.html").read_text(encoding="utf-8")
 
@@ -107,6 +107,28 @@ class TestPage(unittest.TestCase):
         self.assertIn("shown.slice(from, from + fxView.size)", fn("renderFixes"))
         self.assertIn('id="fx-find"', PAGE)
         self.assertNotIn("remediations?limit=200", PAGE)
+
+    def test_history_figures_state_their_window_when_cut(self):
+        js = fn("fixScope")
+        self.assertIn("lần tự sửa gần nhất trong tổng số", js)
+        self.assertIn("không phải toàn bộ lịch sử", js)
+        self.assertIn("near", fn("renderFixes"))
+
+    def test_audit_search_covers_what_the_api_can_give(self):
+        self.assertIn("AU_MAX", fn("refreshAudit"))
+        self.assertIn("foundIn(", fn("renderAudit"))
+        self.assertIn("pager(all", fn("renderAudit"))
+
+
+class TestHistoryTotal(unittest.TestCase):
+    def test_total_counts_every_repair_but_not_breaker_resets(self):
+        conn = db.connect(":memory:")
+        remediation.ensure_schema(conn)
+        for i in range(502):
+            conn.execute("INSERT INTO remediations (incident_id, node, check_code, started_at, outcome) VALUES (?, 'r1', 'x', '2026-12-28T00:00:00+07:00', 'refused')", (i,))
+        remediation.reset_breaker(conn, "2026-12-28T00:00:01+07:00")
+        d = webdata.remediation_list(conn, 500, now="2026-12-28T00:00:02+07:00")
+        self.assertEqual((len(d["items"]), d["total"]), (500, 502))
 
 
 if __name__ == "__main__":
