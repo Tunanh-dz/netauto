@@ -242,7 +242,7 @@ class TestPage(unittest.TestCase):
         self.assertIn('el("a"', body)
         self.assertIn('"#incidents/" + e.id', body)
         view = self.fn("applyHashView")                               # số sự cố trong địa chỉ: tìm ở Lịch sử, không có thì ở Đang diễn ra
-        self.assertIn("evState.missed", view); self.assertIn('evSetView("open")', self.fn("refreshIncidents"))
+        self.assertIn("evState.missed", view); self.assertIn('evSetView("open")', self.fn("openOldIncident"))
 
     def test_no_raw_html_from_the_network(self):
         self.assertNotIn("innerHTML", self.html)

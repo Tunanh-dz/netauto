@@ -808,6 +808,7 @@
   @media (max-width: 760px) { .pagetitle, .hright { flex-wrap: wrap; max-width: 100%; } .pagetitle .pill { font-size: 13px; padding-left: 10px; padding-right: 10px; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fxbar .seg, .seg { max-width: 100%; } .kpi .v { font-size: 22px; } }
   input[type="file"]::file-selector-button { min-height: 36px; margin-right: 10px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--idle-bg); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
   .lastclosed { margin: 22px 0 12px; font-size: 18px; } .evempty { border-left-width: 1px; border-color: var(--line); background: var(--card); } .evempty .etitle { color: var(--ok); }
+  html { color-scheme: dark; } html[data-theme="light"] { color-scheme: light; } #ev-old { margin-bottom: 16px; } .oldinc .cardhead .grow { flex: 1; }
 </style>
 </head>
 <body>
@@ -960,6 +961,7 @@
     <div id="ev-diag"></div>
     <div id="ev-kpis" class="evkpis"></div>
     <div class="evfilters" id="ev-filters"></div>
+    <div id="ev-old" hidden></div>
     <div id="ev-list"></div>
     <details class="tableview" id="ev-stats"><summary>Thống kê 24 giờ qua theo nhóm lỗi và thiết bị</summary>
       <div class="evstatcols">
@@ -991,7 +993,7 @@
     <div class="notice bad" id="breaker-state" hidden>Cầu chì đã ngắt: bộ tự sửa dừng hẳn sau nhiều lần thất bại liên tiếp, chờ người xử lý.</div>
     <section class="kpis" id="fx-kpis" aria-label="Kết quả tự khắc phục"></section>
     <div class="fxbar"><div class="seg" id="fx-filter" role="group" aria-label="Lọc theo kết quả"></div>
-      <label class="evsel">Nguồn <select id="fx-source" aria-label="Lọc theo nguồn"><option value="all">Tất cả</option><option value="lab">Trong lúc đo thực nghiệm</option><option value="live">Ngoài lúc đo</option></select></label>
+      <label class="evsel">Nguồn <select id="fx-source" aria-label="Lọc theo nguồn"><option value="all">Tất cả</option><option value="lab">Trong lúc đo thực nghiệm</option><option value="live">Không trùng lần đo</option></select></label>
       <span class="grow" id="fx-summary">-</span></div>
     <div class="tablewrap" id="fix-all"></div>
   </div>
@@ -2418,7 +2420,7 @@ function storyPanel(e) {
 
 function evSetView(view) {
   evState.view = view; evState.sev = "all"; evState.cat = "all"; evState.node = "all"; evState.how = "all";
-  evState.q = ""; evState.page = 0; evState.data = null; evState.story = null;
+  evState.q = ""; evState.page = 0; evState.data = null; evState.story = null; $("ev-old").hidden = true;
   Array.prototype.forEach.call(document.querySelectorAll("#ev-subnav .subbtn"), function (b) {
     b.setAttribute("aria-selected", b.getAttribute("data-view") === view ? "true" : "false");
   });
@@ -2428,6 +2430,17 @@ function evSetView(view) {
 function evChooseView(view) {
   evSetView(view);
   refreshIncidents().catch(function () { $("banner").style.display = "block"; });
+}
+// #incidents/1200: không nằm trong danh sách đã tải. Đang mở thì sang mục Đang diễn ra; đã cũ thì nói rõ, không lặng lẽ mở sự cố khác.
+function openOldIncident(id) {
+  return getJSON("/api/incidents/" + id + "/advice").then(function (a) {
+    var x = a.incident; if (x.open) { evSetView("open"); evState.story = x.root_id || id; return refreshIncidents(); }
+    if (x.root_id && x.root_id !== id && evState.data.events.some(function (e) { return e.id === x.root_id; })) { evState.want = x.root_id; renderEvents(); return loadStory(x.root_id); }
+    var box = $("ev-old"), c = el("section", "card oldinc"), fix = (story.fixes || []).filter(function (r) { return r.incident_id === id; }).pop(), close = el("button", "btn sm", "Đóng"), h = el("div", "cardhead"); clear(box); close.type = "button"; close.addEventListener("click", function () { box.hidden = true; });
+    h.appendChild(el("h2", "grow", "#" + id + "  " + x.node + ": " + x.message)); h.appendChild(close); c.appendChild(h);
+    c.appendChild(el("p", "muted", "Mở lúc " + stamp(x.opened_at) + ", đã đóng. Sự cố này cũ hơn " + evState.data.events.length + " sự cố gần nhất mà máy chủ trả về, nên không xem được đủ bốn bước." + (fix ? " Lần sửa của nó còn được lưu:" : " Không có lần tự sửa nào của nó trong 200 lần gần nhất.")));
+    if (fix) { var d = fixDetail(fix); d.querySelector(".acts a").remove(); c.appendChild(d); } box.appendChild(c); box.hidden = false;
+  }).catch(function () { var box = $("ev-old"); clear(box); box.appendChild(el("div", "card", "Không tìm thấy sự cố #" + id + ".")); box.hidden = false; });
 }
 function refreshIncidents() {
   var view = evState.view, history = view === "history";
@@ -2443,7 +2456,7 @@ function refreshIncidents() {
   }).then(function (d) {
     if (view !== evState.view) return;               // người dùng đã chuyển sang phần khác trong lúc chờ
     evState.data = d; evState.at = Date.now(); renderEvents();
-    if (history && evState.missed) { var id = evState.missed; evState.missed = null; if (!d.events.some(function (e) { return e.id === id; })) { evSetView("open"); evState.story = id; return refreshIncidents(); } }
+    if (history && evState.missed) { var id = evState.missed; evState.missed = null; if (!d.events.some(function (e) { return e.id === id; })) return openOldIncident(id); }
     if (evState.story) loadStory(evState.story);
     Object.keys(evState.advice).forEach(function (id) { if (evState.advice[id]) loadAdvice(id); });   // giữ "Bộ tự sửa lúc này" luôn mới
   }).catch(function (err) {
@@ -2493,7 +2506,7 @@ function fixDetail(r) {
   function row(k, v) { dl.appendChild(el("dt", "", k)); dl.appendChild(el("dd", "", v)); }
   var said = r.held ? {text: "Random Forest cho rằng lỗi là " + r.held.ai + (r.held.confidence ? " (tin cậy " + pct1(r.held.confidence) + ")" : "") + ", khác lỗi định sửa. Luật bốn tầng: " + r.held.rule + ". Chưa có lệnh nào chạy trên thiết bị."} : fixReason(r);
   why.appendChild(el("h4", "", r.outcome === "fixed" ? "Đã làm gì" : r.held || r.outcome === "refused" ? "Vì sao không sửa" : "Kết quả")); why.appendChild(el("p", "", said.text)); if (said.next) why.appendChild(el("p", "", said.next));
-  if (f.cmds.length) why.appendChild(terminal(f.cmds)); d.appendChild(why);
+  if (f.cmds.length) why.appendChild(terminal({id: "fx" + r.id, node: r.node}, f, null)); d.appendChild(why);
   row("Trạng thái", st[0]); row("Loại kiểm tra", (CHECK_VN[r.check_code] || r.check_code) + " (" + r.check_code + ")");
   row("Bắt đầu", stamp(r.started_at)); if (!r.held) row("Kết thúc", r.finished_at ? stamp(r.finished_at) : "chưa xong");
   if (f.before || f.after) row("Luồng thông", "trước " + (f.before || "chưa đo") + ", sau " + (f.after || "chưa đo")); if (r.outcome === "fixed" && /HỘI TỤ/.test(r.detail || "")) row("Kiểm chứng", "Cấu hình đọc lại khớp intent" + f.note);
@@ -2514,6 +2527,7 @@ function renderFixes() {
   k.appendChild(kpiCard({icon: "alert", label: "Thất bại hoặc hoàn tác", value: String((count.failed || 0) + (count.undone || 0)), sub: (count.failed || 0) + " thất bại, " + (count.undone || 0) + " hoàn tác", tone: (count.failed || 0) + (count.undone || 0) ? "warn" : ""}));
   var seg = $("fx-filter"); keepFocus(seg, function () { clear(seg); FIX_GROUPS.forEach(function (g) { var b = el("button", "", g[1] + " " + (count[g[0]] || 0)); b.type = "button"; b.setAttribute("data-k", g[0]); b.setAttribute("aria-pressed", String(fxView.group === g[0])); b.addEventListener("click", function () { fxView.group = g[0]; renderFixes(); }); seg.appendChild(b); }); });
   var shown = all.filter(function (r) { return (fxView.group === "all" || group(r) === fxView.group) && (fxView.source === "all" || fixSource(r) === fxView.source); });
+  $("fx-source").title = "So giờ với các lần đo đã ghi ở trang Đo lường. Lỗi gây bằng công cụ kiểm thử riêng không có trong bảng đo nên không nhận ra được.";
   $("fx-summary").textContent = span + (cutList ? ", 200 lần sửa gần nhất" : "") + ". Đang hiện " + shown.length + ".";
   renderFixTable(shown, all.length ? "Không có lần nào khớp bộ lọc." : "Chưa có lần tự sửa nào.");
 }
@@ -2534,7 +2548,7 @@ function renderFixTable(items, none) {
     tr.appendChild(el("td", "", r.node));
     tr.appendChild(el("td", "", CHECK_VN[r.check_code] || r.check_code));
     tr.appendChild(outcome);
-    tr.appendChild(el("td", "fxsrc", src === "lab" ? "Đo thực nghiệm" : src === "live" ? "Ngoài lúc đo" : "Không rõ"));
+    tr.appendChild(el("td", "fxsrc", src === "lab" ? "Đo thực nghiệm" : src === "live" ? "Không trùng lần đo" : "Không rõ"));
     tr.appendChild(el("td", "", took));
     tr.appendChild(el("td", "fxtoggle", open ? "Ẩn" : "Chi tiết"));
     tr.setAttribute("aria-expanded", String(open));
@@ -2599,7 +2613,7 @@ function renderDhcpTables() {
   function room(vlan) { return vlan === null || vlan === undefined ? "Không rõ" : (rooms[vlan] ? rooms[vlan] + ", " : "") + "VLAN " + vlan; }
   function byIp(ip) { var net3 = ip.split(".").slice(0, 3).join("."), p = d.pools.filter(function (x) { return x.start.split(".").slice(0, 3).join(".") === net3; })[0]; return p ? p.vlan : null; }
   d.leases.forEach(function (l) { lease[l.mac] = l; });
-  function left(l) { return l ? (l.left_h > 0 ? l.left_h + " giờ, tới " + stamp(l.expires_at) : "Đã hết hạn " + stamp(l.expires_at)) : "Không rõ"; }
+  function left(l) { return l ? (l.left_h > 0 ? num(l.left_h, 1) + " giờ, tới " + stamp(l.expires_at) : "Đã hết hạn " + stamp(l.expires_at)) : "Không rõ"; }
   function ipCell(ip) { return ip ? {text: ip, cls: "ipstrong"} : {node: el("span", "stpill bad", "Chưa có")}; }
   d.clients.forEach(function (c) {                 // gộp "địa chỉ đã cấp" vào "máy khách": cùng một máy thì một dòng
     var l = lease[c.mac]; delete lease[c.mac];
@@ -4627,7 +4641,7 @@ var NET_ICON = {
   host: "M4 5h16v11H4zM9 20h6M12 16v4", client: "M4 5h16v11H4zM9 20h6M12 16v4",
   server: "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01",
   laptop: "M6 6h12v9H6zM3 19h18", printer: "M7 8V4h10v4M5 8h14v8H5zM8 13h8v7H8z"};
-var NET_Y = {router: 8, switch: 128, end: 266}, NET_H = 404, NET_MIN_W = 730, NET_SLOT = 80;
+var NET_Y = {router: 8, switch: 128, end: 266}, NET_H = 404, NET_MIN_W = 716, NET_SLOT = 78;
 var net = {data: null, sel: null, sig: "", layer: "link", flow: null};       // sel: "n:r1" (thiết bị) hoặc "l:r1|sw1" (đường nối)
 
 function svgEl(tag, attrs, text) {
@@ -5230,7 +5244,7 @@ function drawFlows(d) {
   var top = peak <= 1 ? 1 : Math.ceil(peak * 1.15);
   d.flows.forEach(function (fl) {
     var cell = el("div", "");
-    cell.appendChild(el("h3", "", fl.src + " → " + fl.dst));
+    var gone = net.data && !net.data.flows.some(function (x) { return x.src === fl.src && x.dst === fl.dst; }), cap = el("h3", "", fl.src + " → " + fl.dst); if (gone) cap.appendChild(el("span", "muted", ", không còn trong mạng hiện tại")); cell.appendChild(cap);
     var svg = svgEl("svg", {viewBox: "0 0 320 130", "class": "chart", role: "img", "aria-label": "RTT " + fl.src + " đến " + fl.dst});
     cell.appendChild(svg); box.appendChild(cell);
     var pts = fl.points.map(function (p) {
@@ -5258,7 +5272,7 @@ function refreshCharts() {
   if (chartHeld && chartData && chartData.range === chartRange) return Promise.resolve();         // đang xem lại: giữ nguyên hình
   var cards = document.querySelectorAll(".chartcard");
   Array.prototype.forEach.call(cards, function (c) { c.classList.add("loading"); });
-  return loadChartCtx().then(function () { return getJSON("/api/history?range=" + chartRange); }).then(function (d) {
+  return Promise.all([loadChartCtx(), getJSON("/api/topology").then(function (t) { net.data = t; }).catch(function () {})]).then(function () { return getJSON("/api/history?range=" + chartRange); }).then(function (d) {
     if (chartPick && (msOf(chartPick) < msOf(d.from) || msOf(chartPick) > msOf(d.to))) closeWhy();   // điểm đã trượt ra khỏi khoảng đang xem
     drawHealth(d); drawTimeline(d); drawFlows(d); drawTable(d);
     $("chart-meta").textContent = stamp(d.from) + " đến " + stamp(d.to) + ", " + d.incidents.length + " sự cố tính cả triệu chứng";

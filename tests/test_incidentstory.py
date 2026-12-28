@@ -138,6 +138,12 @@ class TestSystemAndAiAreApart(Base):
         self.assertIn('onlyFlow ? "Chưa xác định thiết bị gốc"', body)
         self.assertNotIn("Đã tìm ra gốc", self.html)
 
+    def test_a_link_to_an_old_incident_never_opens_another_one(self):
+        self.assertIn("return openOldIncident(id)", self.fn("refreshIncidents"))
+        body = self.fn("openOldIncident")
+        self.assertIn('"/api/incidents/" + id + "/advice"', body)
+        self.assertIn("Sự cố này cũ hơn", body)
+
     def test_confidence_is_rounded_in_one_place(self):
         # lỗi 61: 99.5% chỗ này, 100% chỗ kia
         self.assertNotIn("Math.round(a.confidence * 100)", self.html)
