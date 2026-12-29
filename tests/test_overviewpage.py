@@ -10,7 +10,7 @@ class TestWidgets(unittest.TestCase):
         self.html = PAGE.read_text(encoding="utf-8")
 
     def test_overview_widgets_exist(self):
-        for text in ("Thiết bị quản lý", "Thiết bị giám sát", "Luồng đo", "Sự cố đang mở", "Bộ tự khắc phục"):
+        for text in ("Cấu hình thiết bị", "Thiết bị giám sát", "Luồng đo", "Sự cố đang mở", "Bộ tự khắc phục"):
             self.assertIn('label: "%s"' % text, self.html)
         self.assertIn("Mỗi vạch là", self.html)                       # vạch dưới thẻ đếm từng đối tượng, không phải trang trí
 

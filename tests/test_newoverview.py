@@ -56,7 +56,7 @@ class TestNoSuccessBeforeVerification(Base):
 class TestLook(Base):
     def test_dark_is_the_default_and_the_choice_is_kept(self):
         body = self.fn("initTheme")
-        self.assertIn('getItem("netauto-theme") || "light"', body)
+        self.assertIn('getItem("netauto-theme") || "dark"', body)
 
     def test_text_on_accent_uses_a_token(self):
         self.assertNotRegex(self.html, r"background: var\(--(accent|bad)\);[^}]*color: #fff")
