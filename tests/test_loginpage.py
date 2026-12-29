@@ -28,7 +28,7 @@ class TestLoginPage(unittest.TestCase):
 
     def test_hint_for_first_account_and_dark_mode(self):
         self.assertIn("netauto.users add", self.html)
-        self.assertIn('[data-theme="light"]', self.html)        # Ngày 63: tối là mặc định, sáng theo lựa chọn đã lưu
+        self.assertIn('[data-theme="light"]', self.html)        # 29/12: sáng là mặc định, tối theo lựa chọn đã lưu
 
     def test_title_and_language(self):
         self.assertIn('<html lang="vi">', self.html)
