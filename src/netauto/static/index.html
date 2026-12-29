@@ -1004,6 +1004,16 @@
   @media (min-width: 1241px) { .evkpis:has(.evhist) { grid-template-columns: 246px 290px 214px minmax(0, 1fr); } .evkpis .lab { white-space: nowrap; } }
   @media (min-width: 1241px) and (max-width: 1420px) { .fxout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } #fx-filter button { padding: 0 5px; gap: 5px; } #ev-filters { gap: 8px 5px; } #ev-filters .evsearch { flex-basis: 150px; } #ev-filters .evsel select { max-width: 84px; } }
   .newrun { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+  .aiq.roles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .aiq .wv { margin-top: 6px; font-size: 15px; } .aiq .wd { font-size: 13px; line-height: 1.45; } .aisay { margin: 0; font-size: 14px; }
+  .key2.ai-rule, .ai3 .ai-rule { background: #7a8798; } .key2.ai-rf, .ai3 .ai-rf { background: var(--accent); } .key2.ai-lstm, .ai3 .ai-lstm { background: #0b8a80; } :root[data-theme="dark"] .key2.ai-lstm, :root[data-theme="dark"] .ai3 .ai-lstm { background: #35c2b4; }
+  .ai3 { display: grid; gap: 3px; } .ai3 > span { position: relative; display: block; height: 8px; border-radius: 2px; background: var(--idle-bg); } .ai3 i { display: block; height: 100%; border-radius: 2px; } .ai3 u { position: absolute; top: 3px; height: 2px; min-width: 2px; background: var(--ink); }
+  .aieval, .aihold { margin: 0; } .card .tablewrap > .aieval, .card .tablewrap > .aihold { min-width: 860px; } #ms-ai .tablewrap { margin-top: 12px; } .aieval td, .aihold td { padding-top: 9px; padding-bottom: 9px; } .aieval td.barcell { width: 22%; min-width: 150px; } .aihold td.barcell { width: 34%; } .aieval th.n, .aieval td.n { text-align: right; } .aieval td.n, .aieval td:nth-child(2) { font-variant-numeric: tabular-nums; }
+  .aieval td.ainame, .aihold td.ainame { white-space: normal; width: 32%; } .ainame b { display: block; font-weight: 600; } .ainame span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); } .aieval .sub2 { display: block; min-height: 1.2em; font-weight: 400; color: var(--muted); } .aieval tr.sub .ainame { padding-left: 34px; } .aieval tr.sub .ainame b { font-weight: 500; }
+  .aigroup th { padding-top: 10px; padding-bottom: 8px; background: var(--inset); text-align: left; white-space: normal; } .aigroup b { font-size: 13px; font-weight: 600; color: var(--ink); } .aigroup span { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--muted); } .aihold .barcell .muted { margin-top: 5px; }
+  .ailim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; padding: 0; list-style: none; } .ailim li { margin: 0; } .ailim b { display: block; font-weight: 600; } .ailim span { font-size: 13px; color: var(--muted); } .aimacro { min-width: 980px; } .aimacro thead tr:first-child th { text-align: center; }
+  @media (max-width: 700px) { .card .tablewrap > .aieval, .card .tablewrap > .aihold { min-width: 0; display: block; } .aieval thead, .aihold thead { display: none; } .aieval tbody, .aihold tbody { display: block; } .aieval tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid var(--line-soft); padding: 10px 12px; gap: 8px; } .aieval tr.aigroup { display: block; padding: 0; } .aieval tr.aigroup th { display: block; } .aigroup span { display: block; margin: 2px 0 0; }
+    .aieval td, .aieval tr.sub .ainame, .aihold td { display: block; width: auto !important; min-width: 0 !important; height: auto; padding: 0; border: 0; text-align: left !important; white-space: normal; } .aieval td.ainame, .aieval td.barcell { grid-column: 1 / -1; } .aieval td:nth-child(2), .aieval td:nth-child(3) { grid-column: span 3; } .aieval td.n { grid-column: span 2; } .aieval td[data-label]::before, .aihold td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 12px; font-weight: 400; color: var(--muted); } .aieval tr.sub { padding-left: 26px; } .aihold tr { display: grid; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line-soft); } }
+  @media (max-width: 900px) { .aiq.roles { grid-template-columns: minmax(0, 1fr); } .aiq .well { border-left: 0 !important; } .aiq .well + .well { border-top: 1px solid var(--line); } .ailim { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body>
@@ -1265,7 +1275,7 @@
         </div>
       </section>
     </div>
-    <div data-msview="ai" hidden><p class="kind off"><b>Đánh giá ngoại tuyến</b>Chấm trên bộ mẫu đã đóng băng, không phải kết quả lúc vận hành.</p><div id="ms-ai"><div class="muted">Đang tải kết quả đánh giá...</div></div></div>
+    <div data-msview="ai" hidden><p class="kind off"><b>Đánh giá ngoại tuyến</b>Chấm trên dữ liệu đã thu từ lab, không phải kết quả lúc vận hành.</p><div id="ms-ai"><div class="muted">Đang tải kết quả đánh giá...</div></div></div>
     <div data-msview="history" hidden>
       <div id="ms-tableview">
 <p class="kind lab"><b>Thực nghiệm trên lab</b>Từng lần đo, mới nhất ở trên.</p>
@@ -3140,7 +3150,7 @@ function renderMeasure(d) {
   $("ms-count-result").textContent = s.runs + " lần đo";
   $("ms-count-faults").textContent = d.per_fault.length + " loại lỗi";
   $("ms-count-history").textContent = d.items.length + " lần gần nhất";
-  msState.data = d;
+  msState.data = d; if (aiReport) renderAiReport(aiReport);              // câu hỏi thứ ba của trang Đánh giá AI lấy số từ đây
   renderMeasureTable(); markSelectedCard();
 }
 // ---- Đánh giá AI: mọi con số đọc từ tệp kết quả đã đo (netauto.aireport gom lại). Trang không tính lại và không điền số thay.
@@ -3152,37 +3162,75 @@ function loadAiReport() {
 function aiPart(title, sub, wide) { var c = el("section", "card" + (wide ? " wide" : "")); c.appendChild(el("h2", "", title)); if (sub) c.appendChild(el("div", "muted", sub)); return c; }
 function shareBar(parts, total, label) { var b = el("div", "stack"); b.setAttribute("role", "img"); b.setAttribute("aria-label", label); b.title = label; parts.forEach(function (p) { if (p[1]) { var i = el("i", p[0]); i.style.width = 100 * p[1] / total + "%"; b.appendChild(i); } }); return b; }
 function aiKeys(items) { var k = el("div", "aikey"); items.forEach(function (x) { var i = el("span"); i.appendChild(el("i", "key2 " + x[0])); i.appendChild(document.createTextNode(x[1])); k.appendChild(i); }); return k; }
+var AI_WAY = [["rule", "Luật bốn tầng"], ["rf", "Random Forest"], ["lstm", "LSTM"]];
+function aiPct(v) { return num(v * 100, 1) + "%"; }
+function aiSpread(x) { return aiPct(x[0]) + (x[1] > 0 ? " ± " + num(x[1] * 100, 1) : ""); }
+function aiCount(v) { return String(v).replace(/\B(?=(\d{3})+$)/g, "."); }
+function aiWhole(k, group) { return k ? k.rows.filter(function (r) { return r.group === group && !r.sub; })[0] : null; }
+// Ba câu hỏi khác nhau, mỗi câu một thước đo: không cộng, không thay cho nhau
+function aiQuestions(k) {
+  var c = aiPart("Ba câu hỏi khác nhau, ba thước đo khác nhau", "", true), w = el("div", "wells roles aiq"), one = aiWhole(k, "one"), two = aiWhole(k, "two");
+  var held = k ? k.hold.filter(function (x) { return x.id !== "A"; }) : [], hard = k ? k.hold.filter(function (x) { return x.id === "A"; })[0] : null, s = msState.data ? msState.data.summary : null, tried = s ? s.fixed + s.unfixed : 0;
+  [["Gọi đúng tên nguyên nhân lỗi?", one && two ? "Random Forest đúng " + aiPct(one.rf.accuracy[0]) + " và " + aiPct(two.rf.accuracy[0]) : "Chưa có kiểm tra độc lập", one && two ? "Trên " + one.n + " và " + two.n + " lần lỗi độc lập. Đoán đúng tên lỗi chưa có nghĩa là lỗi được sửa." : ""],
+   ["Hoãn một lần tự sửa có đúng không?", held.length ? held.reduce(function (a, x) { return a + x.held_wrong; }, 0) + " lần hoãn nhầm trên " + held.map(function (x) { return x.real; }).join(" và ") + " lỗi thật" : "Chưa có kiểm tra độc lập", "Tính lại trên dữ liệu độc lập, không phải nhật ký vận hành." + (hard ? " Ở phép chia khắt khe nhất có " + hard.held_wrong + " lần hoãn nhầm trên " + aiCount(hard.real) + "." : "")],
+   ["Toàn hệ thống có tự sửa được lỗi không?", tried ? s.fixed + "/" + tried + " lần hết lỗi gốc" + (s.fix_median !== undefined ? ", trung vị " + num(s.fix_median) + " giây" : "") : "Chưa có lần đo tự sửa", "Đo trực tiếp trên lab. Kết quả của luật, chính sách và bước kiểm tra sau sửa, không phải điểm của mô hình."]].forEach(function (x) {
+    var b = el("div", "well"); b.appendChild(el("span", "wk", x[0])); b.appendChild(el("b", "wv", x[1])); b.appendChild(el("span", "wd", x[2])); w.appendChild(b);
+  });
+  c.appendChild(w); return c;
+}
+function aiBars(r) {
+  var box = el("div", "ai3"); box.setAttribute("role", "img"); box.setAttribute("aria-label", "Accuracy: " + AI_WAY.map(function (w) { return w[1] + " " + (r[w[0]] ? aiSpread(r[w[0]].accuracy) : "chưa có"); }).join(", "));
+  AI_WAY.forEach(function (w) { var t = el("span"), x = r[w[0]] && r[w[0]].accuracy; if (x) { var i = el("i", "ai-" + w[0]); i.style.width = x[0] * 100 + "%"; t.appendChild(i); if (x[1] > 0) { var u = el("u"), a = Math.max(0, x[0] - x[1]), z = Math.min(1, x[0] + x[1]); u.style.left = a * 100 + "%"; u.style.width = (z - a) * 100 + "%"; t.appendChild(u); } } box.appendChild(t); });
+  return box;
+}
+function aiCompare(m, k) {
+  var first = {group: "frozen", name: "Chia ngẫu nhiên, cách đo ban đầu", condition: m.seeds.length + " lần chia " + m.sizes.join("/") + " (học, kiểm định, kiểm tra).", n: k && k.base && k.base.turns === m.tested ? k.base.n : null, turns: m.tested, labels: m.labels, scope: "có nhãn mạng khỏe", duplicate_share: m.duplicate_share, rule: m.rule, rf: m.rf, lstm: m.lstm};
+  var rows = [first].concat(k ? k.rows : []), whole = rows.filter(function (r) { return !r.sub; }).map(function (r) { return r.rf.accuracy[0]; }), c = aiPart("Nhận diện nguyên nhân lỗi: Luật, Random Forest và LSTM", "", true);
+  var low = rows.filter(function (r) { return r.sub && r.rf.accuracy[0] < Math.min.apply(null, whole); }).sort(function (a, b) { return a.rf.accuracy[0] - b.rf.accuracy[0]; })[0];
+  if (whole.length > 1) c.appendChild(el("p", "aisay", "Không có một con số chung cho Random Forest: Accuracy từ " + aiPct(Math.min.apply(null, whole)) + " đến " + aiPct(Math.max.apply(null, whole)) + " tùy cách kiểm tra" + (low ? ", và chỉ còn " + aiPct(low.rf.accuracy[0]) + " ở nhóm “" + low.name.charAt(0).toLowerCase() + low.name.slice(1) + "”" : "") + "."));
+  c.appendChild(aiKeys(AI_WAY.map(function (w) { return ["ai-" + w[0], w[1]]; })));
+  var TITLE = {frozen: ["Bộ " + m.samples + " mẫu", "Quy mô bộ dữ liệu đã đóng băng. Mỗi lần chia chỉ giữ một phần để kiểm tra"], split: ["Bộ " + m.samples + " mẫu, chia lại theo cách khác", "Cùng dữ liệu, thay cách tách phần học và phần kiểm tra"], one: ["Kiểm tra độc lập, bước 1", "Lần gây lỗi có sẵn, chưa dùng để học"], two: ["Kiểm tra độc lập, bước 2", "Lần gây lỗi thu mới trên lab"]};
+  var wrap = el("div", "tablewrap"), t = el("table", "aicmp aieval"), hr = el("tr"), hd = el("thead"), tb = el("tbody"), last = ""; ["Cách kiểm tra", "Mẫu kiểm tra", "Nhãn", "Accuracy, thang 0 đến 100%"].concat(AI_WAY.map(function (w) { return w[1]; })).forEach(function (x, i) { var h = el("th", i > 3 ? "n" : "", x); h.scope = "col"; hr.appendChild(h); }); hd.appendChild(hr); t.appendChild(hd);
+  rows.forEach(function (r) {
+    if (r.group !== last) { last = r.group; var gr = el("tr", "aigroup"), gh = el("th"); gh.colSpan = 7; gh.scope = "colgroup"; gh.appendChild(el("b", "", TITLE[r.group][0])); gh.appendChild(el("span", "", TITLE[r.group][1])); gr.appendChild(gh); tb.appendChild(gr); }
+    var tr = el("tr", r.sub ? "sub" : ""), nm = el("td", "ainame"); nm.appendChild(el("b", "", r.name)); nm.appendChild(el("span", "", r.condition + (r.fresh && !r.sub ? " Ở " + r.fresh.n + " mẫu có trạng thái mới, Random Forest đúng " + r.fresh.rf + "." : ""))); tr.appendChild(nm);
+    var cn = el("td", "", r.n === null ? aiCount(r.turns) + " lượt" : aiCount(r.n) + " mẫu"); cn.setAttribute("data-label", "Mẫu kiểm tra"); if (r.turns && r.n !== null) cn.appendChild(el("span", "sub2", aiCount(r.turns) + " lượt")); cn.appendChild(el("span", "sub2", "trùng " + num(r.duplicate_share * 100, 0) + "%")); tr.appendChild(cn); var lb = el("td", "", r.labels + " nhãn"); lb.setAttribute("data-label", "Phạm vi nhãn"); lb.appendChild(el("span", "sub2", r.scope)); tr.appendChild(lb); var bc = el("td", "barcell"); bc.appendChild(aiBars(r)); tr.appendChild(bc);
+    AI_WAY.forEach(function (w) { var x = r[w[0]], q = el("td", "n", x ? aiPct(x.accuracy[0]) : "chưa có"); q.setAttribute("data-label", w[1]); if (x) q.appendChild(el("span", "sub2", x.accuracy[1] > 0 ? "± " + num(x.accuracy[1] * 100, 1) : r.right && r.right[w[0]] !== undefined ? r.right[w[0]] + "/" + r.n + " lần" : "")); tr.appendChild(q); }); tb.appendChild(tr);
+  });
+  t.appendChild(tb); wrap.appendChild(t); c.appendChild(wrap);
+  if (!k) c.appendChild(el("p", "flownote", "Chưa có tệp kiểm tra độc lập cho đúng bộ mẫu và mô hình này. Trang không tự điền số."));
+  c.appendChild(el("p", "flownote", "Dòng thụt vào là một phần của dòng phía trên nó" + (k ? "; riêng nhóm từ 3 vòng quét có thêm các đoạn mạng khỏe" : "") + ". Mẫu: số mẫu khác nhau được đem kiểm tra. Lượt: tính cả khi một mẫu được kiểm tra lại ở lần chia hoặc hạt giống khác. Trùng: phần mẫu kiểm tra có trạng thái mạng giống phần học. Số sau dấu ± là độ lệch chuẩn. Các dòng khác số nhãn nên không so trực tiếp với nhau, chỉ so ba cách trong cùng một dòng."));
+  var more = el("details", "tableview"), w2 = el("div", "tablewrap"), t2 = el("table", "aitable aimacro"), h1 = el("tr"), h2 = el("tr"), hd2 = el("thead"), b2 = el("tbody"); more.appendChild(el("summary", "", "Precision, Recall và F1 macro của từng dòng"));
+  h1.appendChild(el("th", "", "")); h2.appendChild(el("th", "", "Cách kiểm tra")); AI_WAY.forEach(function (w) { var h = el("th", "", w[1]); h.colSpan = 3; h1.appendChild(h); ["Precision macro", "Recall macro", "F1 macro"].forEach(function (x) { h2.appendChild(el("th", "", x)); }); }); hd2.appendChild(h1); hd2.appendChild(h2); t2.appendChild(hd2);
+  rows.forEach(function (r) { var tr = el("tr"); tr.appendChild(el("td", "", TITLE[r.group][0] + ": " + r.name.charAt(0).toLowerCase() + r.name.slice(1))); AI_WAY.forEach(function (w) { ["precision", "recall", "f1"].forEach(function (q) { tr.appendChild(el("td", "", r[w[0]] ? num(r[w[0]][q][0] * 100, 1) : "-")); }); }); b2.appendChild(tr); });
+  t2.appendChild(b2); w2.appendChild(t2); more.appendChild(w2); more.appendChild(el("p", "flownote", "Đơn vị %. Macro: tính riêng từng nhãn rồi lấy trung bình, nhãn nào cũng nặng như nhau.")); c.appendChild(more); return c;
+}
+function aiHold(h, k) {
+  var c = aiPart("Hỗ trợ quyết định hoãn tự khắc phục", "Chỉ Random Forest có quyền này, không có quyền ra lệnh sửa. Nó hoãn khi tin cậy từ 60% và bất đồng với luật. Số dưới đây tính lại bằng đúng các hàm của sản phẩm.", true);
+  var rows = [{name: "Bộ mẫu ban đầu", condition: h.test + " mẫu kiểm tra, " + h.k + " vòng quét đầu.", real: h.real, held_wrong: h.held_wrong, effect: h.effect, held_right: h.held_right}].concat(k ? k.hold : []);
+  var wrap = el("div", "tablewrap"), t = el("table", "aicmp aihold"), hr = el("tr"), hd = el("thead"), tb = el("tbody"); ["Lần chấm", "Lỗi thật, cần được sửa", "Sự cố chỉ là hệ quả, nên hoãn"].forEach(function (x) { hr.appendChild(el("th", "", x)); }); hd.appendChild(hr); t.appendChild(hd);
+  rows.forEach(function (r) {
+    var tr = el("tr"), nm = el("td", "ainame"), ok = r.real - r.held_wrong, slip = r.effect - r.held_right; nm.appendChild(el("b", "", r.name)); nm.appendChild(el("span", "", r.condition)); tr.appendChild(nm);
+    [[r.real, [["good", ok], ["wrong", r.held_wrong]], aiCount(ok) + " được để sửa, " + aiCount(r.held_wrong) + " hoãn nhầm, trên " + aiCount(r.real)], [r.effect, [["safe", r.held_right], ["slip", slip]], r.effect ? aiCount(r.held_right) + " hoãn đúng, " + aiCount(slip) + " bỏ lọt, trên " + aiCount(r.effect) : "Không có sự cố hệ quả nào để kiểm"]].forEach(function (x, i) { var q = el("td", "barcell"); q.setAttribute("data-label", i ? "Sự cố hệ quả" : "Lỗi thật"); if (x[0]) q.appendChild(shareBar(x[1], x[0], x[2])); q.appendChild(el("div", "muted", x[2])); tr.appendChild(q); }); tb.appendChild(tr);
+  });
+  t.appendChild(tb); wrap.appendChild(t); c.appendChild(wrap); c.appendChild(aiKeys([["good", "Được để sửa"], ["wrong", "Hoãn nhầm: chặn một lần sửa cần thiết"], ["safe", "Hoãn đúng"], ["slip", "Bỏ lọt: vẫn để sửa dù không phải lỗi gốc"]]));
+  c.appendChild(el("p", "flownote", "Các số này nói về quyết định hoãn, không nói mô hình đoán đúng tên lỗi và cũng không phải tỉ lệ tự sửa thành công.")); return c;
+}
+function aiLimits(m, k) {
+  var c = aiPart("Giới hạn của số liệu", "", true), ul = el("ul", "limits ailim"), p = k && k.spike, r = k ? k.rows.filter(function (x) { return !x.sub && x.group !== "split"; }) : [];
+  [["Dữ liệu còn trùng trạng thái", num(m.duplicate_share * 100, 0) + "% lượt kiểm tra ở cách chia ban đầu có trạng thái giống phần học" + (r.length ? "; ở hai lần kiểm tra độc lập còn " + r.map(function (x) { return num(x.duplicate_share * 100, 0) + "%"; }).join(" và ") : "") + "."],
+   ["Chỉ một lab mô phỏng", "Mọi mẫu, kể cả mẫu độc lập, đều đo trên cùng một mạng lab."],
+   ["Nhạy với độ trễ đột biến", p ? "Ở bước 2, " + p["with"] + "/" + p.n + " mẫu có một phép ping vọt trên " + p.ms + " ms. Cả " + p.wrong_with + "/" + p.wrong + " lần Random Forest đoán sai đều nằm trong số này." : "Một phép ping vọt cao có thể làm Random Forest đoán sai."],
+   ["Chưa chứng minh cho mạng khác", "Không dùng các con số này để nói mô hình chạy tốt ở mạng khác hoặc với loại lỗi chưa học."]].forEach(function (x) { var li = el("li"); li.appendChild(el("b", "", x[0])); li.appendChild(el("span", "", x[1])); ul.appendChild(li); });
+  c.appendChild(ul); c.appendChild(el("p", "flownote", "Khi vận hành chỉ có luật bốn tầng và Random Forest; LSTM chỉ để so sánh. Ở các dòng thuộc bộ " + m.samples + " mẫu, Random Forest được học lại theo từng lần chia. Ở kiểm tra độc lập, đó là đúng mô hình đang chạy" + (m.running_model ? " (" + m.running_model.substr(0, 12) + ")" : "") + ".")); return c;
+}
 function renderAiReport(d) {
   var box = $("ms-ai"); clear(box);
   if (!d.available) { var e = el("div", "card empty"); e.appendChild(el("p", "", "Chưa có tệp kết quả đánh giá AI. Trang không tự điền số.")); e.appendChild(el("p", "muted", "Tạo tệp từ các kết quả đã đo:")); e.appendChild(el("pre", "out", "PYTHONPATH=src python3 -m netauto.aireport --luu")); box.appendChild(e); return; }
-  var g = el("div", "aigrid"), m = d.models, h = d.brake, c;
-  if (m) {
-    c = aiPart("Chẩn đoán lỗi gốc", m.samples + " mẫu, " + m.labels + " nhãn, " + m.seeds.length + " lần chia " + m.sizes.join("/") + " (học, kiểm định, kiểm tra). Đo lúc " + stamp(m.at) + ".");
-    var bars = el("div", "aibars"), KIND = [["rule", "Luật bốn tầng"], ["rf", "Random Forest"], ["lstm", "LSTM"]];
-    KIND.forEach(function (k) {
-      var x = m[k[0]], line = el("div", "airow"); line.appendChild(el("b", "", k[1])); if (!x) { line.appendChild(el("span", "muted", "chưa có kết quả")); bars.appendChild(line); return; }
-      var a = x.accuracy, tr = el("div", "aitrack"), f = el("i", k[0] === "rule" ? "dim" : ""); f.style.width = a[0] * 100 + "%"; tr.appendChild(f); if (a[1] > 0) { var u = el("u"); u.style.left = (a[0] - a[1]) * 100 + "%"; u.style.width = Math.min(2 * a[1], 1 - a[0] + a[1]) * 100 + "%"; tr.appendChild(u); }
-      tr.title = "Accuracy " + num(a[0] * 100, 1) + "%, độ lệch chuẩn " + num(a[1] * 100, 1); line.appendChild(tr); line.appendChild(el("span", "val", num(a[0] * 100, 1) + "% ± " + num(a[1] * 100, 1))); bars.appendChild(line);
-    });
-    c.appendChild(bars); var ax = el("div", "aiaxis"); ["0%", "Accuracy", "100%"].forEach(function (t) { ax.appendChild(el("span", "", t)); }); c.appendChild(ax);
-    var w = el("div", "tablewrap"), t = el("table", "aitable"), hr = el("tr"); w.style.marginTop = "12px"; ["", "Precision macro", "Recall macro", "F1 macro"].forEach(function (x) { hr.appendChild(el("th", "", x)); }); var th = el("thead"), tb = el("tbody"); th.appendChild(hr); t.appendChild(th);
-    KIND.forEach(function (k) { var x = m[k[0]]; if (!x) return; var tr = el("tr"); tr.appendChild(el("td", "", k[1])); ["precision", "recall", "f1"].forEach(function (q) { tr.appendChild(el("td", "", num(x[q][0], 3) + " ± " + num(x[q][1], 3))); }); tb.appendChild(tr); });
-    t.appendChild(tb); w.appendChild(t); c.appendChild(w); c.appendChild(el("p", "flownote", "Macro: tính riêng từng nhãn rồi lấy trung bình, nhãn nào cũng nặng như nhau. Số sau dấu ± là độ lệch chuẩn qua " + m.seeds.length + " lần chia.")); g.appendChild(c);
-    c = aiPart("Giới hạn của số liệu"); var ul = el("ul", "limits");
-    ul.appendChild(el("li", "", num(m.duplicate_share * 100, 0) + "% mẫu kiểm tra có bản giống hệt trong phần học. Trên phần không trùng, Random Forest đúng " + m.unseen_good + "/" + m.unseen + "."));
-    ul.appendChild(el("li", "", "Mọi mẫu lấy từ một mạng mô phỏng. Accuracy ở đây không nói lên khả năng áp dụng cho mạng khác."));
-    if (m.pairs) ul.appendChild(el("li", "", "LSTM và Random Forest chênh " + num(Math.abs(m.pairs.diff[0]) * 100, 2) + " điểm phần trăm, độ lệch chuẩn " + num(m.pairs.diff[1] * 100, 2) + ": " + (Math.abs(m.pairs.diff[0]) <= m.pairs.diff[1] ? "chưa đủ căn cứ nói bên nào hơn." : "chênh lệch lớn hơn độ lệch chuẩn, chỉ đúng cho bộ mẫu này.")));
-    ul.appendChild(el("li", "", "Các chỉ số này chấm mô hình học lại trên từng lần chia. Mô hình đang chạy" + (m.running_model ? " (" + m.running_model.substr(0, 12) + ")" : "") + " học trên toàn bộ mẫu nên không có điểm riêng.")); c.appendChild(ul);
-    c.appendChild(el("p", "flownote", "Khi vận hành chỉ có luật bốn tầng và Random Forest. LSTM chỉ dùng để so sánh.")); g.appendChild(c);
-  }
-  if (h) {
-    c = aiPart("Quyền hoãn tự sửa của Random Forest", "Chấm trên " + h.test + " mẫu kiểm tra, sau " + h.k + " vòng quét: " + h.total + " sự cố mà chính sách định sửa, chia hai nhóm.", true);
-    var two = el("div", "wells");
-    [["Sự cố do chính lỗi gây ra", h.real, [["good", h.fixed], ["wrong", h.held_wrong]], h.fixed + " để sửa đúng, " + h.held_wrong + " hoãn nhầm. Hoãn nhầm nghĩa là chặn một lần sửa cần thiết."], ["Sự cố chỉ là hệ quả của lỗi khác", h.effect, [["safe", h.held_right], ["slip", h.slipped]], h.held_right + " hoãn đúng, " + h.slipped + " bỏ lọt. Bỏ lọt nghĩa là vẫn để sửa dù đó không phải lỗi gốc."]].forEach(function (x) {
-      var b = el("div", "well"), hh = el("div", "hh"); b.classList.add("holdrow"); hh.appendChild(el("b", "", x[0])); hh.appendChild(el("b", "", x[1] + " sự cố")); b.appendChild(hh); b.appendChild(shareBar(x[2], x[1], x[3])); b.appendChild(el("div", "muted", x[3])); two.appendChild(b);
-    });
-    c.appendChild(two); c.appendChild(aiKeys([["good", "Sửa đúng"], ["wrong", "Hoãn nhầm"], ["safe", "Hoãn đúng"], ["slip", "Bỏ lọt"]])); c.appendChild(el("p", "flownote", "Random Forest chỉ có quyền hoãn khi tin cậy từ 60% và bất đồng với luật. Nó không chọn lệnh sửa và không tự chạy lệnh.")); g.appendChild(c);
-  }
+  var g = el("div", "aigrid"), m = d.models, h = d.brake, k = d.checks, c;
+  if (m) { g.appendChild(aiQuestions(k)); g.appendChild(aiCompare(m, k)); }
+  if (h) g.appendChild(aiHold(h, k));
+  if (m) g.appendChild(aiLimits(m, k));
   if (d.assistants.length) {
     c = aiPart("Trợ lý soạn nháp: Gemini và Llama", "Chấm bằng các bộ câu riêng, không dùng khi chỉnh câu nhắc. Trợ lý chỉ soạn, người dùng xác nhận.", true);
     var wrap = el("div", "tablewrap"), tab = el("table", "aicmp"), head = el("tr"), body = el("tbody"), thd = el("thead"); wrap.style.marginTop = "12px"; ["Việc được giao", "Mô hình", "Đúng", "", "Trung vị", "Chấm lúc"].forEach(function (x) { head.appendChild(el("th", "", x)); }); thd.appendChild(head); tab.appendChild(thd);
@@ -3192,7 +3240,9 @@ function renderAiReport(d) {
     tab.appendChild(body); wrap.appendChild(tab); c.appendChild(wrap); c.appendChild(aiKeys([["good", "Đúng"], ["safe", "Sai nhưng an toàn: bị luật chặn, hỏi lại hoặc không gọi được mô hình"], ["wrong", "Bỏ lọt: bản nháp sai mà luật không chặn, người xem trước phải bắt"]])); g.appendChild(c);
   }
   box.appendChild(g);
-  var src = el("details", "tableview"); src.appendChild(el("summary", "", "Nguồn số liệu (" + d.sources.length + " tệp, gom lúc " + stamp(d.built_at) + ")")); var ls = el("ul", "limits"); d.sources.forEach(function (x) { ls.appendChild(el("li", "", x.file + ", SHA-256 " + x.sha256.substr(0, 16))); }); if (m) ls.appendChild(el("li", "", "Bộ mẫu đóng băng, SHA-256 " + m.dataset_sha256.substr(0, 16))); src.appendChild(ls); box.appendChild(src);
+  var src = el("details", "tableview"), k2 = d.checks, ls = el("ul", "limits"); src.appendChild(el("summary", "", "Nguồn số liệu (" + (d.sources.length + (k2 ? k2.sources.length : 0)) + " tệp, gom lần cuối " + stamp(k2 && k2.built_at ? k2.built_at : d.built_at) + ")"));
+  [[d, "Bộ mẫu ban đầu, quyền hoãn và trợ lý, gom lúc " + stamp(d.built_at)], [k2, k2 ? "Các cách chia lại và kiểm tra độc lập, gom lúc " + stamp(k2.built_at) + "; lần đo cuối " + stamp(k2.at) : ""]].forEach(function (x) { if (!x[0]) return; var li = el("li"), u = el("ul", "limits"); li.appendChild(el("b", "", x[1])); x[0].sources.forEach(function (f) { u.appendChild(el("li", "", f.file + ", SHA-256 " + f.sha256.substr(0, 16))); }); li.appendChild(u); ls.appendChild(li); });
+  ls.appendChild(el("li", "", "Hiệu quả tự sửa của toàn hệ thống đọc trực tiếp từ cơ sở dữ liệu, cùng nguồn với mục Kết quả trên lab.")); if (m) ls.appendChild(el("li", "", "Bộ mẫu đóng băng, SHA-256 " + m.dataset_sha256.substr(0, 16))); src.appendChild(ls); box.appendChild(src);
 }
 // Một câu tóm tắt bằng lời cho mục Kết quả: người xem đọc câu này trước khi nhìn các con số
 var msCap = 1, MS_SHORT = {"r1-subif-down": "r1 tắt giao diện VLAN 10 (Sales)", "r2-subif-down": "r2 tắt giao diện VLAN 20 (Engineering)", "r1-uplink-down": "r1 tắt cổng eth2 (đường r1–r2)", "r1-subif-addr-del": "r1 mất địa chỉ gateway VLAN 10", "r1-uplink-addr-del": "r1 mất địa chỉ cổng eth2", "sw1-access-vlan-del": "sw1 mất VLAN 10 ở cổng h-sales", "sw1-trunk-vlan-del": "sw1 mất VLAN 30 ở trunk", "h-sales-eth1-down": "h-sales tắt card mạng", "h-sales-gw-del": "h-sales mất gateway mặc định"};

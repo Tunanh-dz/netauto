@@ -20,6 +20,7 @@ from pathlib import Path
 from netauto import db
 
 FILE = "danh-gia-ai.json"
+CHECKS = "kiem-tra-ai.json"            # các cách chia lại và hai lần kiểm tra độc lập, gom sẵn từ gói bằng chứng; chỉ đọc
 EVAL_DIR = "docs/eval"
 RESULTS = Path.home() / "anh-bao-cao"
 METRICS = ("accuracy", "precision", "recall", "f1")
@@ -111,10 +112,20 @@ def path_for(db_path) -> Path:
     return Path(db_path).parent / FILE
 
 
+def checks(db_path, data: dict) -> dict | None:
+    """Kết quả chia lại và kiểm tra độc lập. Chỉ nhận khi chung bộ mẫu và chung mô hình đang chạy với kết quả gốc."""
+    extra, m = _read(path_for(db_path).with_name(CHECKS), []), data.get("models") or {}
+    if not isinstance(extra, dict) or extra.get("dataset_sha256") != m.get("dataset_sha256") or extra.get("running_model") != m.get("running_model"):
+        return None
+    return extra
+
+
 def load(db_path) -> dict:
     """Dạng gửi lên web. Chưa gom hoặc tệp hỏng thì available = False, không ném lỗi ra ngoài."""
     data = _read(path_for(db_path), [])
-    return {"available": isinstance(data, dict), **(data if isinstance(data, dict) else {})}
+    if not isinstance(data, dict):
+        return {"available": False}
+    return {"available": True, **data, "checks": checks(db_path, data)}
 
 
 def main(argv=None) -> int:

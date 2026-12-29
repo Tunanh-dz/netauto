@@ -76,10 +76,47 @@ class TestFiles(unittest.TestCase):
         self.assertEqual(len(src[0]["sha256"]), 64)
 
 
+class TestChecks(unittest.TestCase):
+    """Kết quả chia lại và kiểm tra độc lập nằm ở tệp riêng; tệp kết quả gốc không bị trộn hay sửa."""
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.db = self.dir / "netauto.db"
+        self.base = {"models": {"dataset_sha256": "x", "running_model": "m"}, "brake": None, "assistants": [], "sources": []}
+        aireport.path_for(self.db).write_text(json.dumps(self.base), encoding="utf-8")
+
+    def put(self, **kw):
+        d = {"dataset_sha256": "x", "running_model": "m", "rows": [], "hold": [], **kw}
+        (self.dir / aireport.CHECKS).write_text(json.dumps(d), encoding="utf-8")
+
+    def test_the_original_numbers_stay_as_they_were(self):
+        self.put()
+        d = aireport.load(self.db)
+        self.assertEqual({k: d[k] for k in self.base}, self.base)
+        self.assertEqual(d["checks"]["rows"], [])
+
+    def test_no_file_means_no_checks(self):
+        self.assertIsNone(aireport.load(self.db)["checks"])
+
+    def test_another_dataset_or_model_is_refused(self):
+        self.put(dataset_sha256="y")
+        self.assertIsNone(aireport.load(self.db)["checks"])
+        self.put(running_model="n")
+        self.assertIsNone(aireport.load(self.db)["checks"])
+
+
 class TestPage(unittest.TestCase):
+    def test_three_questions_are_kept_apart(self):
+        for text in ("Gọi đúng tên nguyên nhân lỗi?", "Hoãn một lần tự sửa có đúng không?", "Toàn hệ thống có tự sửa được lỗi không?",
+                     "Dữ liệu còn trùng trạng thái", "Chỉ một lab mô phỏng", "Nhạy với độ trễ đột biến", "Chưa chứng minh cho mạng khác"):
+            self.assertIn(text, PAGE)
+
+    def test_test_samples_are_not_the_size_of_the_dataset(self):
+        self.assertIn('"Mẫu kiểm tra"', PAGE)
+        self.assertNotIn("n: m.samples", PAGE)
+
     def test_no_result_is_written_into_the_page(self):
-        body = PAGE[PAGE.index("function renderAiReport"):PAGE.index("// Một câu tóm tắt bằng lời cho mục Kết quả")]
-        for number in ("99,4", "99.4", "61,1", "152/154", "857", "14/18", "0/102"):
+        body = PAGE[PAGE.index("var AI_WAY"):PAGE.index("// Một câu tóm tắt bằng lời cho mục Kết quả")]
+        for number in ("99,4", "99.4", "61,1", "152/154", "857", "14/18", "0/102", "89,9", "97,5", "81,4", "109", "73/73", "24,7", "3.200", "52/54", "470", "300 ms", "500 ms", "8/8"):
             self.assertNotIn(number, body)
         self.assertIn("Precision macro", body)
         self.assertIn("Trang không tự điền số", body)
