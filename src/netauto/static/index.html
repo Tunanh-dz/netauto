@@ -1000,6 +1000,9 @@
   @media (max-width: 760px) { .ttrack { margin-right: 40px; } }
   .warn-t { color: var(--warn); } @media (min-width: 901px) and (max-width: 1420px) { #dh-clients th, #dh-clients td, #ms-table th, #ms-table td { padding-left: 6px; padding-right: 6px; } #dh-clients .stpill { padding: 0 6px; } #ms-table .cellbar { grid-template-columns: 66px 40px; gap: 6px; } }
   .pips i.warn { background: var(--warn-mark); } .tag.lb { margin-left: 8px; } .msempty { padding: 14px 16px; }
+  .fxhead .muted { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .fxhead .itip { flex: none; margin: 0; } #fx-filter { gap: 4px 0; } #fx-filter button { padding: 0 7px; gap: 6px; }
+  @media (min-width: 1241px) { .evkpis:has(.evhist) { grid-template-columns: 246px 290px 214px minmax(0, 1fr); } .evkpis .lab { white-space: nowrap; } }
+  @media (min-width: 1241px) and (max-width: 1420px) { .fxout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } #fx-filter button { padding: 0 5px; gap: 5px; } #ev-filters { gap: 8px 5px; } #ev-filters .evsearch { flex-basis: 150px; } #ev-filters .evsel select { max-width: 84px; } }
   .newrun { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
 </style>
 </head>
@@ -2817,7 +2820,7 @@ function renderFixes() {
   k.appendChild(el("b", "big2", String(all.length))); k.appendChild(el("span", "", "lần xử lý" + near + ", trong đó " + tried.length + " lần có chạy lệnh sửa"));
   if (part) { var pn = el("span", "muted", part + " lần chưa thông hết"); pn.appendChild(infoTip("Giải thích: Chưa thông hết", "Cấu hình đã đúng, lỗi gốc đã hết, nhưng phép đo ngay sau khi sửa còn luồng chưa thông. Có thể vì định tuyến đang hội tụ hoặc còn lỗi khác. Không phải thất bại.")); k.appendChild(pn); }
   var sh = $("fx-share"); clear(sh);
-  [["Có chạy lệnh sửa: " + tried.length, tried.length ? ok + "/" + tried.length + " kiểm chứng đạt trọn" : "", ["ok", "part", "failed", "undone"]], ["Không chạy lệnh: " + (all.length - tried.length), "", ["held", "refused"]]].forEach(function (x, n) {
+  [["Có chạy lệnh sửa: " + tried.length, tried.length ? ok + "/" + tried.length + " đạt trọn" : "", ["ok", "part", "failed", "undone"]], ["Không chạy lệnh: " + (all.length - tried.length), "", ["held", "refused"]]].forEach(function (x, n) {
     var sum = x[2].reduce(function (a, g) { return a + (count[g] || 0); }, 0); if (!sum) return; var c = el("div"), cap = el("div", "cap"), bar = el("div", "share"); c.style.flex = Math.max(sum, all.length * .24) + " 1 0"; cap.appendChild(el("span", "", x[0])); if (x[1]) cap.appendChild(el("b", "", x[1])); c.appendChild(cap);
     x[2].forEach(function (g) { var v = count[g] || 0; if (!v) return; var i = el("i", "g-" + g); i.style.flex = v; i.title = FIX_GROUPS.filter(function (y) { return y[0] === g; })[0][1] + ": " + v; bar.appendChild(i); }); c.appendChild(bar); sh.appendChild(c); });
   sh.setAttribute("aria-label", FIX_GROUPS.slice(1).map(function (g) { return g[1] + " " + (count[g[0]] || 0); }).join(", "));

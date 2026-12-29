@@ -71,6 +71,10 @@ class TestHonestData(Base):
         self.assertIn('ok + "/" + tried.length', body)
         self.assertIn('"Không chạy lệnh: " + (all.length - tried.length)', body)
 
+    def test_help_button_does_not_cover_the_words_next_to_it(self):
+        self.assertRegex(self.css, r"\.fxhead \.muted \{ display: inline-flex;")
+        self.assertIn('" đạt trọn"', self.fn("renderFixes"))
+
     def test_new_runs_are_told_apart_from_the_sealed_ones(self):
         self.assertIn('var MS_SEAL = "2026-12-28T04:11:21+07:00"', self.html)
         self.assertIn("sealText(d)", self.fn("renderMeasure"))
