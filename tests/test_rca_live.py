@@ -107,7 +107,11 @@ class TestVeto(unittest.TestCase):
         why = rca_live.veto_reason(self.op(rca_live.DISAGREE, 0.9))
         self.assertTrue(why.startswith(rca_live.VETO_PREFIX))
         self.assertIn("r1-subif-addr-del", why)
-        self.assertIn("90%", why)
+        self.assertIn("tin cậy 90,0%", why)
+
+    def test_confidence_keeps_one_decimal_and_never_becomes_100(self):
+        self.assertIn("tin cậy 99,5%", rca_live.veto_reason(self.op(rca_live.DISAGREE, 0.995)))
+        self.assertEqual([rca_live.pct(x) for x in (0.6, 0.98, 0.995, 1.0)], ["60,0%", "98,0%", "99,5%", "100,0%"])
 
     def test_an_unsure_ai_does_not_hold(self):
         self.assertIsNone(rca_live.veto_reason(self.op(rca_live.DISAGREE, 0.4)))

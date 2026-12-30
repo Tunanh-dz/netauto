@@ -922,7 +922,8 @@
   .imap .ok.r-router rect { fill: var(--core); stroke: var(--core); } .imap .ok.r-router path { stroke: var(--core-ink); } .imap .ok.r-switch rect { fill: var(--mid); stroke: var(--mid); } .imap .ok.r-switch path { stroke: var(--mid-ink); } .imap .ok[class*=" v"] rect { stroke: var(--v); } .imap .ok[class*=" v"] path { stroke: var(--v); }
   .chgcols.wide { grid-template-columns: minmax(0, 1fr); } .chgcols.wide .chgside { display: none; } .mtrecent { margin-top: 14px; } .subhead { margin: 14px 0 6px; font-size: 14px; }
   /* Hiệu suất */
-  #tab-charts > .chartcard + .chartcard { margin-top: 12px; } .chartcard .sub { font-size: 13px; margin: 0 0 6px; } #card-health { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } #tab-charts > #card-timeline { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; } .smgrid { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px 20px; } .smstat { display: flex; gap: 14px; font-size: 13px; color: var(--muted); } .smstat b { color: var(--ink); font-weight: 600; }
+  #tab-charts > .chartcard + .chartcard { margin-top: 12px; } .chartcard .sub { font-size: 13px; margin: 0 0 6px; } #card-health { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } #tab-charts > #card-timeline { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; } .smgrid { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px 20px; } .smstat span { white-space: nowrap; }
+.smstat { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); } .smstat b { color: var(--ink); font-weight: 600; }
   /* Tài khoản */
   .usgrid { grid-template-columns: minmax(0, 1fr) 372px; gap: 12px; align-items: start; } .usgrid .wide { grid-column: 1; } .usadd { display: grid; grid-template-columns: 1fr 1fr 140px auto; gap: 10px; align-items: end; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); } .usadd h2 { grid-column: 1 / -1; margin: 0; } .permtable td, .permtable th { padding: 6px 8px; font-size: 14px; } .permtable svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; } #us-list { font-size: 14px; } #us-list td, #us-list th { padding-left: 8px; padding-right: 8px; } #us-list td:last-child { white-space: nowrap; } #us-list select { min-height: 32px; }
   @media (max-width: 1240px) { .home, .dhcols, .usgrid, .cfpair { grid-template-columns: minmax(0, 1fr); } .homeside { order: 2; } #home-calm { height: auto; grid-template-rows: none; } .hstamp { display: none; } header #page-sub { display: none; } .evkpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .evhist { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line-soft); } }
@@ -957,7 +958,7 @@
   .btn:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   /* biểu đồ: vẽ theo điểm ảnh thật nên chữ luôn 12px, cùng font với trang */
   svg.chart, svg.swarm, .evhist svg { height: auto; } svg text, svg.chart text, svg.dotstrip text, .swarm text, .evhist text, .imap text { font-family: var(--sans); font-size: 12px; font-feature-settings: "tnum"; } .swarm text.name, .swarm text.val { font-size: 13px; } .swarm text.val, .swarm .far { font-weight: 500; } svg.chart .line { stroke-width: 1.75; } svg.chart .area { opacity: .08; } svg.chart .nodata { fill: url(#nodata); } .legend i.nodata { background: repeating-linear-gradient(135deg, var(--edge) 0 1.5px, transparent 1.5px 4px); border: 1px solid var(--line); }
-  .charttip, .tip, .tipbox { font: 400 13px/1.45 var(--sans); } .smgrid h3 { font-size: 13px; font-weight: 600; } .smstat { font-size: 12px; gap: 12px; } .smstat b { font-weight: 500; } #tab-charts .chartcard { padding: 10px 16px; } .chartbar { margin-bottom: 10px; } .chartcard h2 { display: inline; } .chartcard .sub { display: inline; margin: 0 0 0 10px; font-size: 12px; } .chartcard svg.chart { margin-top: 6px; }
+  .charttip, .tip, .tipbox { font: 400 13px/1.45 var(--sans); } .smgrid h3 { font-size: 13px; font-weight: 600; } .smstat { font-size: 12px; gap: 2px 12px; } .smstat b { font-weight: 500; } #tab-charts .chartcard { padding: 10px 16px; } .chartbar { margin-bottom: 10px; } .chartcard h2 { display: inline; } .chartcard .sub { display: inline; margin: 0 0 0 10px; font-size: 12px; } .chartcard svg.chart { margin-top: 6px; }
   /* Tổng quan: đủ sơ đồ trên màn laptop, không cuộn ngang */
   .home { grid-template-columns: minmax(0, 1fr) 320px; } .nethead { padding: 10px 16px 2px; } .netlegend { padding: 2px 16px 0; font-size: 12px; } .netlegend span { gap: 6px; } .netscroll { padding-top: 6px; } .netstats { padding: 8px 16px; font-size: 13px; } .netstats b { font-size: 14px; } .nname { font-size: 13px; font-weight: 600; } .nstate { font-size: 12px; font-weight: 500; } .nzone { font-size: 13px; } .nzone span { font-size: 12px; font-weight: 500; } .nline { stroke-width: 2.5; } .ntag { font-family: var(--mono); font-size: 12px; } .nflow { grid-template-columns: minmax(0, 1fr) 76px 82px; min-height: 42px; font-size: 13px; } .nflow b { font-weight: 500; } .nflow svg { width: 76px; } .homemain .rrow { font-size: 13px; }
   /* Thay đổi mạng */
@@ -1149,7 +1150,7 @@
 
     <div class="chartcard" id="card-flows">
       <h2>Độ trễ đầu cuối của từng luồng</h2>
-      <p class="muted sub">RTT khứ hồi, đơn vị ms, chung một thang.</p>
+      <p class="muted sub">RTT khứ hồi, đơn vị ms, chung một thang. Số liệu tính trên mọi phép đo; đường vẽ rút còn tối đa 240 điểm nên có thể không đi qua giá trị cao nhất.</p>
       <div class="smgrid" id="chart-flows"></div>
       <div class="legend"><span><i class="series"></i>RTT trung bình</span><span><i class="critical"></i>Mất một phần gói</span><span><i class="lost"></i>Mất kết nối, không có RTT</span></div>
     </div>
@@ -1680,7 +1681,7 @@ var OUTCOME_TONE = {fixed: "ok", refused: "", reset: "", rolled_back: "warn", in
 // ---- 30B: widget trên tổng quan. Chữ từ mạng chỉ vào DOM bằng textContent.
 var RING_C = 2 * Math.PI * 48;
 function ringTone(pct) { return pct >= 95 ? "ok" : (pct >= 80 ? "warn" : "bad"); }
-// Độ sẵn sàng khắt khe hơn: 98,8% nghĩa là mạng mất ~14 phút/ngày nên không được xanh như 100%.
+// Tỷ lệ vòng quét đạt thì khắt khe hơn: 98,8% chưa được xanh như 100%.
 function uptimeTone(pct) { return pct >= 99.9 ? "ok" : (pct >= 98 ? "warn" : "bad"); }
 
 function ring(svg, pct, centerText, label, toneFn) {
@@ -1786,7 +1787,8 @@ function fixKpi(s) {
 }
 function renderWidgets(hist) {
   var sum = hist && hist.summary, av = sum ? sum.availability_pct : null;
-  $("ov-uptime").textContent = av === null ? "Độ sẵn sàng 1 giờ qua: chưa có dữ liệu" : "Độ sẵn sàng 1 giờ qua: " + num(av, 1) + "% (" + sum.samples + " lần quét có điểm từ 90 trở lên)";
+  $("ov-uptime").textContent = av === null ? "Vòng quét đạt từ 90 điểm, 1 giờ qua: chưa có dữ liệu" : "Vòng quét đạt từ 90 điểm, 1 giờ qua: " + sum.healthy + "/" + sum.samples + " (" + num(av, 1) + "%)";
+  $("ov-uptime").title = "Tỷ lệ trên số vòng quét đã thực hiện, gồm cả lúc bảo trì. Không phải thời gian hoạt động của mạng: lúc giám sát ngừng thì không có vòng quét nào để tính.";
 }
 
 var FIX_WHY = {rolled_back: "đã hoàn tác", failed: "lệnh sửa bị lỗi", ineffective: "đã sửa nhưng lỗi vẫn còn", refused: "bị biện pháp an toàn từ chối, chưa thay đổi gì"};
@@ -2053,8 +2055,8 @@ function renderHistoryKpis(sm) {
        "Số sự cố mở trong 24 giờ qua. Một lỗi gốc và mọi triệu chứng nó kéo theo chỉ tính là một. Nhãn bên phải so với 24 giờ liền trước.");
   var mb = covered ? meanClose(b) : null;
   card("Từ lúc thấy lỗi tới lúc hết", sm.mttr_s === null ? "-" : fmtAge(sm.mttr_s), trendBadge(mb === null || sm.mttr_s === null ? null : sm.mttr_s - mb, "s", true, mb === null ? "24 giờ liền trước không có số đo" : "24 giờ liền trước: " + fmtAge(mb)),
-       "Trung bình, mọi cách xử lý", buckets.map(meanClose),
-       "Trung bình cộng thời gian từ lúc thấy lỗi tới lúc hết lỗi, trên các sự cố đã đóng. Gồm cả sự cố không ghi nhận thao tác và sửa tay, nên khác số trung vị ở trang Đo lường và AI.");
+       sm.mttr_gaps ? "Trung bình; " + sm.mttr_gaps + " sự cố có lúc giám sát ngừng" : "Trung bình, mọi cách xử lý", buckets.map(meanClose),
+       "Trung bình cộng thời gian từ lúc giám sát ghi nhận mở sự cố tới lúc ghi nhận đóng, trên các sự cố đã đóng. Nếu giám sát ngừng giữa chừng thì quãng ngừng cũng nằm trong số này, nên có thể dài hơn thời gian lỗi thật. Gồm cả sự cố không ghi nhận thao tác và sửa tay, nên khác số trung vị ở trang Đo lường và AI.");
   var n = {auto_fix: 0, manual: 0, self: 0, unknown: 0}, rb = covered ? fixRate(b) : null; a.forEach(function (e) { n[closedBy(e)] += 1; });
   var sp = fixSplit(a), spn = sp.full + sp.part + sp.other;
   card("Tự sửa trong 24 giờ", spn ? sp.full + "/" + spn : "-", trendBadge(rb === null || sm.fix_success_pct === null ? null : sm.fix_success_pct - rb, " điểm %", false, rb === null ? "24 giờ liền trước không có lần tự sửa nào" : "24 giờ liền trước: " + num(rb, 0) + "%"),
@@ -5855,8 +5857,12 @@ function drawFlows(d) {
     var cell = el("div", "");
     var gone = net.data && !net.data.flows.some(function (x) { return x.src === fl.src && x.dst === fl.dst; }), cap = el("h3", "", fl.src + " → " + fl.dst); if (gone) cap.appendChild(el("span", "muted", ", không còn trong mạng hiện tại")); cell.appendChild(cap);
     var svg = svgEl("svg", {viewBox: "0 0 320 130", "class": "chart", role: "img", "aria-label": "RTT " + fl.src + " đến " + fl.dst});
-    var good = fl.points.filter(function (p) { return p.rtt !== null; }).map(function (p) { return p.rtt; }), gonep = fl.points.length - good.length, st = el("div", "smstat");
-    [["Gần nhất", !fl.points.length ? "-" : fl.points[fl.points.length - 1].rtt === null ? "mất" : num(fl.points[fl.points.length - 1].rtt, 2)], ["TB", good.length ? num(good.reduce(function (a, b) { return a + b; }, 0) / good.length, 2) : "-"], ["Cao nhất", good.length ? num(Math.max.apply(null, good), 2) : "-"]].forEach(function (x) { var t = el("span", "", x[0] + " "); t.appendChild(el("b", "", x[1])); st.appendChild(t); }); var gt = el("span", "", "Mất "); gt.appendChild(el("b", gonep ? "bad-t" : "", gonep + "/" + fl.points.length)); gt.title = "Số lần đo không có RTT trong khoảng đang xem"; st.appendChild(gt); cell.appendChild(st);
+    // Số liệu tính trên máy chủ từ MỌI phép đo; fl.points chỉ là các điểm đã thưa đi để vẽ đường.
+    var q = fl.stats, st = el("div", "smstat"), ms = function (v) { return v === null ? "-" : num(v, 2); };
+    [["Gần nhất", q.samples && q.last_rtt === null ? "mất" : ms(q.last_rtt)], ["TB", ms(q.mean_rtt)], ["Cao nhất", ms(q.max_rtt)]].forEach(function (x) { var t = el("span", "", x[0] + " "); t.appendChild(el("b", "", x[1])); st.appendChild(t); });
+    [["Mất gói", q.loss_pct === null ? "-" : q.loss_pct > 0 && q.loss_pct < 0.01 ? "<0,01%" : num(q.loss_pct, 2) + "%", q.loss_pct, "Số gói không có trả lời trên tổng số gói đã gửi: " + (q.sent - q.received) + "/" + q.sent + ". Phép đo không gửi được gói nào thì chỉ tính ở mục Không có RTT."],
+     ["Không có RTT", q.no_rtt + "/" + q.samples, q.no_rtt, "Số phép đo không nhận được gói trả lời nào trên tổng số phép đo trong khoảng đang xem. Độ trễ trung bình không tính các phép đo này."]].forEach(function (x) { var t = el("span", "", x[0] + " "); t.appendChild(el("b", x[2] ? "bad-t" : "", x[1])); t.title = x[3]; st.appendChild(t); });
+    cell.appendChild(st);
     cell.appendChild(svg); box.appendChild(cell);
     var pts = fl.points.map(function (p) {
       return {t: msOf(p.at), v: p.rtt === null ? null : p.rtt, loss: p.loss,

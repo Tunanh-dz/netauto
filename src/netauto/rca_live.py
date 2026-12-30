@@ -132,11 +132,16 @@ def label_text(label: str) -> str:
         return label
 
 
+def pct(p: float) -> str:
+    """0.995 → "99,5%": một chữ số thập phân như trên web, không làm tròn thành 100%."""
+    return f"{100 * p:.1f}%".replace(".", ",")
+
+
 def veto_reason(op) -> str | None:
     """Lý do hoãn sửa, hoặc None (được sửa). Chỉ phanh khi AI CHẮC CHẮN là bất đồng."""
     if not op or op.get("verdict") != DISAGREE or not op.get("sure"):
         return None
-    return (f"{VETO_PREFIX} AI cho rằng đây là {op['label']} (tin cậy {op['confidence']:.0%}), "
+    return (f"{VETO_PREFIX} AI cho rằng đây là {op['label']} (tin cậy {pct(op['confidence'])}), "
             "không phải lỗi bộ tự sửa định sửa; chờ người xem")
 
 
@@ -407,7 +412,7 @@ def print_brake(res: dict) -> None:
         for x in res["cases"]:
             who = f"#{x['injection_id']}" if x["injection_id"] else "(normal)"
             print(f"  {who:<8}{x['label']:<38}{x['incident']:<34}AI: {x['ai']} "
-                  f"({x['confidence']:.0%}) → {x['outcome']}")
+                  f"({pct(x['confidence'])}) → {x['outcome']}")
     if m["cases"]:
         print("\nCác ca sửa thiếu:")
         for x in m["cases"]:
@@ -422,7 +427,7 @@ def _print_opinion(row: dict, op) -> None:
         print(head + "(chưa có vòng giám sát nào)")
         return
     sure = "" if op["sure"] else ", chưa chắc"
-    print(head + f"AI: {op['label']} ({op['confidence']:.0%}{sure})")
+    print(head + f"AI: {op['label']} ({pct(op['confidence'])}{sure})")
     print(f"{'':<15}→ {op['verdict_text']}" + (f": còn {', '.join(op['extra'])}" if op["extra"] and
                                                  op["verdict"] == MORE else "")
           + f"   | luật: {op['rule_label']}   | {op['steps']} vòng từ snapshot #{op['snapshots'][0]}")

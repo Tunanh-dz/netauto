@@ -70,7 +70,7 @@ class TestRecentActivity(unittest.TestCase):
         self.assertIn("Chưa có sự cố nào", self.html[self.html.index("function renderRecent"):])
 
     def test_availability_caption_is_readable(self):
-        self.assertIn("lần quét có điểm từ 90 trở lên", self.html)
+        self.assertIn("Vòng quét đạt từ 90 điểm, 1 giờ qua", self.html)
         self.assertNotIn("điểm khỏe từ 90", self.html)
 
 class TestRingHonesty(unittest.TestCase):
@@ -89,8 +89,8 @@ class TestRingHonesty(unittest.TestCase):
         self.assertIn(".lossarc", self.html)
 
     def test_availability_ring_uses_the_stricter_tone(self):
-        # 28/12: độ sẵn sàng là một câu chữ có mẫu số, không còn vòng tròn
-        self.assertIn('num(av, 1) + "% (" + sum.samples', self.html)
+        # 28/12: một câu chữ có mẫu số, không còn vòng tròn; 30/12: ghi đủ tử số, trước đó mẫu số bị đọc thành số vòng đạt
+        self.assertIn('sum.healthy + "/" + sum.samples + " (" + num(av, 1)', self.html)
 
 if __name__ == "__main__":
     unittest.main()

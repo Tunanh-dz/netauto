@@ -559,6 +559,17 @@ def downsample(rows: list, t_of, start, span_s: float, pick) -> list:
     return [best[i] for i in sorted(best)]
 
 
+def flow_stats(rows: list) -> dict:
+    """Thống kê một luồng trên MỌI phép đo của khoảng đang xem (không phải các điểm đã thưa đi để vẽ).
+    rows: (at, rtt_avg, loss_pct, sent, received), cũ nhất trước. Hai đại lượng mất có mẫu số khác nhau:
+    no_rtt / samples đếm PHÉP ĐO không nhận được trả lời nào; loss_pct tính trên tổng số GÓI đã gửi."""
+    rtts = [r[1] for r in rows if r[1] is not None]
+    sent, got = sum(r[3] for r in rows), sum(r[4] for r in rows)
+    return {"samples": len(rows), "no_rtt": len(rows) - len(rtts), "last_rtt": rows[-1][1] if rows else None,
+            "mean_rtt": round(sum(rtts) / len(rtts), 4) if rtts else None, "max_rtt": max(rtts) if rtts else None,
+            "sent": sent, "received": got, "loss_pct": round(100.0 * (sent - got) / sent, 2) if sent else None}
+
+
 def history(conn, range_key=None, now: str | None = None) -> dict:
     """Mọi thứ cần để vẽ các biểu đồ lịch sử trong một khoảng thời gian. Chỉ đọc.
     Thời gian lưu dạng ISO cùng múi giờ nên so sánh chuỗi cho đúng thứ tự."""
@@ -591,16 +602,16 @@ def history(conn, range_key=None, now: str | None = None) -> dict:
             buckets[idx][sev] += 1
 
     per_flow: dict = {}
-    for at, src, dst, rtt, loss in conn.execute(
-            "SELECT at, src, dst, rtt_avg, loss_pct FROM probes WHERE at >= ? AND at <= ? ORDER BY at",
+    for at, src, dst, rtt, loss, sent, got in conn.execute(
+            "SELECT at, src, dst, rtt_avg, loss_pct, sent, received FROM probes WHERE at >= ? AND at <= ? ORDER BY at",
             (t0, now)):
-        per_flow.setdefault((src, dst), []).append((at, rtt, loss))
+        per_flow.setdefault((src, dst), []).append((at, rtt, loss, sent, got))
     flows = []
     for (src, dst) in sorted(per_flow):
         rows = downsample(per_flow[(src, dst)], lambda r: r[0], start, span,
                           lambda r: (r[2] or 0.0, r[1] or 0.0))     # ưu tiên ô có mất gói, rồi RTT cao
-        flows.append({"src": src, "dst": dst,
-                      "points": [{"at": a, "rtt": r, "loss": l} for a, r, l in rows]})
+        flows.append({"src": src, "dst": dst, "stats": flow_stats(per_flow[(src, dst)]),
+                      "points": [{"at": r[0], "rtt": r[1], "loss": r[2]} for r in rows]})
 
     outcomes = {o: n for o, n in conn.execute(
         "SELECT outcome, COUNT(*) FROM remediations WHERE started_at >= ? AND started_at <= ? "
@@ -610,7 +621,7 @@ def history(conn, range_key=None, now: str | None = None) -> dict:
     attempts = sum(n for o, n in outcomes.items() if o in FIX_ATTEMPTS)
     summary = {
         # tính trên các lần quét (không tính lúc monitor tắt), từ MỌI mẫu chứ không chỉ các điểm đã thưa đi
-        "availability_pct": round(100.0 * healthy / total, 1) if total else None, "samples": total,
+        "availability_pct": round(100.0 * healthy / total, 1) if total else None, "samples": total, "healthy": healthy,
         "fix_success_pct": round(100.0 * outcomes.get("fixed", 0) / attempts, 1) if attempts else None,
         "fix_attempts": attempts}
     return {"range": key, "from": t0, "to": now, "health": health_pts, "incidents": inc,
@@ -786,6 +797,7 @@ def _event_summary(conn, now: str) -> dict:
         "open_critical": sum(1 for r in open_rows if r["severity"] == "critical"),
         "open_warning": sum(1 for r in open_rows if r["severity"] == "warning"),
         "mttr_s": round(sum(durations) / len(durations), 1) if durations else None,
+        "mttr_gaps": sum(1 for r in recent if r["closed_at"] and r["spans_gap"]),      # số sự cố trong trung bình có lúc giám sát ngừng
         "fix_attempted": len(tried), "fix_ok": ok,
         "fix_success_pct": round(100.0 * ok / len(tried), 1) if tried else None,
         "by_category": by_category, "by_node": by_node,
